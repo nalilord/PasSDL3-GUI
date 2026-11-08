@@ -16,6 +16,9 @@ uses
   PasSDL3.GUI.Controls.Range,
   PasSDL3.GUI.Controls.Progress,
   PasSDL3.GUI.Controls.Charts,
+  PasSDL3.GUI.Controls.Displays,
+  PasSDL3.GUI.Controls.Timeline,
+  PasSDL3.GUI.Controls.Designer,
   PasSDL3.GUI.Controls.Pages,
   PasSDL3.GUI.Controls.Menus,
   PasSDL3.GUI.Controls.Bars,
@@ -23,6 +26,30 @@ uses
   PasSDL3.GUI.Context;
 
 type
+  TGuiSegmentDisplay = PasSDL3.GUI.Controls.Displays.TGuiSegmentDisplay;
+  TGuiSegmentDisplayType = PasSDL3.GUI.Controls.Displays.TGuiSegmentDisplayType;
+  TGuiDesignerSurface = PasSDL3.GUI.Controls.Designer.TGuiDesignerSurface;
+  TGuiDesignerElement = PasSDL3.GUI.Controls.Designer.TGuiDesignerElement;
+  TGuiDesignerModel = PasSDL3.GUI.Controls.Designer.TGuiDesignerModel;
+  TGuiDesignerElementKind = PasSDL3.GUI.Controls.Designer.TGuiDesignerElementKind;
+  TGuiDesignerImageMode = PasSDL3.GUI.Controls.Designer.TGuiDesignerImageMode;
+  TGuiDesignerHitPart = PasSDL3.GUI.Controls.Designer.TGuiDesignerHitPart;
+  TGuiDesignerSnapOption = PasSDL3.GUI.Controls.Designer.TGuiDesignerSnapOption;
+  TGuiDesignerSnapOptions = PasSDL3.GUI.Controls.Designer.TGuiDesignerSnapOptions;
+  TGuiDesignerHit = PasSDL3.GUI.Controls.Designer.TGuiDesignerHit;
+  TGuiDesignerElementEvent = PasSDL3.GUI.Controls.Designer.TGuiDesignerElementEvent;
+  TGuiDesignerPaintEvent = PasSDL3.GUI.Controls.Designer.TGuiDesignerPaintEvent;
+  TGuiTimeline = PasSDL3.GUI.Controls.Timeline.TGuiTimeline;
+  TGuiTimelineItem = PasSDL3.GUI.Controls.Timeline.TGuiTimelineItem;
+  TGuiTimelineTrack = PasSDL3.GUI.Controls.Timeline.TGuiTimelineTrack;
+  TGuiTimelineModel = PasSDL3.GUI.Controls.Timeline.TGuiTimelineModel;
+  TGuiTimelineTime = PasSDL3.GUI.Controls.Timeline.TGuiTimelineTime;
+  TGuiTimelineTrackKind = PasSDL3.GUI.Controls.Timeline.TGuiTimelineTrackKind;
+  TGuiTimelineRulerFormat = PasSDL3.GUI.Controls.Timeline.TGuiTimelineRulerFormat;
+  TGuiTimelineThumbnailMode = PasSDL3.GUI.Controls.Timeline.TGuiTimelineThumbnailMode;
+  TGuiTimelineHitPart = PasSDL3.GUI.Controls.Timeline.TGuiTimelineHitPart;
+  TGuiTimelineHit = PasSDL3.GUI.Controls.Timeline.TGuiTimelineHit;
+  TGuiTimelineItemEvent = PasSDL3.GUI.Controls.Timeline.TGuiTimelineItemEvent;
   TGuiLayoutState = PasSDL3.GUI.Controls.Base.TGuiLayoutState;
   TGuiContextServices = PasSDL3.GUI.Controls.Base.TGuiContextServices;
   TGuiInteractionStage = PasSDL3.GUI.Controls.Base.TGuiInteractionStage;
@@ -98,6 +125,7 @@ type
   TGuiProgressBar = PasSDL3.GUI.Controls.Progress.TGuiProgressBar;
   TGuiActivityIndicator = PasSDL3.GUI.Controls.Progress.TGuiActivityIndicator;
   TGuiDialGauge = PasSDL3.GUI.Controls.Charts.TGuiDialGauge;
+  TGuiVUMeter = PasSDL3.GUI.Controls.Charts.TGuiVUMeter;
   TGuiScopeMarker = PasSDL3.GUI.Controls.Charts.TGuiScopeMarker;
   TGuiScope = PasSDL3.GUI.Controls.Charts.TGuiScope;
   TGuiTabControl = PasSDL3.GUI.Controls.Pages.TGuiTabControl;
@@ -121,6 +149,71 @@ type
   TGuiModalOverlay = PasSDL3.GUI.Controls.Dialogs.TGuiModalOverlay;
 
 const
+  gsdSeven = PasSDL3.GUI.Controls.Displays.gsdSeven;
+  gsdNine = PasSDL3.GUI.Controls.Displays.gsdNine;
+  gsdFourteen = PasSDL3.GUI.Controls.Displays.gsdFourteen;
+  gsdSixteen = PasSDL3.GUI.Controls.Displays.gsdSixteen;
+  gsmTopLeft = PasSDL3.GUI.Controls.Displays.gsmTopLeft;
+  gsmTopRight = PasSDL3.GUI.Controls.Displays.gsmTopRight;
+  gsmUpperRight = PasSDL3.GUI.Controls.Displays.gsmUpperRight;
+  gsmLowerRight = PasSDL3.GUI.Controls.Displays.gsmLowerRight;
+  gsmBottomLeft = PasSDL3.GUI.Controls.Displays.gsmBottomLeft;
+  gsmBottomRight = PasSDL3.GUI.Controls.Displays.gsmBottomRight;
+  gsmLowerLeft = PasSDL3.GUI.Controls.Displays.gsmLowerLeft;
+  gsmUpperLeft = PasSDL3.GUI.Controls.Displays.gsmUpperLeft;
+  gsmMiddleLeft = PasSDL3.GUI.Controls.Displays.gsmMiddleLeft;
+  gsmMiddleRight = PasSDL3.GUI.Controls.Displays.gsmMiddleRight;
+  gsmDiagonalUpperLeft = PasSDL3.GUI.Controls.Displays.gsmDiagonalUpperLeft;
+  gsmCenterUpper = PasSDL3.GUI.Controls.Displays.gsmCenterUpper;
+  gsmDiagonalUpperRight = PasSDL3.GUI.Controls.Displays.gsmDiagonalUpperRight;
+  gsmDiagonalLowerLeft = PasSDL3.GUI.Controls.Displays.gsmDiagonalLowerLeft;
+  gsmCenterLower = PasSDL3.GUI.Controls.Displays.gsmCenterLower;
+  gsmDiagonalLowerRight = PasSDL3.GUI.Controls.Displays.gsmDiagonalLowerRight;
+  gdeRectangle = PasSDL3.GUI.Controls.Designer.gdeRectangle;
+  gdeText = PasSDL3.GUI.Controls.Designer.gdeText;
+  gdeImage = PasSDL3.GUI.Controls.Designer.gdeImage;
+  gdiStretch = PasSDL3.GUI.Controls.Designer.gdiStretch;
+  gdiContain = PasSDL3.GUI.Controls.Designer.gdiContain;
+  gdiCenter = PasSDL3.GUI.Controls.Designer.gdiCenter;
+  gdiTile = PasSDL3.GUI.Controls.Designer.gdiTile;
+  gdhNone = PasSDL3.GUI.Controls.Designer.gdhNone;
+  gdhElement = PasSDL3.GUI.Controls.Designer.gdhElement;
+  gdhTopLeft = PasSDL3.GUI.Controls.Designer.gdhTopLeft;
+  gdhTop = PasSDL3.GUI.Controls.Designer.gdhTop;
+  gdhTopRight = PasSDL3.GUI.Controls.Designer.gdhTopRight;
+  gdhRight = PasSDL3.GUI.Controls.Designer.gdhRight;
+  gdhBottomRight = PasSDL3.GUI.Controls.Designer.gdhBottomRight;
+  gdhBottom = PasSDL3.GUI.Controls.Designer.gdhBottom;
+  gdhBottomLeft = PasSDL3.GUI.Controls.Designer.gdhBottomLeft;
+  gdhLeft = PasSDL3.GUI.Controls.Designer.gdhLeft;
+  gdsGrid = PasSDL3.GUI.Controls.Designer.gdsGrid;
+  gdsElements = PasSDL3.GUI.Controls.Designer.gdsElements;
+  gdsSurfaceEdges = PasSDL3.GUI.Controls.Designer.gdsSurfaceEdges;
+  gdsSurfaceCenter = PasSDL3.GUI.Controls.Designer.gdsSurfaceCenter;
+  gthNone = PasSDL3.GUI.Controls.Timeline.gthNone;
+  gthRuler = PasSDL3.GUI.Controls.Timeline.gthRuler;
+  gthPlayhead = PasSDL3.GUI.Controls.Timeline.gthPlayhead;
+  gthHeader = PasSDL3.GUI.Controls.Timeline.gthHeader;
+  gthLane = PasSDL3.GUI.Controls.Timeline.gthLane;
+  gthItem = PasSDL3.GUI.Controls.Timeline.gthItem;
+  gthLeftEdge = PasSDL3.GUI.Controls.Timeline.gthLeftEdge;
+  gthRightEdge = PasSDL3.GUI.Controls.Timeline.gthRightEdge;
+  gthHorizontalScroll = PasSDL3.GUI.Controls.Timeline.gthHorizontalScroll;
+  gthVerticalScroll = PasSDL3.GUI.Controls.Timeline.gthVerticalScroll;
+  gthTrackResize = PasSDL3.GUI.Controls.Timeline.gthTrackResize;
+  gtkGeneric = PasSDL3.GUI.Controls.Timeline.gtkGeneric;
+  gtkVideo = PasSDL3.GUI.Controls.Timeline.gtkVideo;
+  gtkAudio = PasSDL3.GUI.Controls.Timeline.gtkAudio;
+  gtkOverlay = PasSDL3.GUI.Controls.Timeline.gtkOverlay;
+  gtkSubtitle = PasSDL3.GUI.Controls.Timeline.gtkSubtitle;
+  gtkEffect = PasSDL3.GUI.Controls.Timeline.gtkEffect;
+  gtkAutomation = PasSDL3.GUI.Controls.Timeline.gtkAutomation;
+  grfMinutes = PasSDL3.GUI.Controls.Timeline.grfMinutes;
+  grfClock = PasSDL3.GUI.Controls.Timeline.grfClock;
+  gtmNone = PasSDL3.GUI.Controls.Timeline.gtmNone;
+  gtmLeft = PasSDL3.GUI.Controls.Timeline.gtmLeft;
+  gtmStretch = PasSDL3.GUI.Controls.Timeline.gtmStretch;
+  gtmTile = PasSDL3.GUI.Controls.Timeline.gtmTile;
   glkWorld = PasSDL3.GUI.Context.glkWorld;
   glkHud = PasSDL3.GUI.Context.glkHud;
   glkDialog = PasSDL3.GUI.Context.glkDialog;

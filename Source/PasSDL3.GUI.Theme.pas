@@ -55,6 +55,11 @@ type
     FControlCornerRadius: TGuiFloat;
     FPanelCornerRadius: TGuiFloat;
     FFocusWidth: TGuiFloat;
+    FFontSize: TGuiFloat;
+    FSliderTrackSize: TGuiFloat;
+    FSliderThumbSize: TGuiFloat;
+    FScrollThumbSize: TGuiFloat;
+    FScrollThumbRadius: TGuiFloat;
     FControlPadding: TGuiBox;
     FTextPadding: TGuiBox;
     FButtonPadding: TGuiBox;
@@ -73,6 +78,11 @@ type
     property ControlCornerRadius: TGuiFloat read FControlCornerRadius write FControlCornerRadius;
     property PanelCornerRadius: TGuiFloat read FPanelCornerRadius write FPanelCornerRadius;
     property FocusWidth: TGuiFloat read FFocusWidth write FFocusWidth;
+    property FontSize: TGuiFloat read FFontSize write FFontSize;
+    property SliderTrackSize: TGuiFloat read FSliderTrackSize write FSliderTrackSize;
+    property SliderThumbSize: TGuiFloat read FSliderThumbSize write FSliderThumbSize;
+    property ScrollThumbSize: TGuiFloat read FScrollThumbSize write FScrollThumbSize;
+    property ScrollThumbRadius: TGuiFloat read FScrollThumbRadius write FScrollThumbRadius;
     property ControlPadding: TGuiBox read FControlPadding write FControlPadding;
     property TextPadding: TGuiBox read FTextPadding write FTextPadding;
     property ButtonPadding: TGuiBox read FButtonPadding write FButtonPadding;
@@ -99,6 +109,17 @@ type
     FControlTextOffset: TGuiPoint;
     FControlBorderWidth: TGuiFloat;
     FSurfaceGradientStrength: TGuiFloat;
+    FSelectionBackground: TGuiColor;
+    FHeaderBackground: TGuiColor;
+    FSelectionIndicatorWidth: TGuiFloat;
+    FFocusHaloStrength: TGuiFloat;
+    FInputBorder: TGuiColor;
+    FSliderThumbColor: TGuiColor;
+    FSliderTrackColor: TGuiColor;
+    FSliderShowFill: Boolean;
+    FScrollThumbColor: TGuiColor;
+    FScrollThumbBorderColor: TGuiColor;
+    FScrollThumbHighlightColor: TGuiColor;
     FMetrics: TGuiThemeMetrics;
   public
     property WindowBackground: TGuiColor read FWindowBackground write FWindowBackground;
@@ -119,12 +140,25 @@ type
     property ControlTextOffset: TGuiPoint read FControlTextOffset write FControlTextOffset;
     property ControlBorderWidth: TGuiFloat read FControlBorderWidth write FControlBorderWidth;
     property SurfaceGradientStrength: TGuiFloat read FSurfaceGradientStrength write FSurfaceGradientStrength;
+    { Alpha zero retains the derived palette used by older themes. }
+    property SelectionBackground: TGuiColor read FSelectionBackground write FSelectionBackground;
+    property HeaderBackground: TGuiColor read FHeaderBackground write FHeaderBackground;
+    property SelectionIndicatorWidth: TGuiFloat read FSelectionIndicatorWidth write FSelectionIndicatorWidth;
+    property FocusHaloStrength: TGuiFloat read FFocusHaloStrength write FFocusHaloStrength;
+    property InputBorder: TGuiColor read FInputBorder write FInputBorder;
+    property SliderThumbColor: TGuiColor read FSliderThumbColor write FSliderThumbColor;
+    property SliderTrackColor: TGuiColor read FSliderTrackColor write FSliderTrackColor;
+    property SliderShowFill: Boolean read FSliderShowFill write FSliderShowFill;
+    property ScrollThumbColor: TGuiColor read FScrollThumbColor write FScrollThumbColor;
+    property ScrollThumbBorderColor: TGuiColor read FScrollThumbBorderColor write FScrollThumbBorderColor;
+    property ScrollThumbHighlightColor: TGuiColor read FScrollThumbHighlightColor write FScrollThumbHighlightColor;
     property Metrics: TGuiThemeMetrics read FMetrics write FMetrics;
   end;
 
 function GuiDefaultThemeMetrics: TGuiThemeMetrics;
 function GuiDarkTheme: TGuiTheme;
 function GuiReactorTheme: TGuiTheme;
+function GuiStudioTheme: TGuiTheme;
 function GuiThemeStyle(const ATheme: TGuiTheme; ARole: TGuiThemeRole): TGuiStyle;
 function GuiThemeTextOffset(const ATheme: TGuiTheme; ARole: TGuiThemeRole): TGuiPoint;
 procedure GuiApplyThemeMetrics(AControl: TObject; const ATheme: TGuiTheme; ARole: TGuiThemeRole);
@@ -141,7 +175,8 @@ uses
   PasSDL3.GUI.Controls.Pages,
   PasSDL3.GUI.Controls.Menus,
   PasSDL3.GUI.Controls.Range,
-  PasSDL3.GUI.Controls.Progress;
+  PasSDL3.GUI.Controls.Progress,
+  PasSDL3.GUI.Controls.Charts;
 
 function GuiDefaultThemeMetrics: TGuiThemeMetrics;
 begin
@@ -158,6 +193,11 @@ begin
   Result.ControlCornerRadius:=6;
   Result.PanelCornerRadius:=8;
   Result.FocusWidth:=2;
+  Result.FontSize:=16;
+  Result.SliderTrackSize:=4;
+  Result.SliderThumbSize:=0;
+  Result.ScrollThumbSize:=0;
+  Result.ScrollThumbRadius:=-1;
   Result.ControlPadding:=GuiBoxLTRB(8, 4, 8, 4);
   Result.TextPadding:=GuiBoxLTRB(8, 4, 8, 4);
   Result.ButtonPadding:=GuiBoxLTRB(10, 4, 10, 4);
@@ -166,6 +206,17 @@ end;
 
 function GuiDarkTheme: TGuiTheme;
 begin
+  Result.SelectionBackground:=GuiColor(0, 0, 0, 0);
+  Result.HeaderBackground:=GuiColor(0, 0, 0, 0);
+  Result.SelectionIndicatorWidth:=2;
+  Result.FocusHaloStrength:=0.18;
+  Result.InputBorder:=GuiColor(0, 0, 0, 0);
+  Result.SliderThumbColor:=GuiColor(0, 0, 0, 0);
+  Result.SliderTrackColor:=GuiColor(0, 0, 0, 0);
+  Result.SliderShowFill:=True;
+  Result.ScrollThumbColor:=GuiColor(0, 0, 0, 0);
+  Result.ScrollThumbBorderColor:=GuiColor(0, 0, 0, 0);
+  Result.ScrollThumbHighlightColor:=GuiColor(0, 0, 0, 0);
   Result.WindowBackground:=GuiColor(18, 21, 27);
   Result.PanelBackground:=GuiColor(25, 29, 37);
   Result.PanelBorder:=GuiColor(43, 49, 60);
@@ -189,6 +240,7 @@ end;
 
 function GuiReactorTheme: TGuiTheme;
 begin
+  Result:=GuiDarkTheme;
   Result.WindowBackground:=GuiColor(2, 10, 13);
   Result.PanelBackground:=GuiColor(7, 21, 27, 232);
   Result.PanelBorder:=GuiColor(25, 190, 208, 220);
@@ -219,6 +271,57 @@ begin
   Result.FMetrics.ButtonPadding:=GuiBoxLTRB(8, 3, 8, 3);
 end;
 
+function GuiStudioTheme: TGuiTheme;
+begin
+  Result:=GuiDarkTheme;
+  Result.WindowBackground:=GuiColor(30, 30, 33);
+  Result.PanelBackground:=GuiColor(39, 39, 45);
+  Result.PanelBorder:=GuiColor(15, 15, 17);
+  Result.SurfaceBackground:=GuiColor(31, 31, 31);
+  Result.CardBackground:=GuiColor(43, 43, 49);
+  Result.CardBorder:=GuiColor(18, 18, 20);
+  Result.ControlBackground:=GuiColor(49, 49, 54);
+  Result.ControlBorder:=GuiColor(23, 23, 25);
+  Result.PrimaryAccent:=GuiColor(225, 82, 71);
+  Result.SecondaryAccent:=GuiColor(159, 183, 199);
+  Result.FocusAccent:=GuiColor(159, 171, 185);
+  Result.Text:=GuiColor(221, 221, 225);
+  Result.MutedText:=GuiColor(140, 140, 146);
+  Result.PriceText:=GuiColor(224, 184, 116);
+  Result.SuccessText:=GuiColor(137, 184, 153);
+  Result.SelectionBackground:=GuiColor(57, 59, 66);
+  Result.HeaderBackground:=Result.PanelBackground;
+  Result.SelectionIndicatorWidth:=0;
+  Result.FocusHaloStrength:=0;
+  Result.InputBorder:=GuiColor(8, 8, 9);
+  Result.SliderTrackColor:=GuiColor(24, 24, 26);
+  Result.SliderThumbColor:=GuiColor(143, 143, 145);
+  Result.SliderShowFill:=False;
+  Result.ScrollThumbColor:=GuiColor(88, 90, 94);
+  Result.ScrollThumbBorderColor:=GuiColor(13, 13, 15);
+  Result.ScrollThumbHighlightColor:=GuiColor(119, 121, 125);
+  Result.SurfaceGradientStrength:=0;
+  Result.FMetrics.ControlHeight:=22;
+  Result.FMetrics.CompactControlHeight:=20;
+  Result.FMetrics.ItemHeight:=24;
+  Result.FMetrics.RowHeight:=24;
+  Result.FMetrics.HeaderHeight:=24;
+  Result.FMetrics.LineHeight:=20;
+  Result.FMetrics.FontSize:=13;
+  Result.FMetrics.SliderTrackSize:=3;
+  Result.FMetrics.SliderThumbSize:=9;
+  Result.FMetrics.ScrollThumbSize:=8;
+  Result.FMetrics.ScrollThumbRadius:=4;
+  Result.FMetrics.ScrollBarSize:=12;
+  Result.FMetrics.ControlCornerRadius:=2;
+  Result.FMetrics.PanelCornerRadius:=0;
+  Result.FMetrics.FocusWidth:=1;
+  Result.FMetrics.ControlPadding:=GuiBoxLTRB(6, 2, 6, 2);
+  Result.FMetrics.TextPadding:=GuiBoxLTRB(6, 1, 6, 1);
+  Result.FMetrics.ButtonPadding:=GuiBoxLTRB(8, 1, 8, 1);
+  Result.FMetrics.CheckPadding:=GuiBoxLTRB(26, 1, 6, 1);
+end;
+
 function GuiThemeStyle(const ATheme: TGuiTheme; ARole: TGuiThemeRole): TGuiStyle;
 var
   MixedColor: TGuiColor;
@@ -234,12 +337,29 @@ var
   end;
 begin
   Result:=GuiButtonStyle;
+  Result.SelectionIndicatorWidth:=ATheme.SelectionIndicatorWidth;
+  Result.FocusHaloStrength:=ATheme.FocusHaloStrength;
+  Result.SliderTrackSize:=ATheme.Metrics.SliderTrackSize;
+  Result.SliderThumbSize:=ATheme.Metrics.SliderThumbSize;
+  Result.SliderShowFill:=ATheme.SliderShowFill;
+  Result.ScrollThumbSize:=ATheme.Metrics.ScrollThumbSize;
+  Result.ScrollThumbRadius:=ATheme.Metrics.ScrollThumbRadius;
+  Result.ScrollThumbBorderColor:=ATheme.ScrollThumbBorderColor;
+  Result.ScrollThumbHighlightColor:=ATheme.ScrollThumbHighlightColor;
+  if ATheme.HeaderBackground.A > 0 then
+    Result.HeaderBackground:=Surface(ATheme.HeaderBackground);
   Result.FocusWidth:=ATheme.Metrics.FocusWidth;
   Result.ScrollBarSize:=ATheme.Metrics.ScrollBarSize;
   Result.ScrollTrackColor:=GuiMixColor(ATheme.SurfaceBackground, ATheme.PanelBackground, 0.5);
   Result.ScrollThumbColor:=GuiMixColor(ATheme.ControlBorder, ATheme.MutedText, 0.4);
   Result.ScrollHoverColor:=ATheme.MutedText;
   Result.ScrollPressedColor:=ATheme.PrimaryAccent;
+  if ATheme.ScrollThumbColor.A > 0 then
+  begin
+    Result.ScrollThumbColor:=ATheme.ScrollThumbColor;
+    Result.ScrollHoverColor:=GuiMixColor(ATheme.ScrollThumbColor, ATheme.Text, 0.22);
+    Result.ScrollPressedColor:=GuiMixColor(ATheme.ScrollThumbColor, ATheme.Text, 0.35);
+  end;
   Result.CornerRadius:=ATheme.Metrics.ControlCornerRadius;
   Result.BorderWidth:=ATheme.ControlBorderWidth;
   Result.FocusedBorderColor:=ATheme.FocusAccent;
@@ -340,6 +460,7 @@ begin
       Result.CheckedBackgroundColor:=Result.PressedBackgroundColor;
       Result.TextColor:=ATheme.WindowBackground;
       Result.BorderColor:=ATheme.PrimaryAccent;
+      Result.FocusedBorderColor:=ATheme.WindowBackground;
     end;
 
     gtrQuietButton:
@@ -397,7 +518,24 @@ begin
     gtrPanel, gtrSurface, gtrCard, gtrPageControl:
       Result.CornerRadius:=ATheme.Metrics.PanelCornerRadius;
   end;
+  if (ARole IN [gtrEdit, gtrMemo, gtrSpinEdit, gtrComboBox]) AND (ATheme.InputBorder.A > 0) then
+    Result.BorderColor:=ATheme.InputBorder;
+  if (ARole = gtrSlider) AND (ATheme.SliderThumbColor.A > 0) then
+  begin
+    Result.BackgroundColor:=ATheme.SliderThumbColor;
+    Result.HoverBackgroundColor:=GuiMixColor(ATheme.SliderThumbColor, ATheme.Text, 0.25);
+    Result.PressedBackgroundColor:=ATheme.Text;
+    if ATheme.SliderTrackColor.A > 0 then
+      Result.BorderColor:=ATheme.SliderTrackColor;
+  end;
+  if (ARole = gtrHeaderControl) AND (ATheme.HeaderBackground.A > 0) then
+  begin
+    Result.BackgroundColor:=ATheme.HeaderBackground;
+    Result.HoverBackgroundColor:=GuiMixColor(ATheme.HeaderBackground, ATheme.Text, 0.08);
+  end;
   GuiUpdateStyleDrawables(Result);
+  if (ARole = gtrHeaderControl) AND (Result.HeaderBackground.Kind <> gdkNone) then
+    Result.Background:=Result.HeaderBackground;
   if ARole IN [gtrButton, gtrPrimaryButton, gtrQuietButton] then
   begin
     Result.Background:=Surface(Result.BackgroundColor);
@@ -407,6 +545,8 @@ begin
   end;
   if ARole IN [gtrListBox, gtrTreeView, gtrListView, gtrComboBox] then
     Result.Selection:=Surface(Result.CheckedBackgroundColor);
+  if ATheme.SelectionBackground.A > 0 then
+    Result.Selection:=GuiColorDrawable(ATheme.SelectionBackground);
   MixedColor:=GuiMixColor(ATheme.SurfaceBackground, ATheme.ControlBackground, 0.3);
   MixedColor.A:=Result.BackgroundColor.A;
   Result.DisabledBackgroundColor:=MixedColor;
@@ -583,7 +723,7 @@ begin
   if Control IS TGuiSplitter then
     Role:=gtrSplitter
   else
-  if (Control IS TGuiProgressBar) OR (Control IS TGuiActivityIndicator) then
+  if (Control IS TGuiProgressBar) OR (Control IS TGuiActivityIndicator) OR (Control IS TGuiVUMeter) then
     Role:=gtrProgressBar
   else
   if Control IS TGuiSpinEdit then
@@ -623,6 +763,11 @@ begin
     TGuiFrame(Control).HeaderColor:=ATheme.CardBackground;
     TGuiFrame(Control).FooterColor:=ATheme.SurfaceBackground;
     TGuiFrame(Control).HeaderTextColor:=ATheme.SuccessText;
+    if ATheme.HeaderBackground.A > 0 then
+    begin
+      TGuiFrame(Control).HeaderColor:=ATheme.HeaderBackground;
+      TGuiFrame(Control).HeaderTextColor:=ATheme.Text;
+    end;
   end;
 
   GuiApplyThemeMetrics(Control, ATheme, Role);

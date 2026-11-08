@@ -8,7 +8,7 @@ A native Pascal retained-mode GUI toolkit for SDL3 games, tools, menus, and HUDs
 Controls are persistent objects owned by their parent. The API is not Dear ImGui's
 per-frame immediate-mode API.
 
-The complete public facade exposes 60 visual control classes. See the
+The complete public facade exposes 64 visual control classes. See the
 [architecture and migration guide](ARCHITECTURE.md) for implementation owners,
 dependency rules, subclass/ownership contracts, and the public-field migration.
 
@@ -53,6 +53,390 @@ proportional to the track length without changing the requested counts.
 Disabled determinate fills use `Style.DisabledTextColor`, matching marquee mode;
 explicit tick and threshold colors remain caller-controlled.
 
+## Audio level meters
+
+`TGuiVUMeter` (owned by `Controls.Charts`, also exported by `PasSDL3.GUI` and
+`Controls`) is a passive mixer-style level display. It does not acquire audio
+or calculate RMS/peaks from samples; supply your chosen measurements on the GUI
+thread. It is a digital dB meter, not a calibrated analogue VU instrument.
+
+```pascal
+Meter:=TGuiVUMeter.Create;
+Meter.Bounds:=GuiRect(20, 20, 72, 260);
+Context.Root.Add(Meter);
+GuiApplyTheme(Meter, GuiStudioTheme);
+Meter.ChannelCount:=2;          // 1..32, defaults to stereo
+Meter.Levels[0]:=-12;           // decibels
+Meter.SetLinearLevel(1, 0.5);   // amplitude: approximately -6.02 dB
+```
+
+The default scale is -60..0 dB, with green below -12, yellow from -12 to -3,
+and red from -3 upward. `SetRange(MinDb, MaxDb)` changes the range atomically;
+`SetThresholds(WarningDb, CriticalDb)` changes the two zone boundaries.
+Ranges must be finite and strictly increasing; thresholds must be ordered and
+inside the range. Levels clamp to the range. NaN/infinity and invalid channel
+indices are rejected. Linear amplitudes must be nonnegative: zero maps to the
+scale floor, and positive values use `20 * log10(amplitude)` with 1.0 = 0 dB.
+Feed silence explicitly when playback stops; the control retains the last input.
+
+`Levels[]` returns the supplied/clamped target. `DisplayedLevels[]` rises
+immediately and falls at `ReleaseRate` dB/second (default 24; zero follows the
+target immediately). `PeakLevels[]` holds peaks for `PeakHoldTime` milliseconds
+(default 1000), then falls at `PeakDecayRate` dB/second (default 18), never below
+the displayed level. A zero peak-decay rate retains the marker until reset or a
+higher peak. Timing uses elapsed monotonic time, not frame counts. Painting and
+displayed/peak getters advance it; `UpdateLevels` is available for custom loops.
+
+Input at or above `MaxDecibels` latches `Clipped[Channel]`. `ResetPeaks` clears all
+clip lights and sets each peak marker to its current displayed level. Changing
+the range preserves clip latches. A channel-count change preserves surviving
+channels and initializes new channels to silence. The meter does not accept focus
+or intercept pointer input; use a separate reset button as in the gallery.
+
+`Orientation` defaults to vertical, growing upward; horizontal bars grow rightward
+and stack channels vertically. `ShowScale`, `ShowPeak`, and `ShowClip` independently
+control decorations. `SegmentCount=0` draws continuous bars; positive counts add
+segments separated by `SegmentGap`. `ChannelGap` separates channels, and `TickCount`
+sets scale divisions. Painting reduces overly dense segments/ticks and clamps
+gaps to available space. All drawing is clipped, including undersized controls.
+Disabled bars use the theme's muted colour. Theme application preserves semantic
+`LowColor`, `WarningColor`, `CriticalColor`, and `PeakColor` overrides.
+
+Delphi XML accepts `<vumeter/>` with `channelCount`, `minDecibels`, `maxDecibels`,
+`warningDecibels`, `criticalDecibels`, `releaseRate`, `peakDecayRate`, `peakHoldTime`,
+`orientation`, `segmentCount`, `segmentGap`, `channelGap`, `tickCount`, `showScale`,
+`showPeak`, and `showClip`. `level` initializes every channel; `level0`, `level1`,
+etc. override individual channels. Malformed numeric values are rejected.
+
+## Timeline and track editor
+
+`TGuiTimeline` is implemented in `Controls.Timeline`; its independently usable
+`Timeline.Model` unit owns tracks and clips. Both aggregate APIs export the control,
+model types and their enumeration values. This is a separate SDL implementation
+inspired by AVDesigner's VCL timeline. It neither imports nor modifies AVDesigner.
+
+```pascal
+uses PasSDL3.GUI;
+
+Timeline:=TGuiTimeline.Create;
+Timeline.Bounds:=GuiRect(20, 20, 960, 400);
+Timeline.Duration:=90000; // Int64 milliseconds
+Context.Root.Add(Timeline);
+Track:=Timeline.AddTrack('V1 / Video', gtkVideo);
+Clip:=Timeline.AddItem(Track, 'Opening', 1000, 8000);
+Clip.Color:=GuiColor(58, 111, 153);
+Clip.Hint:='Drag the body to move; drag an edge to trim';
+GuiApplyTheme(Timeline, GuiStudioTheme);
+Timeline.ZoomToFit;
+```
+
+Track kinds are generic, video, audio, overlay, subtitle, effect and automation.
+They label presentation; applications decide which media may go on which tracks.
+`Height`, `Visible`, `Collapsed`, `Locked`, and `Muted` control each track.
+Items expose `Caption`, `Hint`, `StartTime`, `Duration`, `EndTime`, `Selected`,
+`Locked`, `Muted`, `Color`, `Tag`, and a stable runtime `ID`. Use `SetSpan` to
+change start and duration atomically. Spans are nonnegative, at least one
+millisecond long, and limited to 315360000000 ms (ten 365-day years). The control's
+`AddItem` also checks the enclosing timeline duration. Direct model construction
+can stage clips before expanding `Model.Duration`; call `Model.Validate` when
+finished. Assigning, snapshotting and saving validate the complete model.
+
+| Input | Behavior |
+| --- | --- |
+| Drag clip body | Preview a move, including between tracks; release commits one undo step |
+| Drag left/right edge | Trim while keeping the opposite edge fixed; stop at neighbors and timeline bounds |
+| Drag a track's lower separator | Preview track height; release commits one undo step; Escape cancels |
+| Ctrl+click / Ctrl+A | Toggle a clip's selection / select clips on visible tracks |
+| Drag ruler; Left/Right; Home/End | Scrub; step by `SnapInterval`; jump to timeline endpoints |
+| Alt while dragging | Temporarily bypass snapping |
+| Ctrl+wheel | Zoom around the pointer's time |
+| Wheel / Shift+wheel / horizontal wheel | Scroll tracks / scroll time / scroll time |
+| Middle-drag | Pan both axes |
+| Escape or cancelled input | Discard the current preview without changing the model |
+| Ctrl+C/X/V; Delete | Copy/cut/paste selection at the playhead; delete editable selected clips |
+| Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z | Undo / redo |
+| Header chevron or double-click | Collapse/expand the track |
+| Header M / L | Mute / lock the track |
+
+Multi-selection applies to copy, cut and delete. A drag moves or trims the grabbed
+clip only, matching the original timeline behavior. Moves find the nearest
+unoccupied span; a full or locked destination leaves the last valid preview.
+Trimming and programmatic `TryMoveItem` / `TryTrimItem` reject overlaps and invalid
+spans. Snapping combines the `SnapInterval` grid with nearby clip edges and the
+playhead (eight logical pixels); `SnapEnabled=False` disables it. Paste preserves
+relative timing and track indices and rejects the entire paste if any destination
+is occupied, hidden, locked, missing, or beyond the timeline. The clipboard is
+private to each timeline instance, independent of the system text clipboard.
+
+Track separators can be grabbed across the header or lane and show a vertical
+resize cursor. Heights clamp to 28..2000 logical pixels. Locked tracks remain
+resizable; collapsed tracks must be expanded first. `SetTrackHeight(Track, Height)`
+provides the same undoable operation for code, rejecting invalid heights.
+The committed model height stays unchanged during preview. Escape, focus loss,
+or cancellation restores the previous geometry; external removal or changes to
+the track invalidate an active resize safely.
+
+`ReadOnly` blocks editing commands, including height changes, while retaining selection, navigation and
+scrubbing. Locked clips/tracks remain selectable. `OnChange` fires once after a
+committed edit, undo, redo or file load; `OnSelectionChanged`, `OnPlayheadChanged`
+and `OnItemDblClick` report their respective interactions. Call `HitTestTimeline`
+from a mouse callback to obtain the track, item, hit part and millisecond time.
+Geometry methods use absolute GUI coordinates, matching routed input events.
+
+The timeline owns `Model`, which owns all tracks and items. `AssignModel` copies
+an application model; it does not attach it or transfer ownership. Undo/redo keeps
+up to 100 snapshots and replaces item/track objects. Retain IDs and use
+`Model.FindItem(ID, TrackIndex)` after these operations instead of retaining object
+pointers. `AssignModel` and file load require `CancelEdit` first if `Editing=True`.
+During a drag the model retains its committed state and the control draws a preview.
+Programmatic population (`AddTrack`, `AddItem`, `Duration`, `AssignModel`) clears
+history and does not emit edit notifications. After direct model mutations,
+call `CancelEdit` and `ClearHistory`; use the control's edit/state methods when
+changes should participate in undo. VCL's `IAVExternalHistory` is not an SDL API;
+this control owns its local history and exposes committed changes to its host.
+
+Set `Clip.Thumbnail` to a framework drawable referencing an application-owned SDL
+texture. `ThumbnailMode` supports none, left, stretch and tile. `Clip.SetPeaks`
+copies normalized amplitudes (0..1); peaks render beneath the caption and are
+aggregated to visible columns. The application supplies images/measurements and
+keeps textures alive across history snapshots; the control never decodes media,
+plays audio, or frees textures. Muting is model/UI state for the host to apply.
+
+`RulerFormat=grfClock` labels hours, including `24:00:00`; `grfMinutes` is the
+default. Tick intervals adapt to zoom. `PixelsPerSecond` supports 0.001..100000,
+`ZoomToFit` reserves space for the endpoint label, `ZoomAt` keeps a time under
+the pointer, and `ScrollToTime` centers consistently. `PlayheadColor` and
+`SelectionColor` are independent coral accents by default. Clips have bottom
+caption strips and thin selection outlines; trim grips appear on hover or while
+editing. The ruler uses major/minor ticks and a pointed scrub handle.
+`FormatPosition` always returns `HH:MM:SS.mmm`, independently of ruler zoom.
+The fixed position display uses `TimeFontName` when set, otherwise `FontName`.
+These are millisecond timestamps, not frame-based timecode. Fixed headers and
+ruler stay outside clip painting, and built-in scrollbars use the current
+framework style. Clicking unused lane space also clears the selection.
+
+`SaveToFile` / `LoadFromFile` and model `SaveToStream` / `LoadFromStream` use a
+versioned binary format with UTF-8 captions and hints, millisecond spans, colors,
+track kinds/heights and lock/mute/visibility/collapse state. Invalid/truncated loads
+leave the destination unchanged. Loaded objects receive fresh runtime IDs.
+Selection, tags, textures and waveform caches are deliberately transient; this
+format is independent of AVDesigner's JSON documents and is not an importer.
+
+Delphi XML supports declarative timeline content:
+
+```xml
+<timeline duration="90000" pixelsPerSecond="34" snapInterval="100"
+          rulerFormat="minutes" thumbnailMode="left">
+  <track caption="V1 / Video" kind="video" height="90">
+    <clip caption="Opening" start="1000" duration="8000"/>
+  </track>
+  <track caption="A1 / Music" kind="audio" locked="true">
+    <clip caption="Music bed" start="0" duration="80000" muted="false"/>
+  </track>
+</timeline>
+```
+
+Timeline options also include `trackHeaderWidth`, `rulerHeight`, `snapEnabled`,
+`readOnly`, `playheadTime`, `scrollX`, and `scrollY`. Tracks accept `visible`,
+`collapsed`, `locked`, `muted`, and `hint`; clips accept `locked`, `muted`, and
+`hint`. Invalid kinds, numeric values, spans, and unsupported child elements fail
+loading and clean up the partial tree. Attach thumbnails/peaks after loading.
+
+## Segment displays
+
+`TGuiSegmentDisplay` is owned by `PasSDL3.GUI.Controls.Displays`. Both aggregate
+units export it, `TGuiSegmentDisplayType`, its enum values, and the `gsm*` glyph
+mask constants. A single control switches layouts at runtime:
+
+```pascal
+Display:=TGuiSegmentDisplay.Create;
+Display.Bounds:=GuiRect(20, 20, 400, 96);
+Display.DisplayType:=gsdSixteen;
+Display.DigitCount:=8;
+Display.Text:='SDL3 GUI';
+Display.ActiveColor:=GuiColor(255, 104, 72);
+Context.Root.Add(Display);
+```
+
+| DisplayType | Layout |
+| --- | --- |
+| `gsdSeven` | Numeric bars, with approximations for a subset of letters |
+| `gsdNine` | Seven bars plus upper/lower centre vertical bars, useful for +, I, and T |
+| `gsdFourteen` | Split middle bar, centre verticals, four diagonals; A–Z support |
+| `gsdSixteen` | Fourteen-segment layout with split top and bottom bars |
+
+Nine-segment hardware has several layouts; the second row defines this control's
+specific variant. Decimal points and colon dots are additional to the segment count.
+All modes support 0–9, minus (including Unicode minus), underscore, equals, and
+the degree symbol. Fourteen/sixteen modes also support A–Z, +, /, backslash, *, and ?.
+Lowercase ASCII maps to the corresponding uppercase/segment approximation.
+Unsupported characters occupy a blank cell.
+
+`Text` aliases the inherited `Caption`. `DigitCount` is a fixed 1–64 cell capacity
+(default 6); there is no automatic numeric formatting or zero padding. A dot attaches
+to the preceding non-colon cell, so `12.3` needs three cells. A leading or repeated
+dot occupies a blank cell. A colon consumes one cell, rendered at a narrower width:
+`12:34:56` needs eight cells. If text exceeds capacity, `Overflow` becomes true
+and every cell shows a dash; digits are never silently truncated. `Text` accepts
+up to 4096 code units. Longer inherited captions render as overflow.
+
+`TextHorizontalAlign` controls cell alignment and positions the fitted display;
+`TextVerticalAlign` positions it vertically. The default is right/centre.
+Geometry fits inside `Padding` while retaining proportions and clipping to bounds.
+Neither fonts nor textures are required.
+
+Appearance properties:
+
+- `ActiveColor`, `InactiveColor`, and `DisplayColor`: lit, unlit, and backing colours.
+- `Brightness`: 0–1, blending active colour toward the backing colour; default 1.
+- `ShowInactive`: draw unlit bars and decimal points; default true.
+- `LampTest`: light every available bar and decimal point (or both dots in a colon cell).
+- `SegmentThickness`: 0.02–0.09 of character height; default 0.055.
+- `DigitSpacing`: 0.02–1 of character height; default 0.12.
+- `Slant`: 0–0.25 of character height; default 0.07.
+
+Disabled displays dim automatically. Invalid/non-finite appearance values are
+rejected without changing the previous setting. The display is a passive control;
+applications supply and format text, including any clock or animation updates.
+
+Override `GlyphMask(WideChar)` for additional glyphs. Masks use the same sixteen
+logical bit positions in every mode: the public `gsmTopLeft` through
+`gsmDiagonalLowerRight` constants identify each bar. Unsplit bars light when
+either half bit is set; unavailable bars are ignored. Punctuation is handled by
+the text layout separately. The canvas provides `FillConvexPolygon` for geometry
+rendering: SDL uses an opaque triangle fill with an antialiased perimeter that
+tracks output-pixel scale, including logical presentation. Other backends inherit
+a scanline implementation.
+
+Delphi XML supports:
+
+```xml
+<segmentdisplay text="12:34:56" digitCount="8" displayType="7"
+                width="400" height="96" brightness="0.8"
+                showInactive="true" lampTest="false" slant="0.07"/>
+```
+
+It also accepts `segmentThickness` and `digitSpacing`; set colours through code.
+The Test Lab's **Segment displays** page exposes the type, text, cell count,
+brightness, inactive bars, lamp test, and disabled state.
+
+## Composition designer
+
+`TGuiDesignerSurface` lives in `PasSDL3.GUI.Controls.Designer`, with its independently
+usable document model in `PasSDL3.GUI.Designer.Model`. Both aggregate APIs export
+the control, model, element, enums, and events. This is an SDL implementation of
+AVDesigner's rectangular composition editor; it has no VCL or AVDesigner dependency.
+
+```pascal
+Designer:=TGuiDesignerSurface.Create;
+Designer.Bounds:=GuiRect(20, 20, 960, 540);
+Context.Root.Add(Designer);
+Designer.SurfaceWidth:=1920;
+Designer.SurfaceHeight:=1080;
+Element:=Designer.AddElement('Camera', GuiRect(100, 100, 1080, 650));
+Element.Color:=GuiColor(29, 73, 90);
+Element.Selected:=True;
+GuiApplyTheme(Designer, GuiStudioTheme);
+Designer.ZoomToFit;
+```
+
+The surface owns `Model`; the model owns its elements. Bounds are world units,
+independent of the control's on-screen size. Use `WorldToScreen`,
+`ScreenToWorld`, and their rectangle variants for overlays and inspectors.
+`ViewOffset` is in logical screen units; `Zoom` is limited to 0.01–32.
+`SurfaceRect`, `HandleRect`, and `HitTestDesigner` expose the painted geometry.
+Handles remain seven logical pixels wide at every zoom.
+
+| Input | Behavior |
+| --- | --- |
+| Click / Ctrl+click | Select / toggle selection |
+| Drag empty space / Ctrl+drag | Replace / extend selection with an intersection marquee |
+| Drag selected element | Move all visible, unlocked selected elements together |
+| Drag a handle | Resize the grabbed element, keeping opposite edges fixed |
+| Shift+resize | Preserve aspect ratio; side handles center the perpendicular axis |
+| Alt+drag | Temporarily bypass snapping |
+| Ctrl+wheel | Zoom around the pointer |
+| Wheel / Shift+wheel / middle drag | Pan vertically / horizontally / freely |
+| Arrows / Shift+arrows | Nudge by 1 / 10 world units |
+| Ctrl+A/C/X/V | Select all / copy / cut / paste |
+| Delete | Delete visible, unlocked selected elements |
+| Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | Undo / redo |
+| Escape or lost focus/capture | Cancel the active gesture |
+
+`SnapOptions` independently enables grid, element edges/centers, surface edges,
+and surface center snapping. `GridSize` is in world units, `SnapDistance` in logical
+screen pixels. Grid display adapts its spacing at distant zooms. Magnetic matches
+draw coral guides. `ClampToSurface` keeps edits within the stage; group movement
+preserves spacing even at a boundary. `PreventOverlap` on either participating
+element rejects an overlapping candidate; a group move succeeds or fails as a
+whole. Hidden elements do not block movement. A rejected pointer candidate keeps
+the previous valid preview. Interactive resizing has an eight-unit minimum.
+
+Elements expose `Locked`, `Visible`, `Selected`, `Opacity`, `Color`,
+`BorderColor`, `TextColor`, `FontName`, `Caption`, and `Hint`. An empty caption
+falls back to the element name. `gdeRectangle` paints fill, optional media, and a
+label; `gdeText` paints a label only; `gdeImage` paints fill and media without a
+label. Labels use registered GUI fonts at their screen size, suitable for editor
+annotations; they are not a typography/export engine. Override `PaintElement`
+or use `OnPaintElement` with `AHandled:=True` for custom content.
+
+Supply images through `Drawable`; for an image drawable, provide an explicit
+source rectangle. `ImageMode` supports stretch, contain, center, and tile.
+Center/tile use source dimensions multiplied by zoom. Extremely dense tiling
+falls back to a single stretched image to bound paint work. The stage accepts
+`BackgroundDrawable` and `BackgroundMode`. Textures remain caller-owned, including
+references in history and the private clipboard: keep them alive until those
+references are cleared. SDL texture opacity multiplies existing alpha modulation
+and restores the texture state after drawing. Other canvas backends must override
+`DrawDrawableOpacity` to support translucent textures.
+
+`BringSelectedToFront`, `SendSelectedToBack`, `BringSelectedForward`, and
+`SendSelectedBackward` retain relative selection order. `SetZIndex` handles a
+single element. Lock/visibility/overlap commands, deletion, paste, movement, and
+`TrySetElementBounds` are undoable. History retains up to 100 snapshots.
+Dragging changes a preview and commits once on release. Direct model changes
+during a gesture invalidate it when geometry, ordering, selection, or edit flags
+change. `ReadOnly` blocks edit commands while permitting selection and navigation.
+
+`AddElement`, `AssignModel`, changing surface dimensions, and loading establish
+a new document baseline and clear history. Direct model/property assignment is
+for setup or application-managed updates; call `CancelEdit` and `ClearHistory`
+before changing an established document directly. The control does not wrap an
+external undo manager. Copy/paste is private to the surface, with a one-grid-step
+offset; paste is rejected if the resulting group violates bounds or overlap rules.
+
+`OnChange` reports committed edits and undo/redo; `OnSelectionChanged` reports
+selection gestures; `OnElementDblClick` allows opening an element's inspector.
+Ordinary geometry gestures preserve element objects. Undo, redo, paste,
+`AssignModel`, and load can replace them: retain runtime `ID` values and resolve
+them through `Model.FindElement` instead of keeping raw pointers. IDs survive
+history but are regenerated on file load.
+
+`SaveToFile`/`LoadFromFile` and model stream methods use the versioned PASD1
+binary layout format, not AVDesigner's JSON format. They persist stage dimensions,
+element order, names/captions, bounds, appearance, and edit flags. Selection,
+runtime IDs/tags, drawables, and stage background/view configuration are transient;
+reattach media resources after loading. Malformed/truncated input leaves the
+current document unchanged. Limits are 10,000 elements, 1 MB per string,
+1–1,000,000-unit element dimensions, and finite coordinates within ±1,000,000.
+
+Delphi XML can construct the initial document:
+
+```xml
+<designer width="900" height="500" surfaceWidth="1920" surfaceHeight="1080"
+          gridSize="20" snapDistance="8" zoomToFit="true">
+  <element name="Camera" x="100" y="100" width="1080" height="650"/>
+  <element name="Title" kind="text" caption="Live programme"
+           x="100" y="800" width="1000" height="100" selected="true"/>
+</designer>
+```
+
+Surface attributes also include `zoom`, `offsetX/Y`, `showGrid`, `snapEnabled`,
+`clampToSurface`, and `readOnly`. Elements accept `font`, `hint`, `locked`,
+`visible`, `selected`, `preventOverlap`, `opacity`, and `imageMode`.
+Set colors and media programmatically after loading. The Test Lab's toolbar,
+layer list, and persistence buttons are application code outside the control.
+
 ## Build and run
 
 The examples use SDL3 and SDL3_ttf. Delphi Win64 and FPC 3.2.2 Linux64 are tested.
@@ -87,7 +471,7 @@ override it. An executable-local `font.ttf` is another fallback.
 
 For a comprehensive interactive gallery, build
 [`Examples/01_test_lab/TestLab.dpr`](../Examples/01_test_lab/TestLab.dpr).
-The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 60-control
+The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 64-control
 coverage, manual checklists, automated scenarios, screenshots, and reports.
 
 ```sh
@@ -610,15 +994,24 @@ muted panel borders, accent selection, and an inset keyboard-focus outline.
 `GuiReactorTheme` keeps square HUD geometry and its own palette. Apply a theme
 after building the control tree; reapply it when switching themes.
 
+`GuiStudioTheme` is a Resolve-inspired desktop preset with neutral charcoal
+surfaces, coral accents, slate selection, recessed fields, and flat headers.
+It recommends 13-unit type and 22-unit controls, with 24-unit rows/headers,
+2-unit field corners, square panels, and a one-unit focus outline without a halo. The factory
+and `Themes/Studio.gui-theme.ini` describe the same preset. Test Lab starts with
+Studio and exercises all three presets in its automated captures.
+
 ```pascal
-Theme := GuiDarkTheme;
-Theme.Metrics.ControlCornerRadius := 6;
-Theme.Metrics.PanelCornerRadius := 8;
-Theme.Metrics.FocusWidth := 2;
-Theme.SurfaceGradientStrength := 0.06; // 0 keeps surfaces flat
-Context.Root.StyleClass := 'Window';
-SaveButton.StyleClass := 'Primary'; // filled accent action
-CancelButton.StyleClass := 'Quiet'; // transparent until hovered/pressed
+Theme:=GuiStudioTheme;
+Metrics:=Theme.Metrics; // local TGuiThemeMetrics record
+Metrics.ControlCornerRadius:=2;
+Metrics.PanelCornerRadius:=0;
+Metrics.FocusWidth:=1;
+Theme.Metrics:=Metrics;
+Theme.SurfaceGradientStrength:=0; // flat inspector surfaces
+Context.Root.StyleClass:='Window';
+SaveButton.StyleClass:='Primary'; // filled accent action
+CancelButton.StyleClass:='Quiet'; // transparent until hovered/pressed
 GuiApplyTheme(Context.Root, Theme);
 ```
 
@@ -636,7 +1029,54 @@ retain their selected tint and gain hover/pressed feedback. Theme INI files
 save geometry, focus width, and gradient strength; older files inherit missing values from
 the supplied base theme.
 
-Buttons and selected list rows use subtle vertical gradients; editable surfaces
+`Theme.SelectionBackground` separates row/text selection from the primary accent
+used by checkmarks, buttons, and slider fills. `Theme.HeaderBackground` controls
+table headers, standalone headers, frame headings, and dialog title bars. Alpha zero in either
+theme colour keeps the older derived appearance. The corresponding style slots
+are `Style.Selection` and `Style.HeaderBackground` (drawables); a `gdkNone` header
+retains each control's default header rendering.
+
+`Theme.SelectionIndicatorWidth` controls the accent stripe on selected rows;
+zero removes it. `Theme.FocusHaloStrength` controls halo opacity from 0 to 1;
+zero removes only the halo, keeping the keyboard focus outline. Both properties
+are also available per control through `Style`. All four theme settings round-trip
+through INI; older files inherit missing keys from the supplied base theme.
+
+Height/spacing metrics describe recommended layout sizes. Applying a theme sets
+row heights and supported padding, but deliberately preserves application-owned
+control bounds and font sizes. Use `Theme.Metrics.ControlHeight` when building
+compact toolbars or inspector layouts; use an explicit font role for smaller text.
+
+`Theme.Metrics.FontSize` is the recommended body font size. Register a font at
+that size with your font collection and select it as the default; the theme does
+not own a font engine or load fonts. Test Lab's **Theme default** font choice uses
+13-unit text for Studio and 16 for Dark/Reactor. Its compact inspector has an
+explicit 13-unit font role so its fixed layout also works when comparing themes.
+
+`Theme.InputBorder` gives edit, memo, combo, and spin fields an independent outline
+colour. Studio uses a nearly black outline around a recessed dark fill. Compact
+single-line editors size their caret to the font and available content height.
+
+Slider geometry is shared by `TGuiSlider` and `TGuiRangeSlider`:
+
+- `Metrics.SliderTrackSize` sets track thickness (Studio: 3).
+- A positive `Metrics.SliderThumbSize` selects a circular handle of that diameter
+  (Studio: 9); zero retains the original rectangular handles.
+- `Theme.SliderShowFill=False` removes the coloured value fill. The full control
+  remains interactive even when its painted handle is small.
+- `Theme.SliderTrackColor` and `SliderThumbColor` separate the neutral track and
+  handle from action accents. Alpha zero retains the derived palette.
+
+For all shared scrollbars, `Metrics.ScrollThumbSize` sets a stable thumb thickness
+(Studio: 8); zero keeps the original 6-to-8 hover expansion. `ScrollThumbRadius`
+sets the radius independently of panels (Studio: 4); -1 inherits the old rounding.
+`Theme.ScrollThumbColor`, `ScrollThumbBorderColor`, and `ScrollThumbHighlightColor`
+provide neutral fill, a one-unit outer stroke, and a half-unit inset highlight.
+Transparent stroke/highlight colours omit those details. Hit areas and scrollbar
+lane width are unchanged. These geometry settings also exist on `TGuiStyle`, and
+all new theme settings round-trip through INI files.
+
+Dark/Reactor buttons and selected list rows use subtle vertical gradients; editable surfaces
 remain flat. `GuiGradientDrawable(TopColor, BottomColor)` and the canvas method
 `FillRoundedGradient` also support custom gradients with alpha. Hovered controls
 use `Style.HoverBorderColor`; selected rows have an accent marker distinct from
@@ -664,7 +1104,7 @@ unchanged: corner radius is decoration, not a rounded content mask. This pass
 does not add animation, shadows, automatic typography sizing, or text wrapping.
 
 The Test Lab's Buttons, Lists, Ranges, Tabs, and Rendering sections exercise the
-new appearance. Check both themes and keyboard focus as well as mouse states.
+new appearance. Check all three themes and keyboard focus as well as mouse states.
 
 ## Verification
 

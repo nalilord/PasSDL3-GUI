@@ -1127,6 +1127,7 @@ var
   DrawColor: TGuiColor;
   TextToDraw: String;
   CaretLeft: TGuiFloat;
+  CaretHeight: TGuiFloat;
   DrawRect: TGuiRect;
   SelectionLeft: TGuiFloat;
   SelectionRight: TGuiFloat;
@@ -1217,7 +1218,11 @@ begin
         CaretLeft:=InnerRect.Left + InnerRect.Width - 1;
 
       if FCaretBlinkVisible then
-        ACanvas.FillRect(GuiRect(CaretLeft, InnerRect.Top + 5, 1, InnerRect.Height - 10), Style.TextColor);
+      begin
+        CaretHeight:=Max(0, Min(InnerRect.Height - 2, ACanvas.MeasureText('M').Height));
+        ACanvas.FillRect(GuiRect(CaretLeft, InnerRect.Top + (InnerRect.Height - CaretHeight) / 2,
+          1, CaretHeight), Style.TextColor);
+      end;
     end;
   finally
     ACanvas.PopClipRect;

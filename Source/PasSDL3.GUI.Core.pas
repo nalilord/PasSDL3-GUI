@@ -81,7 +81,14 @@ type
   );
 
   TGuiControl = class
+  private type
+    PPaintGuard = ^TPaintGuard;
+    TPaintGuard = record
+      FPrevious: PPaintGuard;
+      FAlive: Boolean;
+    end;
   private
+    FPaintGuard: PPaintGuard;
     FParent: TGuiControl;
     FContext: TGuiContextServices;
     FChildren: TList;
@@ -374,9 +381,10 @@ begin
   if AStyle.FocusWidth <= 0 then Exit;
   Rect:=GuiInflateRect(ARect, GuiBox(2));
   Halo:=AStyle.FocusedBorderColor;
-  Halo.A:=Round(Halo.A * 0.18);
-  ACanvas.DrawRoundedBorder(GuiInflateRect(ARect, GuiBox(1)), Max(0, AStyle.CornerRadius - 1),
-    AStyle.FocusWidth + 2, Halo);
+  Halo.A:=Round(Halo.A * EnsureRange(AStyle.FocusHaloStrength, 0.0, 1.0));
+  if Halo.A > 0 then
+    ACanvas.DrawRoundedBorder(GuiInflateRect(ARect, GuiBox(1)), Max(0, AStyle.CornerRadius - 1),
+      AStyle.FocusWidth + 2, Halo);
   ACanvas.DrawRoundedBorder(Rect, Max(0, AStyle.CornerRadius - 2), AStyle.FocusWidth, AStyle.FocusedBorderColor);
 end;
 
@@ -392,9 +400,10 @@ begin
   if ASelected then
   begin
     ACanvas.DrawSurface(Style.Selection, Rect, Min(4, Style.CornerRadius));
-    if (Style.Selection.Kind = gdkLinearGradient) OR
-      ((Style.Selection.Kind = gdkBrush) AND (Style.Selection.Brush.Kind = gbkColor)) then
-      ACanvas.FillRoundedRect(GuiRect(Rect.Left + 2, Rect.Top + 5, 2, Max(0, Rect.Height - 10)),
+    if (Style.SelectionIndicatorWidth > 0) AND ((Style.Selection.Kind = gdkLinearGradient) OR
+      ((Style.Selection.Kind = gdkBrush) AND (Style.Selection.Brush.Kind = gbkColor))) then
+      ACanvas.FillRoundedRect(GuiRect(Rect.Left + 2, Rect.Top + 5,
+        Min(Style.SelectionIndicatorWidth, Max(0, Rect.Width - 4)), Max(0, Rect.Height - 10)),
         1, GuiResolveBorderColor(Style, [gcvsChecked]));
   end
   else if Enabled AND Assigned(FContext) AND (FContext.HoveredControl = Self) AND
@@ -426,6 +435,7 @@ begin
     Color:=Style.ScrollPressedColor;
   end;
   if NOT Enabled then Color:=GuiMixColor(Color, Style.ScrollTrackColor, 0.6);
+  if Style.ScrollThumbSize > 0 then Thickness:=Style.ScrollThumbSize;
   Thumb:=AThumb;
   Rail:=ATrack;
   if AOrientation = goVertical then
@@ -445,6 +455,7 @@ begin
   end;
   Radius:=Style.CornerRadius;
   if Radius > 0 then Radius:=Max(ATrack.Width, ATrack.Height);
+  if Style.ScrollThumbRadius >= 0 then Radius:=Style.ScrollThumbRadius;
   TrackColor:=Style.ScrollTrackColor;
   if AOverlay then
   begin
@@ -456,7 +467,13 @@ begin
     ACanvas.FillRoundedRect(Rail, Radius, TrackColor)
   else ACanvas.DrawSurface(Style.Track, ATrack, Style.CornerRadius);
   if (Style.Thumb.Kind = gdkBrush) AND (Style.Thumb.Brush.Kind = gbkColor) then
-    ACanvas.FillRoundedRect(Thumb, Radius, Color)
+  begin
+    ACanvas.FillRoundedRect(Thumb, Radius, Color);
+    if Style.ScrollThumbBorderColor.A > 0 then
+      ACanvas.DrawRoundedBorder(Thumb, Radius, 1, Style.ScrollThumbBorderColor);
+    if Style.ScrollThumbHighlightColor.A > 0 then
+      ACanvas.DrawRoundedBorder(GuiInflateRect(Thumb, GuiBox(1)), Max(0, Radius - 1), 0.5, Style.ScrollThumbHighlightColor);
+  end
   else ACanvas.DrawSurface(Style.Thumb, AThumb, Style.CornerRadius);
 end;
 
@@ -497,7 +514,14 @@ begin
 end;
 
 destructor TGuiControl.Destroy;
+var Guard: PPaintGuard;
 begin
+  Guard:=FPaintGuard;
+  while Guard <> nil do
+  begin
+    Guard^.FAlive:=False;
+    Guard:=Guard^.FPrevious;
+  end;
   if Assigned(FParent) then
     FParent.Remove(Self)
   else
@@ -790,31 +814,41 @@ procedure TGuiControl.Paint(ACanvas: TGuiCanvas);
 var
   I: Integer;
   PreviousFont: String;
+  Guard: TPaintGuard;
+  Child: TGuiControl;
+  Clipped: Boolean;
 begin
   if NOT Visible then
     Exit;
-
+  Guard.FPrevious:=FPaintGuard;
+  Guard.FAlive:=True;
+  FPaintGuard:=@Guard;
   PreviousFont:=ACanvas.FontName;
-  ACanvas.FontName:=FontName;
   try
-    PaintSelf(ACanvas);
-  finally
-    ACanvas.FontName:=PreviousFont;
-  end;
-
-  if ClipChildren then
-  begin
-    ACanvas.PushClipRect(AbsoluteBounds);
+    ACanvas.FontName:=FontName;
     try
-      for I:=0 to FChildren.Count - 1 do
-        TGuiControl(FChildren[I]).Paint(ACanvas);
+      PaintSelf(ACanvas);
     finally
-      ACanvas.PopClipRect;
+      ACanvas.FontName:=PreviousFont;
     end;
-  end else
-  begin
-    for I:=0 to FChildren.Count - 1 do
-      TGuiControl(FChildren[I]).Paint(ACanvas);
+    if NOT Guard.FAlive then Exit;
+    Clipped:=ClipChildren;
+    if Clipped then ACanvas.PushClipRect(AbsoluteBounds);
+    try
+      I:=0;
+      while I < FChildren.Count do
+      begin
+        Child:=TGuiControl(FChildren[I]);
+        Child.Paint(ACanvas);
+        if NOT Guard.FAlive then Exit;
+        // A custom painter may remove itself or its parent.
+        if (I < FChildren.Count) AND (FChildren[I] = Child) then Inc(I);
+      end;
+    finally
+      if Clipped then ACanvas.PopClipRect;
+    end;
+  finally
+    if Guard.FAlive then FPaintGuard:=Guard.FPrevious;
   end;
 end;
 

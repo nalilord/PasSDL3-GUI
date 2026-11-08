@@ -27,6 +27,9 @@ projects=(
   RangeImportTests
   ProgressImportTests
   ChartsImportTests
+  DisplaysImportTests
+  TimelineImportTests
+  DesignerImportTests
   PagesImportTests
   MenusImportTests
   BarsImportTests

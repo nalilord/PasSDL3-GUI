@@ -30,7 +30,10 @@ const EXTRACTED_CATEGORIES = new Set([
   'pasSDL3.gui.controls.range',
   'pasSDL3.gui.controls.images',
   'pasSDL3.gui.controls.progress',
-  'pasSDL3.gui.controls.charts'
+  'pasSDL3.gui.controls.charts',
+  'pasSDL3.gui.controls.displays',
+  'pasSDL3.gui.controls.timeline',
+  'pasSDL3.gui.controls.designer'
 ].map(name => name.toLowerCase()));
 const INTEGRATION_UNITS = new Set([
   'pasSDL3.gui',

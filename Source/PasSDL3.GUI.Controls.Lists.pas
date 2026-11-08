@@ -1509,7 +1509,10 @@ var
   States: TGuiControlVisualStates;
 begin
   Rect:=AbsoluteBounds;
-  ACanvas.FillRect(Rect, Style.BackgroundColor);
+  if Style.HeaderBackground.Kind <> gdkNone then
+    ACanvas.DrawSurface(Style.HeaderBackground, Rect, Style.CornerRadius)
+  else
+    ACanvas.FillRect(Rect, Style.BackgroundColor);
   DrawControlBorder(ACanvas, Rect, Style.BorderColor);
 
   ACanvas.PushClipRect(Rect);
@@ -1525,7 +1528,10 @@ begin
       Include(States, gcvsDisabled);
 
     ColumnRect:=GuiRect(ColumnLeft, Rect.Top, GetColumnWidth(I), Rect.Height);
-    ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), ColumnRect, Style.CornerRadius);
+    if (Style.HeaderBackground.Kind <> gdkNone) AND NOT (gcvsHovered IN States) AND NOT (gcvsDisabled IN States) then
+      ACanvas.DrawSurface(Style.HeaderBackground, ColumnRect, Style.CornerRadius)
+    else
+      ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), ColumnRect, Style.CornerRadius);
     ACanvas.FillRect(GuiRect(ColumnRect.Left + ColumnRect.Width - 1, ColumnRect.Top, 1, ColumnRect.Height), Style.BorderColor);
     if (I = FResizingColumn) OR
       (Assigned(Context) AND (Context.HoveredControl = Self) AND
@@ -2147,7 +2153,10 @@ begin
   HeaderSurface:=HeaderRect;
   { Clip off the lower rounding: the header shares only the frame's top corners. }
   HeaderSurface.Height:=HeaderSurface.Height + HeaderRadius * 2;
-  ACanvas.DrawSurface(Style.HoverBackground, HeaderSurface, HeaderRadius);
+  if Style.HeaderBackground.Kind <> gdkNone then
+    ACanvas.DrawSurface(Style.HeaderBackground, HeaderSurface, HeaderRadius)
+  else
+    ACanvas.DrawSurface(Style.HoverBackground, HeaderSurface, HeaderRadius);
   if HeaderRect.Height > 0 then
     ACanvas.FillRect(GuiRect(HeaderRect.Left, HeaderRect.Top + HeaderRect.Height - 1,
       HeaderRect.Width, 1), Style.BorderColor);

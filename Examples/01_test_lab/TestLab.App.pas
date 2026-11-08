@@ -12,10 +12,10 @@ uses
   PasSDL3.GUI.Host.SDL3,
   PasSDL3.GUI.Fonts, PasSDL3.GUI.Fonts.SDLTTF, PasSDL3.GUI.Resources,
   PasSDL3.GUI.Theme, PasSDL3.GUI.Theme.Files, PasSDL3.GUI.Renderer.Canvas,
-  PasSDL3.GUI.Clipboard.SDL3;
+  PasSDL3.GUI.Clipboard.SDL3, TestLab.Mixer, TestLab.Timeline, TestLab.Designer, TestLab.Displays;
 
 const
-  LAB_PAGE_COUNT = 10;
+  LAB_PAGE_COUNT = 15;
 
 type
   TLabControlClass = class of TGuiControl;
@@ -41,6 +41,8 @@ type
     FSpinEditor: TGuiSpinEdit;
     FEditableCombo: TGuiComboBox;
     FActivity: TGuiActivityIndicator;
+    FMixer: TTestLabMixer;
+    FTimelineDemo: TTestLabTimeline;
     FLabPages: TGuiPageControl;
     FPageIndicator: TGuiPageIndicator;
     FActivitySwitch: TGuiToggleSwitch;
@@ -58,7 +60,7 @@ type
     FCurrentPage, FPending, FPasses, FFailures: Integer;
     FFrames, FEvents: UInt64;
     FStarted, FLastStatus: UInt64;
-    FAnimate, FRunning, FReactor, FLogical, FQuiet: Boolean;
+    FAnimate, FRunning, FLogical, FQuiet: Boolean;
     FRenderMs: Double;
     function Place(AClass: TLabControlClass; AParent: TGuiControl; const AName: String;
       AX, AY, AWidth, AHeight: Single): TGuiControl;
@@ -89,6 +91,7 @@ type
     procedure FocusChanged(Sender: TObject; OldControl, NewControl: TGuiControl);
     procedure DialogClosed(Sender: TGuiControl);
     procedure SelectPage(AIndex: Integer);
+    function CurrentTheme: TGuiTheme;
     procedure ApplyTheme;
     procedure ExecuteAction(AAction: Integer);
     procedure OpenDialog(AModal, ANested: Boolean; AMode: TGuiDialogWindowMode = gdwmResizable);
@@ -110,6 +113,7 @@ implementation
 
 uses
   PasSDL3.GUI.Text,
+  TestLab.Inspector,
   {$IFNDEF FPC}
   PasSDL3.GUI.Loader.XML,
   {$ENDIF}
@@ -165,16 +169,17 @@ const
   PAGE_NAMES: array[0..LAB_PAGE_COUNT - 1] of String = (
     'Buttons & states', 'Text & editing', 'Lists & selection', 'Ranges & HUD',
     'Layout & scrolling', 'Tabs & menus', 'Dialogs & layers', 'Rendering & themes',
-    'Lifetime & stress', 'Checks & reports');
+    'Lifetime & stress', 'Checks & reports', 'Studio inspector', 'VU meters & mixer', 'Timeline editor', 'Composition designer',
+    'Segment displays');
   EXPECTED_CLASSES = 'TGuiControl,TGuiContainer,TGuiLayerControl,TGuiPanel,TGuiFrame,TGuiStackPanel,TGuiGridPanel,' +
     'TGuiScrollBox,TGuiLabel,TGuiLinkLabel,TGuiImage,TGuiIcon,TGuiValueLabel,TGuiEdit,TGuiMemo,TGuiListBox,' +
     'TGuiTreeView,TGuiHeaderControl,TGuiListView,TGuiItemTemplate,TGuiButton,TGuiToggleButton,TGuiCheckBox,' +
     'TGuiRadioButton,TGuiGroupBox,TGuiSeparator,TGuiStatusBar,TGuiTransparentPanel,TGuiTransparentStackPanel,' +
     'TGuiDialog,TGuiModalOverlay,TGuiToolBar,TGuiCommandBar,TGuiSplitter,TGuiSlider,TGuiScrollBar,TGuiProgressBar,' +
-    'TGuiDialGauge,TGuiScope,TGuiSpinEdit,TGuiComboBox,TGuiDropDownButton,TGuiTabControl,TGuiPage,TGuiPageControl,' +
+    'TGuiDialGauge,TGuiVUMeter,TGuiScope,TGuiSpinEdit,TGuiComboBox,TGuiDropDownButton,TGuiTabControl,TGuiPage,TGuiPageControl,' +
     'TGuiMenuBar,TGuiPopupMenu,TGuiActivityIndicator,TGuiToggleSwitch,TGuiPageIndicator,TGuiSpeedButton,' +
     'TGuiTabButton,TGuiRadioGroup,TGuiRoundButton,TGuiKnob,TGuiCheckListBox,TGuiSwitchListBox,TGuiDelayButton,' +
-    'TGuiRangeSlider,TGuiWheelPicker';
+    'TGuiRangeSlider,TGuiWheelPicker,TGuiTimeline,TGuiDesignerSurface,TGuiSegmentDisplay';
 
 procedure TCanvasSample.PaintSelf(ACanvas: TGuiCanvas);
 var
@@ -202,6 +207,8 @@ begin
 end;
 
 constructor TTestLab.Create;
+var
+  HeadingFont: TGuiFontSpec;
 begin
   inherited Create;
   FReport:=TStringList.Create;
@@ -222,6 +229,13 @@ begin
   FHost:=TGuiSDL3Host.Create(FRenderer);
   FFonts:=TGuiSDLTTFFontCollection.Create;
   FFonts.AddFont(GuiFontSpec('body', GuiDefaultFontFile, 16));
+  FFonts.AddFont(GuiFontSpec('inspector', GuiDefaultFontFile, GuiStudioTheme.Metrics.FontSize));
+  HeadingFont:=GuiFontSpec('inspector-heading', GuiDefaultFontFile, GuiStudioTheme.Metrics.FontSize);
+  HeadingFont.Weight:=gfwSemiBold;
+  FFonts.AddFont(HeadingFont);
+  HeadingFont:=GuiFontSpec('timeline-time', GuiDefaultFontFile, 17);
+  HeadingFont.Weight:=gfwSemiBold;
+  FFonts.AddFont(HeadingFont);
   FFonts.AddFont(GuiFontSpec('large', GuiDefaultFontFile, 22));
   FFonts.AddFont(GuiFontSpec('mono', GuiDefaultFontFile(True), 15));
   FHost.Canvas.Fonts:=FFonts;
@@ -230,7 +244,7 @@ begin
   Build;
   ApplyTheme;
   FHost.Context.OnFocusChanged:=FocusChanged;
-  SelectPage(0);
+  SelectPage(14);
   Log('Ready. Choose a section; exercise its checklist; mark it passed or failed.');
 end;
 
@@ -297,8 +311,11 @@ begin
   FThemeSelect:=TGuiComboBox(Place(TGuiComboBox, Root, 'Theme', 18, 58, 145, 34));
   FThemeSelect.AddItem('Dark');
   FThemeSelect.AddItem('Reactor');
+  FThemeSelect.AddItem('Studio');
+  FThemeSelect.SelectedIndex:=2;
   FThemeSelect.OnSelect:=Changed;
   FFontSelect:=TGuiComboBox(Place(TGuiComboBox, Root, 'Font', 174, 58, 145, 34));
+  FFontSelect.AddItem('Theme default');
   FFontSelect.AddItem('body');
   FFontSelect.AddItem('mono');
   FFontSelect.AddItem('large');
@@ -309,11 +326,11 @@ begin
   SetBoundsWidth(ButtonAt(Root, 'Export report', 494, 58, 2), 154);
   SetBoundsWidth(ButtonAt(Root, 'Mark page PASS', 658, 58, 3), 154);
   SetBoundsWidth(ButtonAt(Root, 'Mark page FAIL', 822, 58, 4), 154);
-  FNavigation:=TGuiListBox(Place(TGuiListBox, Root, 'Sections', 16, 114, 188, 318));
+  FNavigation:=TGuiListBox(Place(TGuiListBox, Root, 'Sections', 16, 114, 188, 456));
   FNavigation.ItemHeight:=30;
   for I:=0 to LAB_PAGE_COUNT - 1 do FNavigation.AddItem(PAGE_NAMES[I]);
   FNavigation.OnSelect:=Changed;
-  FInstructions:=TGuiMemo(Place(TGuiMemo, Root, 'Checklist', 16, 448, 188, 276));
+  FInstructions:=TGuiMemo(Place(TGuiMemo, Root, 'Checklist', 16, 586, 188, 138));
   FInstructions.ReadOnly:=True;
   FInstructions.Anchors:=[ganLeft, ganTop, ganBottom];
   FInstructions.LineHeight:=20;
@@ -333,6 +350,18 @@ begin
   BuildRendering;
   BuildLifetime;
   BuildChecks;
+  MakePage(10, 'Studio / Inspector',
+    'Compact fields, precision sliders, fine scrollbar borders. Compare all three themes.', 610).Add(TStudioInspector.Create);
+  FMixer:=TTestLabMixer.Create;
+  MakePage(11, 'VU meters / Mixer',
+    'Segmented dB levels, peak hold, clip lights, and gain faders. Generated demo signal; no audio device required.', 610).Add(FMixer);
+  FTimelineDemo:=TTestLabTimeline.Create;
+  MakePage(12, 'Timeline / Track editor',
+    'SDL track editing inspired by AVDesigner. Move, trim, snap, scrub, zoom, and undo.', 610).Add(FTimelineDemo);
+  MakePage(13, 'Designer / Composition',
+    'A standalone SDL design surface. Arrange layers, resize, snap, and save your composition.', 610).Add(TTestLabDesigner.Create);
+  MakePage(14, 'Segment displays',
+    'One control, four layouts. Numeric readouts, timecodes, and alphanumeric instrument panels.', 610).Add(TTestLabDisplays.Create);
 end;
 
 procedure TTestLab.BuildButtons;
@@ -1040,7 +1069,7 @@ var
   I: Integer;
 begin
   P:=MakePage(7, 'Rendering, resources, fonts, and theme files',
-    'Inspect clipping, alpha, lines, image fit, and text alignment under both themes and each font.', 840);
+    'Inspect clipping, alpha, lines, image fit, and text alignment under all three themes and each font.', 840);
   TGuiImage(Place(TGuiImage, P, 'Image', 20, 108, 128, 100)).Texture:=FAtlas;
   for I:=0 to 2 do
   begin
@@ -1204,13 +1233,12 @@ begin
   end;
   if Sender = FThemeSelect then
   begin
-    FReactor:=FThemeSelect.SelectedIndex = 1;
     ApplyTheme;
     Exit;
   end;
   if Sender = FFontSelect then
   begin
-    if FFontSelect.SelectedIndex >= 0 then FFonts.DefaultFont:=FFonts.FindFont(FFontSelect.Items[FFontSelect.SelectedIndex]);
+    ApplyTheme;
     Log('Default font changed; observe alignment and caret placement.');
     Exit;
   end;
@@ -1280,13 +1308,33 @@ begin
     5: Lines:=Lines + 'Page switching' + #10 + 'Focus skips pages' + #10 + 'Tab arrow keys' + #10 + 'Menu selection' + #10 + 'Toolbar actions';
     6: Lines:=Lines + 'Background blocked' + #10 + 'Enter / Escape' + #10 + 'Nested modals' + #10 +
       'Non-modal close' + #10 + 'Layer ordering' + #10 + 'App focus loss' + #10 + 'Gamepad hotplug';
-    7: Lines:=Lines + 'Both themes' + #10 + 'Each font' + #10 + 'Nested clipping' + #10 +
+    7: Lines:=Lines + 'All three themes' + #10 + 'Each font' + #10 + 'Nested clipping' + #10 +
       'Alpha blending' + #10 + 'Image fit modes' + #10 + 'Nine-slice border' + #10 + 'Logical sizing';
     8: Lines:=Lines + 'Create 100 / 1000' + #10 + 'Clear repeatedly' + #10 + 'Focus + remove' + #10 + 'Resize under load' + #10 + 'Watch event log';
     9: Lines:=Lines + 'Run checks' + #10 + 'Inspect failures' + #10 + 'Export report' + #10 + 'XML (Delphi)' + #10 + 'Manual != auto';
+    10: Lines:=Lines + 'Drag slider dots' + #10 + 'Edit value + Enter' + #10 + 'Reset each value' + #10 +
+      'Tab through fields' + #10 + 'Scroll metadata' + #10 + 'Hover / drag thumb' + #10 + 'Compare themes';
+    11: Lines:=Lines + 'Adjust gain faders' + #10 + 'Mute either strip' + #10 + 'Watch peak hold' + #10 +
+      'Raise gain to clip' + #10 + 'Reset clip lights' + #10 + 'Pause animation' + #10 + 'Compare themes';
+    12: Lines:=Lines + 'Move / trim clips' + #10 + 'Resize track height' + #10 + 'Drag zoom slider' + #10 + 'Lock / mute tracks' + #10 +
+      'Undo / redo / Escape' + #10 + 'Zoom / pan / scroll' + #10 + 'Copy / paste / delete' + #10 + 'Day-scale ruler';
+    13: Lines:=Lines + 'Move / resize layers' + #10 + 'All eight handles' + #10 + 'Ctrl+click / marquee' + #10 +
+      'Shift aspect ratio' + #10 + 'Grid / edge snapping' + #10 + 'Undo / redo / Escape' + #10 +
+      'Lock / hide / overlap' + #10 + 'Save / load layout';
+    14: Lines:=Lines + 'Switch 7 / 9 / 14 / 16' + #10 + 'Numbers / letters' + #10 + 'Decimal / colon' + #10 +
+      'Cell count / overflow' + #10 + 'Dim / lamp test' + #10 + 'Inactive / disabled' + #10 + 'Compare themes';
   end;
   FInstructions.Text:=Lines;
   Log('Section: ' + PAGE_NAMES[AIndex]);
+end;
+
+function TTestLab.CurrentTheme: TGuiTheme;
+begin
+  Result:=GuiDarkTheme;
+  case FThemeSelect.SelectedIndex of
+    1: Result:=GuiReactorTheme;
+    2: Result:=GuiStudioTheme;
+  end;
 end;
 
 procedure TTestLab.ApplyTheme;
@@ -1303,8 +1351,13 @@ var
     for I:=0 to AControl.ChildCount - 1 do Skin(AControl.Children[I]);
   end;
 begin
-  Theme:=GuiDarkTheme;
-  if FReactor then Theme:=GuiReactorTheme;
+  Theme:=CurrentTheme;
+  if FFontSelect.SelectedIndex <= 0 then
+  begin
+    if FThemeSelect.SelectedIndex = 2 then FFonts.DefaultFont:=FFonts.FindFont('inspector')
+    else FFonts.DefaultFont:=FFonts.FindFont('body');
+  end else
+    FFonts.DefaultFont:=FFonts.FindFont(FFontSelect.Items[FFontSelect.SelectedIndex]);
   for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do
   begin
     GuiApplyTheme(FHost.Context.Layers[Layer], Theme);
@@ -1464,8 +1517,7 @@ begin
     50:
     begin
       FileName:=ExtractFilePath(ParamStr(0)) + 'TestLab-theme-' + FormatDateTime('yyyymmdd-hhnnss-zzz', Now) + '.ini';
-      Theme:=GuiDarkTheme;
-      if FReactor then Theme:=GuiReactorTheme;
+      Theme:=CurrentTheme;
       GuiSaveThemeToIni(FileName, Theme);
       Loaded:=GuiLoadThemeFromIni(FileName, GuiDarkTheme);
       Check(GuiColorToHex(Loaded.PrimaryAccent) = GuiColorToHex(Theme.PrimaryAccent), 'Theme INI accent roundtrip');
@@ -1620,6 +1672,89 @@ begin
         RejectTabXml('<progressbar orientation="diagonal"/>','XML rejects invalid progress orientation');
         RejectTabXml('<progressbar value="bad"/>','XML rejects invalid progress value');
         RejectTabXml('<progressbar marqueeInterval="4294967296"/>','XML rejects overflowing marquee interval');
+        C:=Loader.LoadFromString('<vumeter channelCount="3" minDecibels="-72" maxDecibels="6" ' +
+          'warningDecibels="-18" criticalDecibels="-6" level0="-8" level1="-15" level2="9" ' +
+          'releaseRate="0" peakDecayRate="12" peakHoldTime="1500" orientation="horizontal" ' +
+          'segmentCount="48" segmentGap="2" channelGap="3" tickCount="4" showScale="false" showPeak="false" showClip="false"/>');
+        try
+          Check((C IS TGuiVUMeter) AND (TGuiVUMeter(C).ChannelCount = 3) AND
+            (TGuiVUMeter(C).Levels[0] = -8) AND (TGuiVUMeter(C).Levels[1] = -15) AND
+            (TGuiVUMeter(C).Levels[2] = 6) AND TGuiVUMeter(C).Clipped[2], 'XML creates independently fed VU channels');
+          Check((TGuiVUMeter(C).Orientation = goHorizontal) AND (TGuiVUMeter(C).MinDecibels = -72) AND
+            (TGuiVUMeter(C).WarningDecibels = -18) AND (TGuiVUMeter(C).CriticalDecibels = -6) AND
+            (TGuiVUMeter(C).ReleaseRate = 0) AND (TGuiVUMeter(C).PeakHoldTime = 1500) AND
+            (TGuiVUMeter(C).PeakDecayRate = 12) AND (TGuiVUMeter(C).SegmentCount = 48) AND
+            (TGuiVUMeter(C).SegmentGap = 2) AND (TGuiVUMeter(C).ChannelGap = 3) AND
+            (TGuiVUMeter(C).TickCount = 4) AND NOT TGuiVUMeter(C).ShowScale AND
+            NOT TGuiVUMeter(C).ShowPeak AND NOT TGuiVUMeter(C).ShowClip, 'XML preserves VU scale, appearance and timing');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<timeline duration="86400000" pixelsPerSecond="0.01" rulerFormat="clock" ' +
+          'snapInterval="1000" thumbnailMode="tile"><track caption="Video" kind="video" locked="true" height="90">' +
+          '<clip caption="Programme" start="3600000" duration="7200000" muted="true"/></track></timeline>');
+        try
+          Check((C IS TGuiTimeline) AND (TGuiTimeline(C).Model.Count = 1) AND
+            (TGuiTimeline(C).Model.Tracks[0].Items[0].StartTime = 3600000), 'XML creates timeline tracks and clips');
+          Check((TGuiTimeline(C).Duration = 86400000) AND (TGuiTimeline(C).RulerFormat = grfClock) AND
+            (TGuiTimeline(C).ThumbnailMode = gtmTile) AND TGuiTimeline(C).Model.Tracks[0].Locked AND
+            TGuiTimeline(C).Model.Tracks[0].Items[0].Muted, 'XML preserves timeline options and track state');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<designer surfaceWidth="1280" surfaceHeight="720" zoom="0.5" showGrid="false" ' +
+          'gridSize="10" snapEnabled="false" offsetX="30"><element name="Title" kind="text" x="100" y="40" width="200" height="80" ' +
+          'locked="true" selected="true" opacity="0.5" preventOverlap="true" imageMode="contain"/></designer>');
+        try
+          Check((C IS TGuiDesignerSurface) AND (TGuiDesignerSurface(C).Model.Count = 1) AND
+            (TGuiDesignerSurface(C).SurfaceWidth = 1280) AND (TGuiDesignerSurface(C).Zoom = 0.5) AND
+            (TGuiDesignerSurface(C).ViewOffset.X = 30) AND (TGuiDesignerSurface(C).SnapOptions = []) AND
+            NOT TGuiDesignerSurface(C).ShowGrid, 'XML creates a configured designer surface');
+          Check((TGuiDesignerSurface(C).Model[0].Kind = gdeText) AND TGuiDesignerSurface(C).Model[0].Locked AND
+            TGuiDesignerSurface(C).Model[0].Selected AND TGuiDesignerSurface(C).Model[0].PreventOverlap AND
+            (TGuiDesignerSurface(C).Model[0].Opacity = 0.5) AND (TGuiDesignerSurface(C).Model[0].Bounds.Left = 100),
+            'XML preserves designer elements and editing flags');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<segmentdisplay text="12.3" digitCount="3" displayType="16" brightness="0.5" ' +
+          'showInactive="false" lampTest="true" segmentThickness="0.06" digitSpacing="0.2" slant="0"/>');
+        try
+          Check((C IS TGuiSegmentDisplay) AND (TGuiSegmentDisplay(C).DisplayType = gsdSixteen) AND
+            (TGuiSegmentDisplay(C).Text = '12.3') AND (TGuiSegmentDisplay(C).DigitCount = 3) AND
+            (TGuiSegmentDisplay(C).Brightness = 0.5) AND NOT TGuiSegmentDisplay(C).ShowInactive AND
+            TGuiSegmentDisplay(C).LampTest AND NOT TGuiSegmentDisplay(C).Overflow, 'XML configures a segment display');
+        finally
+          C.Free;
+        end;
+        RejectTabXml('<segmentdisplay displayType="12"/>', 'XML rejects invalid segment type');
+        RejectTabXml('<segmentdisplay digitCount="0"/>', 'XML rejects invalid segment cell count');
+        RejectTabXml('<segmentdisplay brightness="2"/>', 'XML rejects invalid segment brightness');
+        RejectTabXml('<segmentdisplay slant="-1"/>', 'XML rejects invalid segment slant');
+        RejectTabXml('<segmentdisplay segmentThickness="0"/>', 'XML rejects invalid segment thickness');
+        RejectTabXml('<segmentdisplay digitSpacing="bad"/>', 'XML rejects malformed segment spacing');
+        RejectTabXml('<designer surfaceWidth="0"/>', 'XML rejects invalid designer size');
+        RejectTabXml('<designer zoom="0"/>', 'XML rejects invalid designer zoom');
+        RejectTabXml('<designer gridSize="-1"/>', 'XML rejects invalid designer grid');
+        RejectTabXml('<designer><element width="-1"/></designer>', 'XML rejects invalid element bounds');
+        RejectTabXml('<designer><element opacity="2"/></designer>', 'XML rejects invalid element opacity');
+        RejectTabXml('<designer><element kind="wrong"/></designer>', 'XML rejects unknown designer element kinds');
+        RejectTabXml('<designer><element imageMode="wrong"/></designer>', 'XML rejects unknown designer image modes');
+        RejectTabXml('<designer><button/></designer>', 'XML rejects unsupported designer children');
+        RejectTabXml('<timeline duration="-1"/>', 'XML rejects negative timeline duration');
+        RejectTabXml('<timeline pixelsPerSecond="0"/>', 'XML rejects invalid timeline zoom');
+        RejectTabXml('<timeline rulerFormat="wrong"/>', 'XML rejects invalid timeline ruler');
+        RejectTabXml('<timeline><track kind="wrong"/></timeline>', 'XML rejects invalid timeline track kind');
+        RejectTabXml('<timeline><track><clip duration="-1"/></track></timeline>', 'XML rejects invalid clip duration');
+        RejectTabXml('<timeline duration="500"><track><clip duration="1000"/></track></timeline>', 'XML rejects clips beyond timeline');
+        RejectTabXml('<timeline><button/></timeline>', 'XML rejects unsupported timeline child');
+        RejectTabXml('<vumeter channelCount="0"/>', 'XML rejects empty VU channels');
+        RejectTabXml('<vumeter level0="bad"/>', 'XML rejects malformed VU level');
+        RejectTabXml('<vumeter releaseRate="-1"/>', 'XML rejects negative VU release rate');
+        RejectTabXml('<vumeter peakHoldTime="4294967296"/>', 'XML rejects overflowing VU hold time');
+        RejectTabXml('<vumeter minDecibels="0" maxDecibels="0"/>', 'XML rejects empty VU range');
+        RejectTabXml('<vumeter warningDecibels="-3" criticalDecibels="-12"/>', 'XML rejects unordered VU thresholds');
+        RejectTabXml('<vumeter orientation="diagonal"/>', 'XML rejects invalid VU orientation');
         Check((FXmlParent.Children[0].Children[7] IS TGuiSpeedButton) AND
           TGuiSpeedButton(FXmlParent.Children[0].Children[7]).Down AND
           TGuiSpeedButton(FXmlParent.Children[0].Children[7]).Checkable AND
@@ -1968,6 +2103,8 @@ begin
     FClosedDialogs.Delete(0);
   end;
   NowTime:=TThread.GetTickCount64;
+  FMixer.UpdateDemo(NowTime);
+  FTimelineDemo.SyncView;
   if FAnimate then FScope.SweepAngle:=((NowTime - FStarted) MOD 6000) * 0.06;
   if NowTime - FLastStatus < 250 then Exit;
   FLastStatus:=NowTime;
@@ -2022,10 +2159,9 @@ begin
   begin
     FQuiet:=True;
     RunChecks;
-    for J:=0 to 1 do
+    for J:=0 to FThemeSelect.Items.Count - 1 do
     begin
       FThemeSelect.SelectedIndex:=J;
-      FReactor:=J = 1;
       ApplyTheme;
       for I:=0 to LAB_PAGE_COUNT - 1 do
       begin

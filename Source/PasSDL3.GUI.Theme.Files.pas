@@ -102,12 +102,23 @@ begin
     Result.MutedText:=ReadColor(Ini, 'MutedText', Result.MutedText);
     Result.PriceText:=ReadColor(Ini, 'PriceText', Result.PriceText);
     Result.SuccessText:=ReadColor(Ini, 'SuccessText', Result.SuccessText);
+    Result.SelectionBackground:=ReadColor(Ini, 'SelectionBackground', Result.SelectionBackground);
+    Result.HeaderBackground:=ReadColor(Ini, 'HeaderBackground', Result.HeaderBackground);
+    Result.InputBorder:=ReadColor(Ini, 'InputBorder', Result.InputBorder);
+    Result.SliderThumbColor:=ReadColor(Ini, 'SliderThumbColor', Result.SliderThumbColor);
+    Result.SliderTrackColor:=ReadColor(Ini, 'SliderTrackColor', Result.SliderTrackColor);
+    Result.ScrollThumbColor:=ReadColor(Ini, 'ScrollThumbColor', Result.ScrollThumbColor);
+    Result.ScrollThumbBorderColor:=ReadColor(Ini, 'ScrollThumbBorderColor', Result.ScrollThumbBorderColor);
+    Result.ScrollThumbHighlightColor:=ReadColor(Ini, 'ScrollThumbHighlightColor', Result.ScrollThumbHighlightColor);
 
     TextOffset.X:=Ini.ReadFloat('Theme', 'ControlTextOffsetX', TextOffset.X);
     TextOffset.Y:=Ini.ReadFloat('Theme', 'ControlTextOffsetY', TextOffset.Y);
     Result.ControlTextOffset:=TextOffset;
     Result.ControlBorderWidth:=Ini.ReadFloat('Theme', 'ControlBorderWidth', Result.ControlBorderWidth);
     Result.SurfaceGradientStrength:=Ini.ReadFloat('Theme', 'SurfaceGradientStrength', Result.SurfaceGradientStrength);
+    Result.SelectionIndicatorWidth:=Ini.ReadFloat('Theme', 'SelectionIndicatorWidth', Result.SelectionIndicatorWidth);
+    Result.FocusHaloStrength:=Ini.ReadFloat('Theme', 'FocusHaloStrength', Result.FocusHaloStrength);
+    Result.SliderShowFill:=Ini.ReadBool('Theme', 'SliderShowFill', Result.SliderShowFill);
 
     Metrics.Spacing:=Ini.ReadFloat('Metrics', 'Spacing', Metrics.Spacing);
     Metrics.SmallSpacing:=Ini.ReadFloat('Metrics', 'SmallSpacing', Metrics.SmallSpacing);
@@ -122,6 +133,11 @@ begin
     Metrics.ControlCornerRadius:=Ini.ReadFloat('Metrics', 'ControlCornerRadius', Metrics.ControlCornerRadius);
     Metrics.PanelCornerRadius:=Ini.ReadFloat('Metrics', 'PanelCornerRadius', Metrics.PanelCornerRadius);
     Metrics.FocusWidth:=Ini.ReadFloat('Metrics', 'FocusWidth', Metrics.FocusWidth);
+    Metrics.FontSize:=Ini.ReadFloat('Metrics', 'FontSize', Metrics.FontSize);
+    Metrics.SliderTrackSize:=Ini.ReadFloat('Metrics', 'SliderTrackSize', Metrics.SliderTrackSize);
+    Metrics.SliderThumbSize:=Ini.ReadFloat('Metrics', 'SliderThumbSize', Metrics.SliderThumbSize);
+    Metrics.ScrollThumbSize:=Ini.ReadFloat('Metrics', 'ScrollThumbSize', Metrics.ScrollThumbSize);
+    Metrics.ScrollThumbRadius:=Ini.ReadFloat('Metrics', 'ScrollThumbRadius', Metrics.ScrollThumbRadius);
     Metrics.ControlPadding:=ReadBox(Ini, 'Metrics', 'ControlPadding', Metrics.ControlPadding);
     Metrics.TextPadding:=ReadBox(Ini, 'Metrics', 'TextPadding', Metrics.TextPadding);
     Metrics.ButtonPadding:=ReadBox(Ini, 'Metrics', 'ButtonPadding', Metrics.ButtonPadding);
@@ -153,11 +169,22 @@ begin
     WriteColor(Ini, 'MutedText', ATheme.MutedText);
     WriteColor(Ini, 'PriceText', ATheme.PriceText);
     WriteColor(Ini, 'SuccessText', ATheme.SuccessText);
+    WriteColor(Ini, 'SelectionBackground', ATheme.SelectionBackground);
+    WriteColor(Ini, 'HeaderBackground', ATheme.HeaderBackground);
+    WriteColor(Ini, 'InputBorder', ATheme.InputBorder);
+    WriteColor(Ini, 'SliderThumbColor', ATheme.SliderThumbColor);
+    WriteColor(Ini, 'SliderTrackColor', ATheme.SliderTrackColor);
+    WriteColor(Ini, 'ScrollThumbColor', ATheme.ScrollThumbColor);
+    WriteColor(Ini, 'ScrollThumbBorderColor', ATheme.ScrollThumbBorderColor);
+    WriteColor(Ini, 'ScrollThumbHighlightColor', ATheme.ScrollThumbHighlightColor);
 
     Ini.WriteFloat('Theme', 'ControlTextOffsetX', ATheme.ControlTextOffset.X);
     Ini.WriteFloat('Theme', 'ControlTextOffsetY', ATheme.ControlTextOffset.Y);
     Ini.WriteFloat('Theme', 'ControlBorderWidth', ATheme.ControlBorderWidth);
     Ini.WriteFloat('Theme', 'SurfaceGradientStrength', ATheme.SurfaceGradientStrength);
+    Ini.WriteFloat('Theme', 'SelectionIndicatorWidth', ATheme.SelectionIndicatorWidth);
+    Ini.WriteFloat('Theme', 'FocusHaloStrength', ATheme.FocusHaloStrength);
+    Ini.WriteBool('Theme', 'SliderShowFill', ATheme.SliderShowFill);
 
     Ini.WriteFloat('Metrics', 'Spacing', ATheme.Metrics.Spacing);
     Ini.WriteFloat('Metrics', 'SmallSpacing', ATheme.Metrics.SmallSpacing);
@@ -172,6 +199,11 @@ begin
     Ini.WriteFloat('Metrics', 'ControlCornerRadius', ATheme.Metrics.ControlCornerRadius);
     Ini.WriteFloat('Metrics', 'PanelCornerRadius', ATheme.Metrics.PanelCornerRadius);
     Ini.WriteFloat('Metrics', 'FocusWidth', ATheme.Metrics.FocusWidth);
+    Ini.WriteFloat('Metrics', 'FontSize', ATheme.Metrics.FontSize);
+    Ini.WriteFloat('Metrics', 'SliderTrackSize', ATheme.Metrics.SliderTrackSize);
+    Ini.WriteFloat('Metrics', 'SliderThumbSize', ATheme.Metrics.SliderThumbSize);
+    Ini.WriteFloat('Metrics', 'ScrollThumbSize', ATheme.Metrics.ScrollThumbSize);
+    Ini.WriteFloat('Metrics', 'ScrollThumbRadius', ATheme.Metrics.ScrollThumbRadius);
     WriteBox(Ini, 'Metrics', 'ControlPadding', ATheme.Metrics.ControlPadding);
     WriteBox(Ini, 'Metrics', 'TextPadding', ATheme.Metrics.TextPadding);
     WriteBox(Ini, 'Metrics', 'ButtonPadding', ATheme.Metrics.ButtonPadding);

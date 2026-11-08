@@ -13,7 +13,7 @@ PasSDL3-GUI keeps controls as persistent objects owned by their parent. It is
 designed for applications that want a conventional control tree and event model
 on top of an SDL renderer, rather than an immediate-mode API.
 
-![PasSDL3-GUI Test Lab showing lists, trees, tables, and combo boxes](Docs/images/test-lab-lists-dark.png)
+![PasSDL3-GUI Test Lab showing Studio lists, trees, and tables](Docs/images/test-lab-lists-studio.png)
 
 <table>
   <tr>
@@ -28,13 +28,15 @@ on top of an SDL renderer, rather than an immediate-mode API.
 
 ## Highlights
 
-- 60 public visual control classes, from buttons and editors to lists, trees,
+- 64 public visual control classes, from buttons and editors to lists, trees,
   tables, menus, tabs, dialogs, charts, progress controls, and layout containers.
+- Media tooling controls: multichannel level meters, timeline/track editing,
+  a composition designer, and antialiased 7/9/14/16-segment displays.
 - Mouse, keyboard, text-input/composition, clipboard, focus, modal, shortcut,
   tooltip, scrolling, and gamepad routing through SDL3.
 - Anchoring, alignment, stack/grid layout, nested scrolling, clipping, layers,
   popups, movable/resizable dialogs, and callback-safe ownership handling.
-- Dark and Reactor themes, rounded surfaces, gradients, focus treatment,
+- Dark, Reactor, and Studio themes, rounded surfaces, gradients, focus treatment,
   drawables, textures, nine-slice resources, and INI theme persistence.
 - Ordinary Unicode editing with Unicode 17 grapheme boundaries, selection,
   undo/redo, password input, memo wrapping, and SDL composition previews.
@@ -45,9 +47,11 @@ on top of an SDL renderer, rather than an immediate-mode API.
 
 ## Status
 
-The completed control implementation and structural refactor are covered by fresh
-Delphi 36 Win64 and FPC 3.2.2 Linux64 acceptance runs. The final Test Lab capture
-suite reports 406 passed checks and includes both stock themes.
+The control implementation and structural refactor are covered by Delphi Win64
+and FPC 3.2.2 Linux64 acceptance suites. The Test Lab exercises all 64 public
+visual control classes across 15 sections and three themes, with optional
+screenshot capture. Counts vary by platform and capture options because XML
+checks run only on Delphi.
 
 The XML loader is intentionally Delphi-only. Automated tests do not claim physical
 gamepad, native IME candidate-window, native cursor, clipboard, or mixed-DPI
@@ -97,6 +101,11 @@ For an existing clone, initialize the binding once with:
 git submodule update --init --recursive
 ```
 
+The WSL build helper defaults to the Studio `23.0` installation directory.
+For a different installation, set `BDS_VERSION` before building or testing;
+for example, `export BDS_VERSION=37.0`. Custom compiler/library locations can
+instead be supplied through `DCC64` and `DELPHI_LIB_WIN64` (or their Win32 equivalents).
+
 `SOURCE_PATHS` defaults to `Source;Lib/SDL3/units`. Compiler locations, defines,
 runtime file copying, and output overrides are documented at the top of
 `build-wsl-generic.sh`.
@@ -118,6 +127,61 @@ renderer with `TGuiSDL3Host`. Forward SDL events to `Host.ProcessEvent`, then ca
 renderer. See [BasicWindow.dpr](Examples/00_basic_window/BasicWindow.dpr) for a
 complete application and the [developer guide](Docs/DEVELOPER_GUIDE.md) for
 ownership and integration details.
+
+## Styling
+
+The **Studio** theme takes inspiration from DaVinci Resolve's dark workspace:
+neutral charcoal panels, small recessed inputs, restrained coral accents, compact
+type, thin slider tracks with circular handles, and finely outlined scrollbars.
+Dark and Reactor remain available.
+
+```pascal
+uses PasSDL3.GUI.Theme;
+
+// Apply after constructing the controls; also apply to newly created dialogs.
+Context.Root.StyleClass:='Window';
+GuiApplyTheme(Context.Root, GuiStudioTheme);
+```
+
+The Test Lab opens **Segment displays**; **Composition designer**, **Timeline editor**, **VU meters & mixer**, and the compact
+**Studio inspector** are also available in the sidebar. Its theme selector switches between all three
+presets. [Studio.gui-theme.ini](Themes/Studio.gui-theme.ini) provides the same
+preset for `GuiLoadThemeFromIni`. See the [styling reference](Docs/DEVELOPER_GUIDE.md#styling)
+for metrics, independent header/selection colours, and focus options.
+
+![Studio theme: compact inspector controls](Docs/images/test-lab-inspector-studio.png)
+
+`TGuiVUMeter` adds mono/stereo/multichannel level displays with segmented
+green/yellow/red zones, dB ticks, peak hold/decay, and latched clip indicators.
+Feed levels from your application; no audio backend is required by the control.
+See the [VU meter API](Docs/DEVELOPER_GUIDE.md#audio-level-meters).
+
+![VU meter gallery in Studio](Docs/images/test-lab-vu-studio.png)
+
+`TGuiTimeline` adds an SDL track editor inspired by AVDesigner: draggable and
+trimmable clips, snapping, a scrub ruler, zoom/pan, two-axis scrollbars, track
+lock/mute/collapse, selection, copy/paste, and undo/redo. It accepts caller-supplied
+thumbnails and waveform peaks, with millisecond timing and a readable day-scale
+view. It has no AVDesigner, VCL, Windows API, or media-decoder dependency.
+See the [timeline API](Docs/DEVELOPER_GUIDE.md#timeline-and-track-editor).
+
+![Timeline editor in Studio](Docs/images/test-lab-timeline-studio.png)
+
+`TGuiDesignerSurface` brings AVDesigner's composition editing to SDL: layer
+selection and marquee, group movement, eight resize handles, snapping guides,
+zoom/pan, locking, overlap prevention, copy/paste, and undo/redo. Rectangles,
+text labels, and caller-owned textures can be arranged on a scalable canvas.
+The original VCL project remains independent.
+See the [designer API](Docs/DEVELOPER_GUIDE.md#composition-designer).
+
+![Composition designer in Studio](Docs/images/test-lab-designer-studio.png)
+
+`TGuiSegmentDisplay` provides selectable 7-, 9-, 14-, and 16-segment layouts,
+with decimal points, clock colons, brightness, inactive segments, and a lamp test.
+It renders tapered geometry without a special font or texture.
+See the [segment display API](Docs/DEVELOPER_GUIDE.md#segment-displays).
+
+![Segment displays in Studio](Docs/images/test-lab-segments-studio.png)
 
 ## Test Lab and examples
 
@@ -158,7 +222,10 @@ control aggregate, or import focused units in libraries and custom controls.
 | `Controls.Pages` | Tabs, pages and page indicator |
 | `Controls.Menus` | Menu items, menu/popup bars and dropdown button |
 | `Controls.Bars` | Toolbar, command bar, status bar and separator |
-| `Controls.Charts` | Dial gauge and scope |
+| `Controls.Charts` | Dial gauge, scope, and multichannel VU meter |
+| `Controls.Displays` | Configurable numeric/alphanumeric segment display |
+| `Controls.Timeline` | Timeline editor; tracks, clips, ruler, editing and history |
+| `Controls.Designer` | Composition designer; elements, selection, resizing, snapping and history |
 | `Controls.Dialogs` | Dialog windows and modal overlay |
 
 See the [architecture guide](Docs/ARCHITECTURE.md) for the exact owner map, dependency rules,
@@ -195,7 +262,7 @@ toolchains and runtime libraries.
 | `Lib/SDL3/` | Pinned Git submodule for the nalilord SDL3-for-Pascal fork |
 | `Examples/` | Basic Window, Test Lab, Shop Menu and Reactor HUD |
 | `Tests/` | API, behavior, dependency, rendering and Unicode checks |
-| `Themes/` | Dark and Reactor INI theme files |
+| `Themes/` | Dark, Reactor, and Studio INI theme files |
 | `Tools/` | Style, dependency, capture and generation utilities |
 | `Docs/` | Architecture, code style, detailed developer guide, and screenshots |
 

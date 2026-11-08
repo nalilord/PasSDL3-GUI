@@ -32,6 +32,12 @@ build_and_run Tests/ImagesTests.dpr ImagesTests
 build_and_run Tests/ImageCompatibilityTests.dpr ImageCompatibilityTests
 build_and_run Tests/ProgressCompatibilityTests.dpr ProgressCompatibilityTests
 build_and_run Tests/ChartsTests.dpr ChartsTests
+build_and_run Tests/VUMeterTests.dpr VUMeterTests
+build_and_run Tests/SegmentDisplayTests.dpr SegmentDisplayTests
+build_and_run Tests/TimelineTests.dpr TimelineTests
+build_and_run Tests/DesignerTests.dpr DesignerTests
+SOURCE_PATHS="${SOURCE_PATHS:-Source;Lib/SDL3/units};Examples/01_test_lab" \
+  build_and_run Tests/TimelineDemoTests.dpr TimelineDemoTests
 build_and_run Tests/ChartsCompatibilityTests.dpr ChartsCompatibilityTests
 build_and_run Tests/ContainersTests.dpr ContainersTests
 build_and_run Tests/ContainersCompatibilityTests.dpr ContainersCompatibilityTests

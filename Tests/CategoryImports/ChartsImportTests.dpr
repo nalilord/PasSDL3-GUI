@@ -13,6 +13,7 @@ var
 
 begin
   CheckControlClass(TGuiDialGauge);
+  CheckControlClass(TGuiVUMeter);
   CheckControlClass(TGuiScope);
   Marker:=nil;
   if Assigned(Marker) then

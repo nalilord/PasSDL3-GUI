@@ -32,6 +32,8 @@ type
     procedure DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor); override;
     procedure DrawImage(ATexture: TGuiTexture; const ARect: TGuiRect); override;
     procedure DrawImagePart(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); override;
+    procedure DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat); override;
+    procedure FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor); override;
     procedure DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor; AHorizontalAlign: TGuiHorizontalTextAlign = ghtaLeft;
       AVerticalAlign: TGuiVerticalTextAlign = gvtaCenter); override;
     function MeasureText(const AText: String): TGuiSize; override;
@@ -45,7 +47,7 @@ type
 
 implementation
 
-uses SysUtils;
+uses SysUtils, Math;
 
 function TGuiSDL3Canvas.TextMetricsKey: String;
 var Font: TGuiSDLTTFFontRenderer;
@@ -204,6 +206,145 @@ begin
   SourceRect:=ToSDLRect(ASourceRect);
   DestRect:=ToSDLRect(ADestRect);
   SDL_RenderTexture(FRenderer, PSDL_Texture(ATexture), @SourceRect, @DestRect);
+end;
+
+procedure TGuiSDL3Canvas.FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor);
+const
+  FRINGE = 1.0;
+var Vertices: array[0..127] of TSDL_Vertex;
+    Indices: array[0..569] of Integer;
+    Normals: array[0..63] of TGuiPoint;
+    Points: array[0..63] of TGuiPoint;
+    I, J, Previous, Count, IndexCount, LogicalWidth, LogicalHeight: Integer;
+    ScaleX, ScaleY: Single;
+    Area, DX, DY, EdgeLength, Denominator, OffsetX, OffsetY, OffsetLength: Double;
+    OriginX, OriginY: Double;
+    Presentation: TSDL_RendererLogicalPresentation;
+    PresentationRect: TSDL_FRect;
+begin
+  if (Length(APoints) < 3) OR (AColor.A = 0) then Exit;
+  Count:=Length(APoints);
+  if Count > Length(Normals) then raise EArgumentException.Create('Convex polygon supports up to 64 points');
+  for I:=0 to High(APoints) do
+  begin
+    if IsNan(APoints[I].X) OR IsNan(APoints[I].Y) OR IsInfinite(APoints[I].X) OR IsInfinite(APoints[I].Y) then
+      raise EArgumentException.Create('Polygon coordinates must be finite');
+  end;
+  ScaleX:=1;
+  ScaleY:=1;
+  SDL_GetRenderScale(FRenderer, @ScaleX, @ScaleY);
+  if SDL_GetRenderLogicalPresentation(FRenderer, @LogicalWidth, @LogicalHeight, @Presentation) AND
+    (Presentation <> SDL_LOGICAL_PRESENTATION_DISABLED) AND (LogicalWidth > 0) AND (LogicalHeight > 0) AND
+    SDL_GetRenderLogicalPresentationRect(FRenderer, @PresentationRect) then
+  begin
+    ScaleX:=ScaleX * PresentationRect.w / LogicalWidth;
+    ScaleY:=ScaleY * PresentationRect.h / LogicalHeight;
+  end;
+  if (ScaleX <= 0) OR (ScaleY <= 0) then Exit;
+  Area:=0;
+  OriginX:=APoints[0].X;
+  OriginY:=APoints[0].Y;
+  for I:=1 to Count - 2 do
+    Area:=Area + (APoints[I].X - OriginX) * (APoints[I + 1].Y - OriginY) -
+      (APoints[I].Y - OriginY) * (APoints[I + 1].X - OriginX);
+  if Abs(Area) < 0.00000001 then Exit;
+  // Canonical winding also keeps the fringe triangulation identical when
+  // callers provide the same polygon in reverse order.
+  for I:=0 to Count - 1 do
+    if Area < 0 then Points[I]:=APoints[Count - 1 - I] else Points[I]:=APoints[I];
+  for I:=0 to Count - 1 do
+  begin
+    J:=(I + 1) MOD Count;
+    DX:=Points[J].X;
+    DY:=Points[J].Y;
+    DX:=(DX - Points[I].X) * ScaleX;
+    DY:=(DY - Points[I].Y) * ScaleY;
+    EdgeLength:=Sqrt(DX * DX + DY * DY);
+    Normals[I]:=GuiPoint(0, 0);
+    if EdgeLength > 0.000001 then Normals[I]:=GuiPoint(DY / EdgeLength, -DX / EdgeLength);
+  end;
+  // Keep an opaque core and fade only the perimeter. Edge coverage spans one
+  // output pixel even with renderer scaling or logical presentation.
+  for I:=0 to Count - 1 do
+  begin
+    Vertices[I].position.x:=Points[I].X;
+    Vertices[I].position.y:=Points[I].Y;
+    Vertices[I].color.r:=AColor.R / 255;
+    Vertices[I].color.g:=AColor.G / 255;
+    Vertices[I].color.b:=AColor.B / 255;
+    Vertices[I].color.a:=AColor.A / 255;
+    Vertices[I].tex_coord.x:=0;
+    Vertices[I].tex_coord.y:=0;
+    Previous:=(I + Count - 1) MOD Count;
+    Denominator:=Max(0.1, 1 + Normals[Previous].X * Normals[I].X + Normals[Previous].Y * Normals[I].Y);
+    OffsetX:=FRINGE * (Normals[Previous].X + Normals[I].X) / Denominator;
+    OffsetY:=FRINGE * (Normals[Previous].Y + Normals[I].Y) / Denominator;
+    OffsetLength:=Sqrt(OffsetX * OffsetX + OffsetY * OffsetY);
+    if OffsetLength > FRINGE * 3 then
+    begin
+      OffsetX:=OffsetX * FRINGE * 3 / OffsetLength;
+      OffsetY:=OffsetY * FRINGE * 3 / OffsetLength;
+    end;
+    Vertices[Count + I]:=Vertices[I];
+    Vertices[Count + I].position.x:=Points[I].X + OffsetX / ScaleX;
+    Vertices[Count + I].position.y:=Points[I].Y + OffsetY / ScaleY;
+    Vertices[Count + I].color.a:=0;
+  end;
+  for I:=0 to Count - 3 do
+  begin
+    Indices[I * 3]:=0;
+    Indices[I * 3 + 1]:=I + 1;
+    Indices[I * 3 + 2]:=I + 2;
+  end;
+  IndexCount:=(Count - 2) * 3;
+  for I:=0 to Count - 1 do
+  begin
+    J:=(I + 1) MOD Count;
+    Indices[IndexCount]:=I;
+    Indices[IndexCount + 1]:=Count + I;
+    Indices[IndexCount + 2]:=Count + J;
+    Indices[IndexCount + 3]:=I;
+    Indices[IndexCount + 4]:=Count + J;
+    Indices[IndexCount + 5]:=J;
+    Inc(IndexCount, 6);
+  end;
+  SDL_SetRenderDrawBlendMode(FRenderer, SDL_BLENDMODE_BLEND);
+  if NOT SDL_RenderGeometry(FRenderer, nil, @Vertices[0], Count * 2, @Indices[0], IndexCount) then
+    inherited;
+end;
+
+procedure TGuiSDL3Canvas.DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat);
+var Texture: PSDL_Texture;
+    Alpha: Single;
+    Blend: TSDL_BlendMode;
+begin
+  if IsNan(AOpacity) OR IsInfinite(AOpacity) OR (AOpacity < 0) OR (AOpacity > 1) then
+    raise EArgumentException.Create('Drawable opacity must be in 0..1');
+  if AOpacity = 0 then Exit;
+  if AOpacity = 1 then
+  begin
+    DrawDrawable(ADrawable, ARect);
+    Exit;
+  end;
+  Texture:=nil;
+  if ADrawable.Kind IN [gdkImage, gdkNineSlice] then Texture:=PSDL_Texture(ADrawable.Texture)
+  else if (ADrawable.Kind = gdkBrush) AND (ADrawable.Brush.Kind = gbkTexture) then Texture:=PSDL_Texture(ADrawable.Brush.Texture);
+  if Texture = nil then
+  begin
+    inherited;
+    Exit;
+  end;
+  if NOT SDL_GetTextureAlphaModFloat(Texture, @Alpha) OR NOT SDL_GetTextureBlendMode(Texture, @Blend) then
+    raise Exception.Create(String(SDL_GetError));
+  try
+    if NOT SDL_SetTextureAlphaModFloat(Texture, Alpha * AOpacity) then raise Exception.Create(String(SDL_GetError));
+    if (Blend = SDL_BLENDMODE_NONE) AND NOT SDL_SetTextureBlendMode(Texture, SDL_BLENDMODE_BLEND) then
+      raise Exception.Create(String(SDL_GetError));
+    DrawDrawable(ADrawable, ARect);
+  finally
+    SDL_SetTextureAlphaModFloat(Texture, Alpha);
+    SDL_SetTextureBlendMode(Texture, Blend);
+  end;
 end;
 
 procedure TGuiSDL3Canvas.DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor; AHorizontalAlign: TGuiHorizontalTextAlign;

@@ -25,7 +25,10 @@ uses
   PasSDL3.GUI.Controls.Range,
   PasSDL3.GUI.Controls.Images,
   PasSDL3.GUI.Controls.Progress,
-  PasSDL3.GUI.Controls.Charts;
+  PasSDL3.GUI.Controls.Charts,
+  PasSDL3.GUI.Controls.Displays,
+  PasSDL3.GUI.Controls.Timeline,
+  PasSDL3.GUI.Controls.Designer;
 
 type
   TGuiXmlControlCreatedEvent = procedure(Sender: TObject; AControl: TGuiControl; const ANode: IXMLNode) of object;
@@ -84,6 +87,10 @@ var
   CaptionValue: String;
   RowValues: TStringList;
   DelayValue: Int64;
+  Meter: TGuiVUMeter;
+  Segment: TGuiSegmentDisplay;
+  Timeline: TGuiTimeline;
+  Designer: TGuiDesignerSurface;
   I: Integer;
 begin
   if NOT Assigned(AControl) then
@@ -244,6 +251,84 @@ begin
       Attr(ANode,'groupIndex',IntToStr(TGuiSpeedButton(AControl).GroupIndex)),
       TGuiSpeedButton(AControl).GroupIndex);
     TGuiSpeedButton(AControl).Down:=AttrBool(ANode,'down',False);
+  end;
+  if AControl IS TGuiDesignerSurface then
+  begin
+    Designer:=TGuiDesignerSurface(AControl);
+    Designer.SurfaceWidth:=StrToFloat(Attr(ANode, 'surfaceWidth', '1920'));
+    Designer.SurfaceHeight:=StrToFloat(Attr(ANode, 'surfaceHeight', '1080'));
+    Designer.GridSize:=StrToFloat(Attr(ANode, 'gridSize', '20'));
+    Designer.SnapDistance:=StrToFloat(Attr(ANode, 'snapDistance', '8'));
+    Designer.Zoom:=StrToFloat(Attr(ANode, 'zoom', '0.35'));
+    Designer.ViewOffset:=GuiPoint(StrToFloat(Attr(ANode, 'offsetX', '20')), StrToFloat(Attr(ANode, 'offsetY', '20')));
+    Designer.ShowGrid:=AttrBool(ANode, 'showGrid', True);
+    Designer.ClampToSurface:=AttrBool(ANode, 'clampToSurface', True);
+    Designer.ReadOnly:=AttrBool(ANode, 'readOnly', False);
+    if NOT AttrBool(ANode, 'snapEnabled', True) then Designer.SnapOptions:=[];
+  end;
+  if AControl IS TGuiTimeline then
+  begin
+    Timeline:=TGuiTimeline(AControl);
+    Timeline.Duration:=StrToInt64(Attr(ANode, 'duration', '60000'));
+    Timeline.PixelsPerSecond:=StrToFloat(Attr(ANode, 'pixelsPerSecond', '80'));
+    Timeline.TrackHeaderWidth:=StrToFloat(Attr(ANode, 'trackHeaderWidth', '150'));
+    Timeline.RulerHeight:=StrToFloat(Attr(ANode, 'rulerHeight', '32'));
+    Timeline.SnapInterval:=StrToInt64(Attr(ANode, 'snapInterval', '100'));
+    Timeline.SnapEnabled:=AttrBool(ANode, 'snapEnabled', True);
+    Timeline.ReadOnly:=AttrBool(ANode, 'readOnly', False);
+    Timeline.PlayheadTime:=StrToInt64(Attr(ANode, 'playheadTime', '0'));
+    AlignValue:=LowerCase(Attr(ANode, 'rulerFormat', 'minutes'));
+    if AlignValue = 'clock' then Timeline.RulerFormat:=grfClock
+    else if AlignValue <> 'minutes' then raise EArgumentException.Create('Invalid timeline ruler format');
+    AlignValue:=LowerCase(Attr(ANode, 'thumbnailMode', 'left'));
+    if AlignValue = 'none' then Timeline.ThumbnailMode:=gtmNone
+    else if AlignValue = 'stretch' then Timeline.ThumbnailMode:=gtmStretch
+    else if AlignValue = 'tile' then Timeline.ThumbnailMode:=gtmTile
+    else if AlignValue <> 'left' then raise EArgumentException.Create('Invalid timeline thumbnail mode');
+  end;
+  if AControl IS TGuiSegmentDisplay then
+  begin
+    Segment:=TGuiSegmentDisplay(AControl);
+    Segment.Text:=Attr(ANode, 'text', Segment.Caption);
+    Segment.DigitCount:=StrToInt(Attr(ANode, 'digitCount', '6'));
+    AlignValue:=Attr(ANode, 'displayType', '7');
+    if AlignValue = '7' then Segment.DisplayType:=gsdSeven
+    else if AlignValue = '9' then Segment.DisplayType:=gsdNine
+    else if AlignValue = '14' then Segment.DisplayType:=gsdFourteen
+    else if AlignValue = '16' then Segment.DisplayType:=gsdSixteen
+    else raise EArgumentException.Create('Segment display type must be 7, 9, 14, or 16');
+    Segment.Brightness:=StrToFloat(Attr(ANode, 'brightness', '1'));
+    Segment.SegmentThickness:=StrToFloat(Attr(ANode, 'segmentThickness', '0.055'));
+    Segment.DigitSpacing:=StrToFloat(Attr(ANode, 'digitSpacing', '0.12'));
+    Segment.Slant:=StrToFloat(Attr(ANode, 'slant', '0.07'));
+    Segment.ShowInactive:=AttrBool(ANode, 'showInactive', True);
+    Segment.LampTest:=AttrBool(ANode, 'lampTest', False);
+  end;
+  if AControl IS TGuiVUMeter then
+  begin
+    Meter:=TGuiVUMeter(AControl);
+    Meter.ChannelCount:=StrToInt(Attr(ANode, 'channelCount', '2'));
+    Meter.SetRange(StrToFloat(Attr(ANode, 'minDecibels', '-60')), StrToFloat(Attr(ANode, 'maxDecibels', '0')));
+    Meter.SetThresholds(StrToFloat(Attr(ANode, 'warningDecibels', FloatToStr(Meter.WarningDecibels))),
+      StrToFloat(Attr(ANode, 'criticalDecibels', FloatToStr(Meter.CriticalDecibels))));
+    Meter.ReleaseRate:=StrToFloat(Attr(ANode, 'releaseRate', '24'));
+    Meter.PeakDecayRate:=StrToFloat(Attr(ANode, 'peakDecayRate', '18'));
+    DelayValue:=StrToInt64(Attr(ANode, 'peakHoldTime', '1000'));
+    if (DelayValue < 0) OR (DelayValue > High(Cardinal)) then raise EArgumentException.Create('Invalid VU peak hold time');
+    Meter.PeakHoldTime:=Cardinal(DelayValue);
+    Meter.SegmentCount:=StrToInt(Attr(ANode, 'segmentCount', '60'));
+    Meter.TickCount:=StrToInt(Attr(ANode, 'tickCount', '6'));
+    Meter.SegmentGap:=StrToFloat(Attr(ANode, 'segmentGap', '1'));
+    Meter.ChannelGap:=StrToFloat(Attr(ANode, 'channelGap', '2'));
+    Meter.ShowScale:=AttrBool(ANode, 'showScale', True);
+    Meter.ShowPeak:=AttrBool(ANode, 'showPeak', True);
+    Meter.ShowClip:=AttrBool(ANode, 'showClip', True);
+    AlignValue:=LowerCase(Attr(ANode, 'orientation', 'vertical'));
+    if AlignValue = 'vertical' then Meter.Orientation:=goVertical
+    else if AlignValue = 'horizontal' then Meter.Orientation:=goHorizontal
+    else raise EArgumentException.Create('Invalid VU orientation');
+    for I:=0 to Meter.ChannelCount - 1 do
+      Meter.Levels[I]:=StrToFloat(Attr(ANode, 'level' + IntToStr(I), Attr(ANode, 'level', FloatToStr(Meter.MinDecibels))));
   end;
   if AControl IS TGuiProgressBar then
   begin
@@ -532,6 +617,18 @@ begin
   if Kind = 'dialgauge' then
     Result:=TGuiDialGauge.Create
   else
+  if Kind = 'designer' then
+    Result:=TGuiDesignerSurface.Create
+  else
+  if Kind = 'timeline' then
+    Result:=TGuiTimeline.Create
+  else
+  if Kind = 'segmentdisplay' then
+    Result:=TGuiSegmentDisplay.Create
+  else
+  if Kind = 'vumeter' then
+    Result:=TGuiVUMeter.Create
+  else
   if Kind = 'scope' then
     Result:=TGuiScope.Create
   else
@@ -580,10 +677,87 @@ end;
 
 procedure TGuiXmlLoader.LoadChildren(AParent: TGuiControl; const ANode: IXMLNode);
 var
-  I: Integer;
-  ChildNode: IXMLNode;
+  I, J: Integer;
+  ChildNode, ItemNode: IXMLNode;
   ChildControl: TGuiControl;
+  Timeline: TGuiTimeline;
+  Track: TGuiTimelineTrack;
+  Item: TGuiTimelineItem;
+  Designer: TGuiDesignerSurface;
+  Element: TGuiDesignerElement;
+  Kind: String;
 begin
+  if AParent IS TGuiDesignerSurface then
+  begin
+    Designer:=TGuiDesignerSurface(AParent);
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      if LowerCase(ChildNode.NodeName) <> 'element' then raise EArgumentException.Create('Designer expects element children');
+      Element:=Designer.AddElement(Attr(ChildNode, 'name', 'Element'),
+        GuiRect(StrToFloat(Attr(ChildNode, 'x', '0')), StrToFloat(Attr(ChildNode, 'y', '0')),
+          StrToFloat(Attr(ChildNode, 'width', '100')), StrToFloat(Attr(ChildNode, 'height', '80'))));
+      Element.Caption:=Attr(ChildNode, 'caption', Element.Name);
+      Element.FontName:=Attr(ChildNode, 'font', '');
+      Element.Hint:=Attr(ChildNode, 'hint', '');
+      Element.Locked:=AttrBool(ChildNode, 'locked', False);
+      Element.Visible:=AttrBool(ChildNode, 'visible', True);
+      Element.Selected:=AttrBool(ChildNode, 'selected', False);
+      Element.PreventOverlap:=AttrBool(ChildNode, 'preventOverlap', False);
+      Element.Opacity:=StrToFloat(Attr(ChildNode, 'opacity', '1'));
+      Kind:=LowerCase(Attr(ChildNode, 'kind', 'rectangle'));
+      if Kind = 'text' then Element.Kind:=gdeText
+      else if Kind = 'image' then Element.Kind:=gdeImage
+      else if Kind <> 'rectangle' then raise EArgumentException.Create('Invalid designer element kind');
+      Kind:=LowerCase(Attr(ChildNode, 'imageMode', 'stretch'));
+      if Kind = 'contain' then Element.ImageMode:=gdiContain
+      else if Kind = 'center' then Element.ImageMode:=gdiCenter
+      else if Kind = 'tile' then Element.ImageMode:=gdiTile
+      else if Kind <> 'stretch' then raise EArgumentException.Create('Invalid designer image mode');
+    end;
+    if AttrBool(ANode, 'zoomToFit', False) then Designer.ZoomToFit;
+    Exit;
+  end;
+  if AParent IS TGuiTimeline then
+  begin
+    Timeline:=TGuiTimeline(AParent);
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      if LowerCase(ChildNode.NodeName) <> 'track' then raise EArgumentException.Create('Timeline expects track elements');
+      Track:=Timeline.AddTrack(Attr(ChildNode, 'caption', 'Track'));
+      Track.Height:=StrToFloat(Attr(ChildNode, 'height', '76'));
+      Track.Visible:=AttrBool(ChildNode, 'visible', True);
+      Track.Locked:=AttrBool(ChildNode, 'locked', False);
+      Track.Muted:=AttrBool(ChildNode, 'muted', False);
+      Track.Collapsed:=AttrBool(ChildNode, 'collapsed', False);
+      Track.Hint:=Attr(ChildNode, 'hint', '');
+      Kind:=LowerCase(Attr(ChildNode, 'kind', 'generic'));
+      if Kind = 'video' then Track.Kind:=gtkVideo
+      else if Kind = 'audio' then Track.Kind:=gtkAudio
+      else if Kind = 'overlay' then Track.Kind:=gtkOverlay
+      else if Kind = 'subtitle' then Track.Kind:=gtkSubtitle
+      else if Kind = 'effect' then Track.Kind:=gtkEffect
+      else if Kind = 'automation' then Track.Kind:=gtkAutomation
+      else if Kind <> 'generic' then raise EArgumentException.Create('Invalid timeline track kind');
+      for J:=0 to ChildNode.ChildNodes.Count - 1 do
+      begin
+        ItemNode:=ChildNode.ChildNodes[J];
+        if ItemNode.NodeType <> ntElement then Continue;
+        if LowerCase(ItemNode.NodeName) <> 'clip' then raise EArgumentException.Create('Track expects clip elements');
+        Item:=Timeline.AddItem(Track, Attr(ItemNode, 'caption', 'Clip'),
+          StrToInt64(Attr(ItemNode, 'start', '0')), StrToInt64(Attr(ItemNode, 'duration', '1000')));
+        Item.Locked:=AttrBool(ItemNode, 'locked', False);
+        Item.Muted:=AttrBool(ItemNode, 'muted', False);
+        Item.Hint:=Attr(ItemNode, 'hint', '');
+      end;
+    end;
+    Timeline.ScrollX:=StrToFloat(Attr(ANode, 'scrollX', '0'));
+    Timeline.ScrollY:=StrToFloat(Attr(ANode, 'scrollY', '0'));
+    Exit;
+  end;
   for I:=0 to ANode.ChildNodes.Count - 1 do
   begin
     ChildNode:=ANode.ChildNodes[I];

@@ -21,7 +21,12 @@ aggregate entry points, not implementation containers.
 | `PasSDL3.GUI.Controls.Pages` | Tab button, page indicator, tab/page controls, pages, and tab item state |
 | `PasSDL3.GUI.Controls.Menus` | Menu items, menu/popup bars, dropdown button, and menu helpers |
 | `PasSDL3.GUI.Controls.Bars` | Toolbar, command bar, status bar, and separator |
-| `PasSDL3.GUI.Controls.Charts` | Dial gauge, scope, and scope marker |
+| `PasSDL3.GUI.Controls.Charts` | Dial gauge, scope, scope marker, and VU meter |
+| `PasSDL3.GUI.Controls.Displays` | Segment display types, glyph masks, layout, and geometry rendering |
+| `PasSDL3.GUI.Controls.Timeline` | Timeline drawing, hit testing, gestures, snapping, scrolling, and edit history |
+| `PasSDL3.GUI.Timeline.Model` | Platform-independent tracks, clips, millisecond spans, media references, snapshots, and persistence |
+| `PasSDL3.GUI.Controls.Designer` | Composition drawing, selection, eight resize handles, snapping, zoom/pan, and edit history |
+| `PasSDL3.GUI.Designer.Model` | Platform-independent elements, bounds, layer ordering, appearance, snapshots, and persistence |
 | `PasSDL3.GUI.Controls.Dialogs` | Dialog, modal overlay, window modes/states, results, and title buttons |
 | `PasSDL3.GUI.Theme` / `.Theme.Files` | Theme data/application and optional INI persistence |
 | `PasSDL3.GUI.Host.SDL3` / adapters | SDL event, rendering, clipboard, font, and host integration |

@@ -1,7 +1,7 @@
 # GUI Test Lab
 
 An interactive test application built with the GUI framework itself. It includes
-all **60 visual control classes** exported by the aggregate API and implemented
+all **64 visual control classes** exported by the aggregate API and implemented
 across `PasSDL3.GUI.Core`, `Context`, and the category units,
 including the base container/control classes and context rendering layers.
 Tree nodes, scope markers, resources, fonts, and context behavior are also exercised.
@@ -79,7 +79,55 @@ and scrolls horizontally when the window is narrow.
 
 ## Coverage
 
-The default Dark theme now uses rounded surfaces and quieter borders. Buttons
+The lab starts on **Segment displays**, with an editable preview and examples of
+7-, 9-, 14-, and 16-segment layouts. Change the type, text, capacity, and brightness;
+toggle inactive bars, lamp test, and disabled rendering. Try `12:34:56` with eight
+cells or `-23.5` with four. Overflow shows dashes. The nine-segment variant adds
+two centre vertical bars to the seven-segment layout.
+
+**Composition designer** is a 1920x1080 stage with two camera
+placeholders, a lower third, and text layers. Select and move layers, drag the
+eight handles, marquee-select, and test grid/magnetic snapping. Shift+resize
+keeps aspect ratio; Alt bypasses snapping; Ctrl+wheel zooms and middle-drag pans.
+The layer inspector supplies ordering, locking, visibility, and overlap commands.
+Save/Load use `designer-layout.pasd` beside the executable. The toolbar and
+inspector belong to the demo; the reusable control is just the design surface.
+The VCL AVDesigner sources remain untouched and are not a dependency.
+
+**Timeline editor** contains video/audio/title tracks, generated
+waveforms, thumbnail placeholders, drag/trim previews, snapping, undo/redo, lock/mute,
+and a day-scale example. The toolbar supplies editing/navigation commands, a
+continuous zoom slider, and Select none. The slider follows Ctrl+wheel zoom as
+well and stays draggable while the gallery updates. Drag a track's lower separator
+to resize its height, including on locked tracks; release commits one undo step
+and Escape cancels. Clip captions sit beneath their previews, selected clips have coral
+outlines, and the fixed time display retains millisecond precision. The
+instructions below the editor explain mouse and keyboard gestures. Demo media is
+synthetic and needs no decoder. The existing AVDesigner project is not a dependency.
+
+**VU meters & mixer** remains available in the sidebar. Its stereo strips have gain faders and
+mute buttons; raising gain can latch the red clip lights. **Reset peaks / clips**
+clears those lights and resets peak markers. The gallery also shows horizontal,
+four-channel, and disabled meters. **Animate simulated levels** controls the
+generated demonstration signal; no audio device is used. Body release, held peaks,
+and decay continue toward the last supplied level when signal generation stops.
+
+**Studio inspector** remains available as a compact interactive example with
+charcoal surfaces, coral accents, recessed fields, 13-unit text, neutral slider
+dots, and outlined scrollbar thumbs. Use the
+theme selector to compare Studio, Dark, and Reactor. Studio's independent header
+surface applies to tables, standalone headers, and dialog title bars; it disables
+selection stripes and focus halos while retaining keyboard focus visibility.
+
+On Studio inspector, drag a slider or edit its value and press Enter (decimal
+point is `.`). Use the reset arrow to restore it. Invalid values restore the
+current value and finite values clamp to the range. Scroll the metadata pane,
+edit comments, choose a tag, and open the audio format dropdown near the bottom.
+The scrollbar keeps its width while hovered/dragged. Inspector controls retain
+their compact font when switching themes; other gallery controls use the font
+selector, whose **Theme default** choice follows the theme's recommended size.
+
+The Dark theme uses rounded surfaces and quieter borders. Buttons
 demonstrates a filled **Primary action**, neutral buttons, a **Quiet action**,
 checked checkbox, and circular radio indicators. Tab selection uses an accent
 underline; combos, dropdowns, spin fields, and tree branches use directional
@@ -88,7 +136,7 @@ the inset focus outline, and hover/click the toggle to check selected-state
 feedback. The theme INI roundtrip also checks corner-radius metrics.
 
 Scroll down in Buttons & states for 28–31 px alignment samples and captions
-with/without descenders. Compare body/mono/large fonts and both themes. Buttons
+with/without descenders. Compare body/mono/large fonts and all three themes. Buttons
 and selected rows now use subtle gradients; list/tree/table hover is separate
 from the selected-row accent marker. Tab/gamepad navigation shows the focus
 outline and halo by default; mouse clicks remove that keyboard treatment.
@@ -130,6 +178,11 @@ differ because line heights, padding, and headers change the visible fraction.
 | Rendering & themes | Image; stretch/contain/cover icons; resource atlas; nine-slice skin; line widths; nested clipping; alpha; three font roles; theme INI roundtrip; cache clear; logical presentation |
 | Lifetime & stress | Create 1–1000 controls; clear/recreate; focus then remove; resized windows; frame-submission timing |
 | Checks & reports | Automated results; XML sample (Delphi); manual notes; exported reports |
+| Studio inspector | Compact numeric fields and live sliders with reset actions; range slider; metadata edits and memo; grouped tags; scrollable audio format dropdown; nested scrolling |
+| VU meters & mixer | Stereo and four-channel dB meters; vertical/horizontal layouts; held peaks and clip latches; disabled rendering; simulated levels, gain faders, mute and reset |
+| Timeline editor | Video/audio/title tracks, clip drag/trim, snapping, ruler scrub, zoom/pan/scroll, lock/mute/collapse, copy/paste/delete, undo/redo, waveform/thumbnail drawing and day scale |
+| Composition designer | Group move, eight resize handles, aspect lock, marquee/Ctrl selection, grid/magnetic snapping, pan/zoom, layer order, lock/hide/overlap, copy/paste/delete, undo/redo, save/load |
+| Segment displays | 7/9/14/16 layouts, text/glyphs, decimal points and colons, cell count and overflow, brightness, inactive bars, lamp test, disabled appearance |
 
 Select a section on the left and follow its checklist. The lower pane logs
 activation, changes, and focus transitions. The status bar shows render submission
@@ -161,9 +214,9 @@ paths. For a dummy-driver run launched from WSL, export `SDL_VIDEODRIVER` throug
 
 `-self-test` (also accepted as `-smoke-test`) runs:
 
-1. Gallery coverage checks against an explicit catalog of 60 visual classes.
+1. Gallery coverage checks against an explicit catalog of 64 visual classes.
 2. Isolated input/ownership/layout/editing/selection/range/data/modal scenarios.
-3. Host-routed mouse navigation through all ten sections under both themes.
+3. Host-routed mouse navigation through all fifteen sections under all three themes.
 4. Frame submission for each section; optional BMP captures for inspection.
 5. Creation/rendering/removal of 1,000 controls and nested modal operations.
 6. XML tree loading on Delphi, or an explicit SKIP on FPC.
@@ -174,8 +227,9 @@ directory and writes `page-NN-theme-N.bmp` files. Existing captures at that expl
 destination are replaced. These options can be combined. Reports include separate
 manual status, manual notes, compiler family, and observational stress timings.
 
-Capture runs also write `focus-theme-N.bmp` and `alignment-theme-N.bmp` for both
-themes, exercising actual keyboard navigation and the scrolled alignment samples.
+Capture runs also write `focus-theme-N.bmp` and `alignment-theme-N.bmp` for all
+themes (0 = Dark, 1 = Reactor, 2 = Studio), exercising actual keyboard navigation
+and the scrolled alignment samples.
 `scroll-area-theme-N.bmp` additionally captures the lower nested-scroll-area samples.
 `scrollbar-comparison-theme-N.bmp` captures the equal-height comparison row.
 `menus-theme-N.bmp` captures an open menu and submenu. On Tabs & menus, open

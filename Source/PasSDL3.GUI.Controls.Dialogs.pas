@@ -616,7 +616,9 @@ begin
     Max(0, Min(FTitleBarHeight - 1, Rect.Height - 2)));
   if (FWindowMode <> gdwmEmbedded) AND FShowTitleBar then
   begin
-    if Active then ACanvas.FillRoundedGradient(TitleRect, Style.CornerRadius,
+    if Style.HeaderBackground.Kind <> gdkNone then
+      ACanvas.DrawSurface(Style.HeaderBackground, TitleRect, Style.CornerRadius)
+    else if Active then ACanvas.FillRoundedGradient(TitleRect, Style.CornerRadius,
       GuiMixColor(Style.BackgroundColor, FrameColor, 0.18),
       GuiMixColor(Style.BackgroundColor, FrameColor, 0.06))
     else ACanvas.DrawSurface(Style.HoverBackground, TitleRect, Style.CornerRadius);

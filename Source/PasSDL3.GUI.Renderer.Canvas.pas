@@ -34,6 +34,7 @@ type
   public
     property FontName: String read FFontName write FFontName;
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); virtual; abstract;
+    procedure FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor); virtual;
     procedure DrawBorder(const ARect: TGuiRect; ABorderWidth: TGuiFloat; const AColor: TGuiColor); virtual; abstract;
     procedure DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor); virtual;
     procedure FillRoundedRect(const ARect: TGuiRect; ARadius: TGuiFloat; const AColor: TGuiColor); virtual;
@@ -46,6 +47,7 @@ type
     procedure DrawImagePart(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); virtual;
     procedure DrawBrush(const ABrush: TGuiBrush; const ARect: TGuiRect); virtual;
     procedure DrawDrawable(const ADrawable: TGuiDrawable; const ARect: TGuiRect); virtual;
+    procedure DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat); virtual;
     procedure DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor; AHorizontalAlign: TGuiHorizontalTextAlign = ghtaLeft;
       AVerticalAlign: TGuiVerticalTextAlign = gvtaCenter); virtual; abstract;
     function MeasureText(const AText: String): TGuiSize; virtual;
@@ -62,6 +64,44 @@ function GuiLayoutText(ACanvas: TGuiCanvas; const AText: String;
 implementation
 
 uses SysUtils, Math, PasSDL3.GUI.Text, PasSDL3.GUI.Grapheme;
+
+procedure TGuiCanvas.FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor);
+var I, J, Row, Rows: Integer;
+    Top, Bottom, Left, Right, Y, X, Step: TGuiFloat;
+begin
+  if (Length(APoints) < 3) OR (AColor.A = 0) then Exit;
+  if Length(APoints) > 64 then raise EArgumentException.Create('Convex polygon supports up to 64 points');
+  Top:=APoints[0].Y;
+  Bottom:=Top;
+  for I:=0 to High(APoints) do
+  begin
+    if IsNan(APoints[I].X) OR IsNan(APoints[I].Y) OR IsInfinite(APoints[I].X) OR IsInfinite(APoints[I].Y) then
+      raise EArgumentException.Create('Polygon coordinates must be finite');
+    Top:=Min(Top, APoints[I].Y);
+    Bottom:=Max(Bottom, APoints[I].Y);
+  end;
+  if Bottom <= Top then Exit;
+  Rows:=Round(Min(4096, Ceil(Min(4096, Bottom - Top))));
+  Step:=(Bottom - Top) / Rows;
+  for Row:=0 to Rows - 1 do
+  begin
+    Y:=Top + (Row + 0.5) * Step;
+    Left:=MaxSingle;
+    Right:=-MaxSingle;
+    J:=High(APoints);
+    for I:=0 to High(APoints) do
+    begin
+      if ((APoints[I].Y <= Y) AND (APoints[J].Y > Y)) OR ((APoints[J].Y <= Y) AND (APoints[I].Y > Y)) then
+      begin
+        X:=APoints[I].X + (Y - APoints[I].Y) * (APoints[J].X - APoints[I].X) / (APoints[J].Y - APoints[I].Y);
+        Left:=Min(Left, X);
+        Right:=Max(Right, X);
+      end;
+      J:=I;
+    end;
+    if Right > Left then FillRect(GuiRect(Left, Top + Row * Step, Right - Left, Step), AColor);
+  end;
+end;
 
 function GuiLayoutText(ACanvas: TGuiCanvas; const AText: String;
   AWidth: TGuiFloat; AWrap: Boolean): TGuiTextRows;
@@ -414,6 +454,29 @@ begin
     gbkTexture:
       DrawImage(ABrush.Texture, ARect);
   end;
+end;
+
+procedure TGuiCanvas.DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat);
+var Drawable: TGuiDrawable;
+    Brush: TGuiBrush;
+    Color: TGuiColor;
+begin
+  if IsNan(AOpacity) OR IsInfinite(AOpacity) OR (AOpacity < 0) OR (AOpacity > 1) then
+    raise EArgumentException.Create('Drawable opacity must be in 0..1');
+  if AOpacity = 0 then Exit;
+  Drawable:=ADrawable;
+  if (AOpacity < 1) AND (((Drawable.Kind IN [gdkImage, gdkNineSlice]) AND (Drawable.Texture <> nil)) OR
+    ((Drawable.Kind = gdkBrush) AND (Drawable.Brush.Kind = gbkTexture) AND (Drawable.Brush.Texture <> nil))) then
+    raise ENotSupportedException.Create('This canvas must implement texture opacity');
+  Brush:=Drawable.Brush;
+  Color:=Brush.Color;
+  Color.A:=Round(Color.A * AOpacity);
+  Brush.Color:=Color;
+  Drawable.Brush:=Brush;
+  Color:=Drawable.GradientEnd;
+  Color.A:=Round(Color.A * AOpacity);
+  Drawable.GradientEnd:=Color;
+  DrawDrawable(Drawable, ARect);
 end;
 
 procedure TGuiCanvas.DrawDrawable(const ADrawable: TGuiDrawable; const ARect: TGuiRect);

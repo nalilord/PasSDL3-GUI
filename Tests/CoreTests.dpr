@@ -8128,6 +8128,16 @@ begin
   Check(GuiThemeStyle(Theme, gtrButton).Background.Kind = gdkBrush, 'Zero gradient strength restores flat colour surfaces');
   Theme:=GuiDarkTheme;
   Check(GuiThemeStyle(GuiReactorTheme, gtrButton).CornerRadius = 0, 'Reactor retains square geometry');
+  Style:=GuiThemeStyle(GuiStudioTheme, gtrListView);
+  Check((Style.SelectionIndicatorWidth = 0) AND (Style.FocusHaloStrength = 0) AND (Style.FocusWidth = 1),
+    'Studio uses quiet row selection and a visible one-unit focus outline');
+  Check((Style.Selection.Kind = gdkBrush) AND (Style.HeaderBackground.Kind = gdkBrush),
+    'Studio uses flat selection and header surfaces');
+  Style:=GuiThemeStyle(GuiStudioTheme, gtrPrimaryButton);
+  Check(GuiColorToHex(Style.FocusedBorderColor) <> GuiColorToHex(Style.BackgroundColor),
+    'Primary action keeps a contrasting focus outline on the accent fill');
+  Check((GuiThemeStyle(Theme, gtrListView).HeaderBackground.Kind = gdkNone) AND
+    (GuiThemeStyle(Theme, gtrListBox).SelectionIndicatorWidth = 2), 'Existing themes keep derived headers and accent markers');
   Theme.SurfaceBackground:=GuiColor(90, 20, 30);
   Theme.Text:=GuiColor(190, 200, 210);
   Style:=GuiThemeStyle(Theme, gtrEdit);
@@ -8141,20 +8151,44 @@ begin
   try
     SetThemeGeometry(Theme, 3.5, 9, 3);
     Theme.SurfaceGradientStrength:=0.04;
+    Theme.SelectionBackground:=GuiColor(61, 68, 77);
+    Theme.HeaderBackground:=GuiColor(48, 49, 52);
+    Theme.SelectionIndicatorWidth:=0;
+    Theme.FocusHaloStrength:=0;
     GuiSaveThemeToIni(FileName, Theme);
     Loaded:=GuiLoadThemeFromIni(FileName, GuiReactorTheme);
     Check((Loaded.Metrics.ControlCornerRadius = 3.5) AND (Loaded.Metrics.PanelCornerRadius = 9), 'Theme INI preserves geometry metrics');
     Check((Loaded.Metrics.FocusWidth = 3) AND (Abs(Loaded.SurfaceGradientStrength - 0.04) < 0.0001), 'Theme INI preserves focus and gradient settings');
+    Check((GuiColorToHex(Loaded.SelectionBackground) = GuiColorToHex(Theme.SelectionBackground)) AND
+      (GuiColorToHex(Loaded.HeaderBackground) = GuiColorToHex(Theme.HeaderBackground)) AND
+      (Loaded.SelectionIndicatorWidth = 0) AND (Loaded.FocusHaloStrength = 0),
+      'Theme INI preserves independent header, selection, marker and halo settings');
     Ini:=TMemIniFile.Create(FileName);
     try
       Ini.DeleteKey('Metrics', 'ControlCornerRadius');
       Ini.DeleteKey('Metrics', 'PanelCornerRadius');
+      Ini.DeleteKey('Colors', 'SelectionBackground');
+      Ini.DeleteKey('Colors', 'HeaderBackground');
+      Ini.DeleteKey('Theme', 'SelectionIndicatorWidth');
+      Ini.DeleteKey('Theme', 'FocusHaloStrength');
       Ini.UpdateFile;
     finally
       Ini.Free;
     end;
     Loaded:=GuiLoadThemeFromIni(FileName, GuiDarkTheme);
     Check((Loaded.Metrics.ControlCornerRadius = 6) AND (Loaded.Metrics.PanelCornerRadius = 8), 'Legacy INI inherits missing geometry from base theme');
+    Check((Loaded.SelectionBackground.A = 0) AND (Loaded.HeaderBackground.A = 0) AND
+      (Loaded.SelectionIndicatorWidth = 2) AND (Abs(Loaded.FocusHaloStrength - 0.18) < 0.0001),
+      'Legacy INI inherits header, selection and focus treatment from base theme');
+    GuiSaveThemeToIni(FileName, GuiStudioTheme);
+    Loaded:=GuiLoadThemeFromIni(FileName, GuiDarkTheme);
+    Check((Loaded.Metrics.FontSize = 13) AND (Loaded.Metrics.ControlHeight = 22) AND
+      (Loaded.Metrics.SliderTrackSize = 3) AND (Loaded.Metrics.SliderThumbSize = 9) AND NOT Loaded.SliderShowFill,
+      'INI roundtrip preserves compact typography and precision slider geometry');
+    Check((Loaded.Metrics.ScrollThumbSize = 8) AND (Loaded.Metrics.ScrollThumbRadius = 4) AND
+      (Loaded.ScrollThumbBorderColor.A = 255) AND (Loaded.ScrollThumbHighlightColor.A = 255) AND
+      (Loaded.InputBorder.R = 8) AND (Loaded.SliderThumbColor.R = 143),
+      'INI roundtrip preserves recessed fields and outlined scrollbar details');
   finally
     DeleteFile(FileName);
   end;

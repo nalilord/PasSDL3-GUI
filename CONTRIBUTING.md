@@ -40,7 +40,7 @@ is Delphi-only; that exclusion is intentional on FPC.
 - Foundation units must not depend on concrete control categories or aggregate
   facades. Categories must not import aggregate facades.
 - Preserve ownership, callback ordering, and callback-lifetime guards.
-- Add visual evidence in both themes for rendering changes.
+- Add visual evidence in Dark, Reactor, and Studio for rendering changes.
 
 See the [architecture guide](Docs/ARCHITECTURE.md) for the owner map, dependency
 rules, subclass hooks, and public migration guidance.

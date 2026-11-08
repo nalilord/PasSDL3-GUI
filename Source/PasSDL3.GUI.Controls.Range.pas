@@ -354,18 +354,21 @@ end;
 function TGuiSlider.TrackRect: TGuiRect;
 var
   Rect: TGuiRect;
+  Thickness: TGuiFloat;
 begin
   Rect:=GuiInflateRect(AbsoluteBounds, Padding);
+  Thickness:=Max(0, Min(Style.SliderTrackSize, Min(Rect.Width, Rect.Height)));
   if FOrientation = goHorizontal then
-    Result:=GuiRect(Rect.Left, Rect.Top + ((Rect.Height - 4) / 2), Rect.Width, 4)
+    Result:=GuiRect(Rect.Left, Rect.Top + ((Rect.Height - Thickness) / 2), Rect.Width, Thickness)
   else
-    Result:=GuiRect(Rect.Left + ((Rect.Width - 4) / 2), Rect.Top, 4, Rect.Height);
+    Result:=GuiRect(Rect.Left + ((Rect.Width - Thickness) / 2), Rect.Top, Thickness, Rect.Height);
 end;
 
 function TGuiSlider.ThumbRect: TGuiRect;
 var
   Track: TGuiRect;
   Ratio: TGuiFloat;
+  Diameter: TGuiFloat;
   Lo,Hi,V: Double;
 begin
   Track:=TrackRect;
@@ -378,6 +381,16 @@ begin
     Ratio:=(V-Lo)/(Hi-Lo);
   end;
 
+  if Style.SliderThumbSize > 0 then
+  begin
+    Diameter:=Max(0, Min(Style.SliderThumbSize, Min(Bounds.Width, Bounds.Height)));
+    if FOrientation = goHorizontal then
+      Result:=GuiRect(Track.Left + Track.Width * Ratio - Diameter / 2,
+        Track.Top + (Track.Height - Diameter) / 2, Diameter, Diameter)
+    else
+      Result:=GuiRect(Track.Left + (Track.Width - Diameter) / 2,
+        Track.Top + Track.Height * (1 - Ratio) - Diameter / 2, Diameter, Diameter);
+  end else
   if FOrientation = goHorizontal then
     Result:=GuiRect(Track.Left + (Track.Width * Ratio) - 7, Track.Top - 6, 14, 16)
   else
@@ -472,10 +485,18 @@ begin
     Fill:=GuiRect(Track.Left, Thumb.Top + (Thumb.Height / 2), Track.Width, Track.Top + Track.Height - Thumb.Top - (Thumb.Height / 2));
 
   ACanvas.FillRoundedRect(Track, Style.CornerRadius, Style.BorderColor);
-  if Enabled then ACanvas.DrawSurface(Style.Thumb, Fill, Style.CornerRadius)
-  else ACanvas.FillRoundedRect(Fill,Style.CornerRadius,Style.DisabledTextColor);
-  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Thumb, Style.CornerRadius);
-  DrawControlBorder(ACanvas, Thumb, GuiResolveBorderColor(Style, States));
+  if Style.SliderShowFill then
+  begin
+    if Enabled then ACanvas.DrawSurface(Style.Thumb, Fill, Style.CornerRadius)
+    else ACanvas.FillRoundedRect(Fill,Style.CornerRadius,Style.DisabledTextColor);
+  end;
+  if Style.SliderThumbSize > 0 then
+    ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Thumb, Thumb.Width / 2)
+  else
+  begin
+    ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Thumb, Style.CornerRadius);
+    DrawControlBorder(ACanvas, Thumb, GuiResolveBorderColor(Style, States));
+  end;
 
   if Focused AND FocusVisible then
     GuiPaintFocusIndicator(ACanvas, Rect, Style);
@@ -755,18 +776,28 @@ end;
 
 function TGuiRangeSlider.TrackRect: TGuiRect;
 var R: TGuiRect;
+Thickness: TGuiFloat;
 begin
   R:=GuiInflateRect(AbsoluteBounds,Padding);
-  if FOrientation=goHorizontal then Result:=GuiRect(R.Left,R.Top+R.Height/2-2,R.Width,4)
-  else Result:=GuiRect(R.Left+R.Width/2-2,R.Top,4,R.Height);
+  Thickness:=Max(0, Min(Style.SliderTrackSize, Min(R.Width, R.Height)));
+  if FOrientation=goHorizontal then Result:=GuiRect(R.Left,R.Top+(R.Height-Thickness)/2,R.Width,Thickness)
+  else Result:=GuiRect(R.Left+(R.Width-Thickness)/2,R.Top,Thickness,R.Height);
 end;
 
 function TGuiRangeSlider.ThumbRect(AThumb: TGuiRangeThumb): TGuiRect;
 var R: TGuiRect;
-P: TGuiFloat;
+P, Diameter: TGuiFloat;
 begin
   R:=TrackRect;
   P:=Position(AThumb);
+  if Style.SliderThumbSize > 0 then
+  begin
+    Diameter:=Max(0, Min(Style.SliderThumbSize, Min(Bounds.Width, Bounds.Height)));
+    if FOrientation = goHorizontal then
+      Result:=GuiRect(R.Left + R.Width * P - Diameter / 2, R.Top + (R.Height - Diameter) / 2, Diameter, Diameter)
+    else
+      Result:=GuiRect(R.Left + (R.Width - Diameter) / 2, R.Top + R.Height * (1 - P) - Diameter / 2, Diameter, Diameter);
+  end else
   if FOrientation=goHorizontal then Result:=GuiRect(R.Left+R.Width*P-8,R.Top+R.Height/2-10,16,20)
   else Result:=GuiRect(R.Left+R.Width/2-10,R.Top+R.Height*(1-P)-8,20,16);
 end;
@@ -787,8 +818,13 @@ States: TGuiControlVisualStates;
       if Focused then Include(States,gcvsFocused);
     end;
     R:=ThumbRect(AThumb);
-    ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),R,Style.CornerRadius);
-    DrawControlBorder(ACanvas,R,GuiResolveBorderColor(Style,States));
+    if Style.SliderThumbSize > 0 then
+      ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),R,R.Width/2)
+    else
+    begin
+      ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),R,Style.CornerRadius);
+      DrawControlBorder(ACanvas,R,GuiResolveBorderColor(Style,States));
+    end;
     if Enabled AND Focused AND FocusVisible AND (AThumb=FActiveThumb) then GuiPaintFocusIndicator(ACanvas,R,Style);
   end;
 begin
@@ -802,8 +838,11 @@ begin
   if FOrientation=goHorizontal then Fill:=GuiRect(L.Left+L.Width/2,Track.Top,U.Left-L.Left,Track.Height)
   else Fill:=GuiRect(Track.Left,U.Top+U.Height/2,Track.Width,L.Top-U.Top);
   ACanvas.FillRoundedRect(Track,Style.CornerRadius,Style.BorderColor);
-  if Enabled then ACanvas.DrawSurface(Style.Thumb,Fill,Style.CornerRadius)
-  else ACanvas.FillRoundedRect(Fill,Style.CornerRadius,Style.DisabledTextColor);
+  if Style.SliderShowFill then
+  begin
+    if Enabled then ACanvas.DrawSurface(Style.Thumb,Fill,Style.CornerRadius)
+    else ACanvas.FillRoundedRect(Fill,Style.CornerRadius,Style.DisabledTextColor);
+  end;
   for Thumb:=Low(TGuiRangeThumb) to High(TGuiRangeThumb) do if Thumb<>FActiveThumb then PaintThumb(Thumb);
   PaintThumb(FActiveThumb);
   finally

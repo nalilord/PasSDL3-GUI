@@ -6,6 +6,7 @@ program SDLTests;
 {$ENDIF}
 uses
   SysUtils, Math, SDL3, SDL3_ttf, PasSDL3.GUI.Types, PasSDL3.GUI.Context,
+  PasSDL3.GUI.Core, PasSDL3.GUI.Theme,
   PasSDL3.GUI.Controls,
   PasSDL3.GUI.Renderer.SDL3,
   PasSDL3.GUI.Grapheme,
@@ -391,6 +392,611 @@ begin
       SDL_DestroySurface(Surface);
     end;
   finally
+    Canvas.Free;
+  end;
+end;
+
+procedure TestStudioPixels(ARenderer: PSDL_Renderer);
+var
+  Canvas: TGuiSDL3Canvas;
+  List: TGuiListBox;
+  Table: TGuiListView;
+  Header: TGuiHeaderControl;
+  Dialog: TGuiDialog;
+  Theme: TGuiTheme;
+  Style: TGuiStyle;
+  Surface: PSDL_Surface;
+  function PixelAt(AX, AY: Integer): TGuiColor;
+  begin
+    Result:=GuiColor(0, 0, 0, 0);
+    if NOT SDL_ReadSurfacePixel(Surface, AX, AY, @Result.R, @Result.G, @Result.B, @Result.A) then
+      raise Exception.Create('Cannot read Studio pixel');
+  end;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  List:=TGuiListBox.Create;
+  Table:=TGuiListView.Create;
+  Header:=TGuiHeaderControl.Create;
+  Dialog:=TGuiDialog.Create;
+  try
+    Theme:=GuiStudioTheme;
+    Theme.SurfaceGradientStrength:=0;
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    List.Bounds:=GuiRect(10, 10, 170, 80);
+    List.AddItem('');
+    List.SelectedIndex:=0;
+    GuiApplyTheme(List, Theme);
+    List.Paint(Canvas);
+    Table.Bounds:=GuiRect(200, 10, 180, 100);
+    Table.AddColumn('', 80);
+    Table.AddColumn('', 80);
+    GuiApplyTheme(Table, Theme);
+    Table.Paint(Canvas);
+    Header.Bounds:=GuiRect(200, 130, 180, 28);
+    Header.AddColumn('', 80);
+    GuiApplyTheme(Header, Theme);
+    Header.Paint(Canvas);
+    Dialog.Bounds:=GuiRect(200, 162, 180, 38);
+    Dialog.WindowMode:=gdwmMovable;
+    GuiApplyTheme(Dialog, Theme);
+    Dialog.Paint(Canvas);
+    Style:=GuiThemeStyle(Theme, gtrButton);
+    Style.CornerRadius:=0;
+    GuiPaintFocusIndicator(Canvas, GuiRect(10, 110, 70, 50), Style);
+    Style.FocusHaloStrength:=0.18;
+    GuiPaintFocusIndicator(Canvas, GuiRect(100, 110, 70, 50), Style);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read Studio rendering pixels');
+    try
+      Check((PixelAt(14, 25).R = Theme.SelectionBackground.R) AND
+        (PixelAt(160, 25).B = Theme.SelectionBackground.B), 'Studio row selection is full width without an accent stripe');
+      Check((PixelAt(220, 25).R = Theme.HeaderBackground.R) AND
+        (PixelAt(220, 140).R = Theme.HeaderBackground.R), 'Table and standalone header use the same dedicated surface');
+      Check(PixelAt(220, 80).R = Theme.SurfaceBackground.R, 'Header override leaves the table body recessed');
+      Check(PixelAt(220, 170).R = Theme.HeaderBackground.R, 'Dialog title bar uses the dedicated header surface');
+      Check((PixelAt(11, 130).R = 0) AND (PixelAt(12, 130).R = Theme.FocusAccent.R),
+        'Disabling halo retains a crisp keyboard focus outline');
+      Check(PixelAt(101, 130).R > 0, 'Focus halo remains available to other themes');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Style:=Header.Style;
+    Style.HeaderBackground:=GuiColorDrawable(GuiColor(17, 88, 133));
+    Header.Style:=Style;
+    Header.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read custom header pixels');
+    try
+      Check((PixelAt(220, 140).B = 133) AND (PixelAt(370, 140).B = 133),
+        'Per-control header override covers cells and unused header space');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  finally
+    Dialog.Free;
+    Header.Free;
+    Table.Free;
+    List.Free;
+    Canvas.Free;
+  end;
+end;
+
+procedure TestPrecisionControlPixels(ARenderer: PSDL_Renderer);
+var
+  Canvas: TGuiSDL3Canvas;
+  Slider, Vertical: TGuiSlider;
+  Range: TGuiRangeSlider;
+  Scroll: TGuiScrollBar;
+  Theme: TGuiTheme;
+  Style: TGuiStyle;
+  Event: TGuiEvent;
+  Surface: PSDL_Surface;
+  function PixelAt(AX, AY: Integer): TGuiColor;
+  begin
+    Result:=GuiColor(0, 0, 0, 0);
+    if NOT SDL_ReadSurfacePixel(Surface, AX, AY, @Result.R, @Result.G, @Result.B, @Result.A) then
+      raise Exception.Create('Cannot read precision control pixel');
+  end;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  Slider:=TGuiSlider.Create;
+  Vertical:=TGuiSlider.Create;
+  Range:=TGuiRangeSlider.Create;
+  Scroll:=TGuiScrollBar.Create;
+  try
+    Theme:=GuiStudioTheme;
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    Slider.Bounds:=GuiRect(10, 10, 180, 22);
+    GuiApplyTheme(Slider, Theme);
+    FillChar(Event, SizeOf(Event), 0);
+    Event.Kind:=gekMouseDown;
+    Event.Button:=gmbLeft;
+    Event.Position:=GuiPoint(50, 12);
+    Slider.HandleEvent(Event);
+    Event.Kind:=gekMouseUp;
+    Slider.HandleEvent(Event);
+    Check((Slider.Value > 0) AND (Slider.Value < 50), 'Small slider dot retains the full row pointer target');
+    Slider.Value:=50;
+    Slider.Paint(Canvas);
+    Vertical.Bounds:=GuiRect(205, 10, 22, 180);
+    Vertical.Orientation:=goVertical;
+    GuiApplyTheme(Vertical, Theme);
+    Vertical.Paint(Canvas);
+    Range.Bounds:=GuiRect(10, 55, 180, 24);
+    Range.Padding:=GuiBoxLTRB(8, 4, 8, 4);
+    GuiApplyTheme(Range, Theme);
+    Range.Paint(Canvas);
+    Scroll.Bounds:=GuiRect(250, 10, 12, 180);
+    Scroll.Padding:=GuiBox(0);
+    Scroll.Orientation:=goVertical;
+    Scroll.PageSize:=20;
+    Scroll.Value:=0;
+    GuiApplyTheme(Scroll, Theme);
+    Style:=Scroll.Style;
+    Style.CornerRadius:=0;
+    Scroll.Style:=Style;
+    Scroll.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read precision control pixels');
+    try
+      Check((PixelAt(100, 21).R = Theme.SliderThumbColor.R) AND (PixelAt(96, 16).R = 0),
+        'Precision slider paints a small neutral circle rather than a rectangular handle');
+      Check((PixelAt(40, 20).R = Theme.SliderTrackColor.R) AND (PixelAt(40, 17).R = 0),
+        'Precision slider uses a thin unfilled track');
+      Check((PixelAt(216, 100).R = Theme.SliderThumbColor.R) AND (PixelAt(216, 40).R = Theme.SliderTrackColor.R),
+        'Vertical slider uses the same precision geometry');
+      Check((PixelAt(59, 67).R = Theme.SliderThumbColor.R) AND
+        (PixelAt(141, 67).R = Theme.SliderThumbColor.R) AND (PixelAt(100, 67).R = Theme.SliderTrackColor.R),
+        'Range slider shares circular handles and optional unfilled track');
+      Check((PixelAt(252, 25).R = Theme.ScrollThumbBorderColor.R) AND
+        (PixelAt(253, 25).R > Theme.ScrollThumbColor.R) AND (PixelAt(256, 25).R = Theme.ScrollThumbColor.R),
+        'Scrollbar thumb has a dark outer stroke and fine inner highlight');
+      Check(PixelAt(252, 10).R = 0, 'Scrollbar rounding is independent of square panel geometry');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  finally
+    Scroll.Free;
+    Range.Free;
+    Vertical.Free;
+    Slider.Free;
+    Canvas.Free;
+  end;
+end;
+
+procedure TestVUMeterPixels(ARenderer: PSDL_Renderer);
+var
+  Canvas: TGuiSDL3Canvas;
+  Meter: TGuiVUMeter;
+  Surface: PSDL_Surface;
+  Y: Integer;
+  AllLit: Boolean;
+  function PixelAt(AX, AY: Integer): TGuiColor;
+  begin
+    Result:=GuiColor(0, 0, 0, 0);
+    if NOT SDL_ReadSurfacePixel(Surface, AX, AY, @Result.R, @Result.G, @Result.B, @Result.A) then
+      raise Exception.Create('Cannot read VU meter pixel');
+  end;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  Meter:=TGuiVUMeter.Create;
+  try
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    GuiApplyTheme(Meter, GuiStudioTheme);
+    Meter.Bounds:=GuiRect(10, 10, 22, 122);
+    Meter.Padding:=GuiBox(0);
+    Meter.SegmentGap:=0;
+    Meter.ReleaseRate:=0;
+    Meter.ShowScale:=False;
+    Meter.ShowPeak:=False;
+    Meter.ShowClip:=False;
+    Meter.Levels[0]:=0;
+    Meter.Levels[1]:=-30;
+    Meter.Paint(Canvas);
+    Meter.Bounds:=GuiRect(60, 10, 122, 22);
+    Meter.Orientation:=goHorizontal;
+    Meter.Paint(Canvas);
+    Meter.Bounds:=GuiRect(210, 10, 22, 122);
+    Meter.Orientation:=goVertical;
+    Meter.ShowClip:=True;
+    Meter.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read VU meter pixels');
+    try
+      Check((PixelAt(13, 120).G = Meter.LowColor.G) AND (PixelAt(13, 25).R = Meter.WarningColor.R) AND
+        (PixelAt(13, 13).R = Meter.CriticalColor.R), 'Vertical VU renders green, yellow and red decibel zones');
+      Check((PixelAt(24, 120).G = Meter.LowColor.G) AND (PixelAt(24, 30).R < 100),
+        'Stereo channels have independent levels and dim unlit segments');
+      Check((PixelAt(70, 14).G = Meter.LowColor.G) AND (PixelAt(170, 14).R = Meter.WarningColor.R) AND
+        (PixelAt(179, 14).R = Meter.CriticalColor.R), 'Horizontal VU grows from left to right with the same zones');
+      Check((PixelAt(213, 11).R = Meter.CriticalColor.R) AND (PixelAt(224, 11).R < 100),
+        'Clip lamp lights only for the overloaded channel');
+      Check((PixelAt(9, 50).R = 0) AND (PixelAt(232, 50).R = 0), 'VU painting remains inside control bounds');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Meter.ResetPeaks;
+    Meter.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read reset VU clip pixels');
+    try
+      Check(PixelAt(213, 11).R < 100, 'Reset visibly clears the latched clip light');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Meter.ShowPeak:=True;
+    Meter.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read VU peak pixels');
+    try
+      Check(PixelAt(213, 18).R = Meter.PeakColor.R, 'VU peak marker renders at the held level');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Meter.Enabled:=False;
+    Meter.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read disabled VU pixels');
+    try
+      Check(PixelAt(213, 120).R = Meter.Style.DisabledTextColor.R, 'Disabled VU uses muted level bars');
+      AllLit:=True;
+      for Y:=18 to 130 do AllLit:=AllLit AND (PixelAt(213, Y).R = Meter.Style.DisabledTextColor.R);
+      Check(AllLit, 'Zero-gap VU segments cover every pixel at fractional segment lengths');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  finally
+    Meter.Free;
+    Canvas.Free;
+  end;
+end;
+
+procedure TestTimelinePixels(ARenderer: PSDL_Renderer);
+var Canvas: TGuiSDL3Canvas;
+    Timeline: TGuiTimeline;
+    Track: TGuiTimelineTrack;
+    Item: TGuiTimelineItem;
+    Surface: PSDL_Surface;
+  function PixelAt(AX, AY: Integer): TGuiColor;
+  begin
+    Result:=GuiColor(0, 0, 0, 0);
+    if NOT SDL_ReadSurfacePixel(Surface, AX, AY, @Result.R, @Result.G, @Result.B, @Result.A) then
+      raise Exception.Create('Cannot read timeline pixel');
+  end;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  Timeline:=TGuiTimeline.Create;
+  try
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    Timeline.Bounds:=GuiRect(10, 10, 380, 180);
+    Timeline.TrackHeaderWidth:=80;
+    GuiApplyTheme(Timeline, GuiStudioTheme);
+    Track:=Timeline.AddTrack('Video', gtkVideo);
+    Item:=Timeline.AddItem(Track, 'Clip', 0, 5000);
+    Item.Color:=GuiColor(30, 140, 60);
+    Item.SetPeaks([0.4, 0.8, 1]);
+    Timeline.PlayheadTime:=2000;
+    Timeline.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read SDL timeline pixels');
+    try
+      Check(PixelAt(110, 100).G = Item.Color.G, 'Timeline renders coloured clip captions along the bottom');
+      Check(PixelAt(250, 70).R = Timeline.PlayheadColor.R, 'Playhead renders above clip contents');
+      Check(PixelAt(250, 20).R = Timeline.PlayheadColor.R, 'Timeline playhead has a pointed ruler handle');
+      Check((PixelAt(80, 60).G <> Item.Color.G) AND (PixelAt(110, 25).G <> Item.Color.G),
+        'Timeline clips remain outside frozen headers and ruler');
+      Check((PixelAt(9, 80).R = 0) AND (PixelAt(390, 80).R = 0), 'Timeline drawing is clipped to its bounds');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Item.Selected:=True;
+    Timeline.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Check(PixelAt(110, 46).R = Timeline.SelectionColor.R, 'Selected timeline clip has a distinct accent outline');
+      Check(PixelAt(110, 100).G = Item.Color.G, 'Selection preserves the clip caption colour');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Timeline.ClearSelection;
+    Timeline.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Check(PixelAt(110, 46).R <> Timeline.SelectionColor.R, 'Clearing timeline selection restores its quiet border');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Timeline.ScrollX:=200;
+    Timeline.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Check((PixelAt(80, 60).G <> Item.Color.G) AND (PixelAt(110, 100).G = Item.Color.G),
+        'Scrolled clips clip at the frozen header boundary');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  finally
+    Timeline.Free;
+    Canvas.Free;
+  end;
+end;
+
+procedure TestSegmentDisplayPixels(ARenderer: PSDL_Renderer);
+var Canvas: TGuiSDL3Canvas;
+    Display: TGuiSegmentDisplay;
+    Surface: PSDL_Surface;
+    X, Y, Partial: Integer;
+    Red: Byte;
+  function PixelAt(AX, AY: Integer): TGuiColor;
+  begin
+    Result:=GuiColor(0, 0, 0, 0);
+    if NOT SDL_ReadSurfacePixel(Surface, AX, AY, @Result.R, @Result.G, @Result.B, @Result.A) then
+      raise Exception.Create('Cannot read segment display pixel');
+  end;
+  procedure Capture;
+  begin
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    Display.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Surface <> nil, 'Read segment display pixels');
+  end;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  Display:=TGuiSegmentDisplay.Create;
+  try
+    Display.Bounds:=GuiRect(10, 10, 180, 180);
+    Display.DigitCount:=1;
+    Display.Slant:=0;
+    Display.TextHorizontalAlign:=ghtaLeft;
+    Display.ActiveColor:=GuiColor(255, 0, 0);
+    Display.DisplayColor:=GuiColor(0, 0, 0);
+    Display.InactiveColor:=GuiColor(20, 0, 0);
+    Display.Text:='1';
+    Capture;
+    try
+      Check(PixelAt(105, 60).R = 255, 'Seven-segment one lights its right side');
+      Check(PixelAt(60, 30).R = 20, 'Inactive segments have a separate colour');
+      Check((PixelAt(9, 30).R = 0) AND (PixelAt(190, 30).R = 0), 'Segment display stays inside its bounds');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Display.ShowInactive:=False;
+    Display.DisplayType:=gsdNine;
+    Display.Text:='+';
+    Capture;
+    try
+      Check((PixelAt(66, 60).R = 255) AND (PixelAt(60, 100).R = 255) AND (PixelAt(60, 30).R = 0),
+        'Nine-segment plus lights vertical and horizontal centre bars');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Display.DisplayType:=gsdFourteen;
+    Display.Text:='X';
+    Capture;
+    try
+      Check((PixelAt(49, 66).R = 255) AND (PixelAt(84, 66).R = 255),
+        'Fourteen-segment X uses the diagonal bars');
+      Partial:=0;
+      for Y:=40 to 88 do
+        for X:=30 to 100 do
+        begin
+          Red:=PixelAt(X, Y).R;
+          if (Red > 0) AND (Red < 255) then Inc(Partial);
+        end;
+      Check(Partial > 20, 'Diagonal segment edges have fractional coverage while their centres stay solid');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Display.Text:='8';
+    Capture;
+    try
+      Check(PixelAt(66, 30).R = 255, 'Fourteen-segment layout has an unbroken top bar');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Display.DisplayType:=gsdSixteen;
+    Display.Brightness:=0.5;
+    Capture;
+    try
+      Check((PixelAt(45, 30).R >= 126) AND (PixelAt(45, 30).R <= 129), 'Brightness dims the lit segment colour');
+      Check(PixelAt(66, 30).R = 0, 'Sixteen-segment layout splits its top bar');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Display.DisplayType:=gsdSeven;
+    Display.Brightness:=1;
+    Display.Text:='1.';
+    Capture;
+    try
+      Check(PixelAt(121, 170).R = 255, 'Decimal point lights beside the digit');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  finally
+    Display.Free;
+    Canvas.Free;
+  end;
+end;
+
+procedure TestPolygonAntialiasing(ARenderer: PSDL_Renderer);
+var Canvas: TGuiSDL3Canvas;
+    Surface: PSDL_Surface;
+    Points: array[0..3] of TGuiPoint;
+    Baseline: array[0..80, 0..80] of Byte;
+    Color: TGuiColor;
+    ScaleX, ScaleY, LogicalScale: Single;
+    Mode, X, Y, I, Partial, Difference: Integer;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  try
+    for Mode:=0 to 4 do
+    begin
+      SDL_SetRenderLogicalPresentation(ARenderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+      ScaleX:=1;
+      ScaleY:=1;
+      LogicalScale:=1;
+      case Mode of
+        1:
+        begin
+          ScaleX:=2;
+          ScaleY:=2;
+        end;
+        2:
+        begin
+          ScaleX:=1.5;
+          ScaleY:=0.75;
+        end;
+        3:
+        begin
+          SDL_SetRenderLogicalPresentation(ARenderer, 200, 100, SDL_LOGICAL_PRESENTATION_STRETCH);
+          LogicalScale:=2;
+        end;
+      end;
+      SDL_SetRenderScale(ARenderer, ScaleX, ScaleY);
+      Points[0]:=GuiPoint(40.25, 10.25);
+      Points[1]:=GuiPoint(70.25, 35.25);
+      Points[2]:=GuiPoint(40.25, 70.25);
+      Points[3]:=GuiPoint(10.25, 40.25);
+      if Mode = 4 then Points[1]:=GuiPoint(70.25, 40.25);
+      for I:=0 to High(Points) do
+        Points[I]:=GuiPoint(Points[I].X / (ScaleX * LogicalScale), Points[I].Y / (ScaleY * LogicalScale));
+      SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+      SDL_RenderClear(ARenderer);
+      // Both windings must generate the same outward fringe.
+      if Mode = 2 then
+        Canvas.FillConvexPolygon([Points[3], Points[2], Points[1], Points[0]], GuiColor(255, 0, 0))
+      else Canvas.FillConvexPolygon(Points, GuiColor(255, 0, 0));
+      Surface:=SDL_RenderReadPixels(ARenderer, nil);
+      Check(Surface <> nil, 'Read polygon AA pixels');
+      try
+        Partial:=0;
+        Difference:=0;
+        for Y:=0 to 80 do
+          for X:=0 to 80 do
+          begin
+            Color:=GuiColor(0, 0, 0);
+            SDL_ReadSurfacePixel(Surface, X, Y, @Color.R, @Color.G, @Color.B, @Color.A);
+            if (Color.R > 0) AND (Color.R < 255) then Inc(Partial);
+            if Mode = 0 then Baseline[X, Y]:=Color.R
+            else if Mode <> 4 then Inc(Difference, Abs(Integer(Color.R) - Baseline[X, Y]));
+          end;
+        Check(Partial > 20, 'Convex polygon perimeter is antialiased (' + IntToStr(Partial) + ' edge pixels)');
+        // Allow two pixels of aggregate rounding error from the software rasterizer.
+        Check(Difference <= 512, 'AA width is stable across scaling, logical presentation and reversed winding (' +
+          IntToStr(Mode) + ': ' + IntToStr(Difference) + ')');
+      finally
+        SDL_DestroySurface(Surface);
+      end;
+    end;
+  finally
+    SDL_SetRenderLogicalPresentation(ARenderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    SDL_SetRenderScale(ARenderer, 1, 1);
+    Canvas.Free;
+  end;
+end;
+
+procedure TestDesignerPixels(ARenderer: PSDL_Renderer);
+var Canvas: TGuiSDL3Canvas;
+    Designer: TGuiDesignerSurface;
+    Element: TGuiDesignerElement;
+    Surface, ImageSurface: PSDL_Surface;
+    Texture: PSDL_Texture;
+    Alpha: Single;
+    Blend: TSDL_BlendMode;
+    Color: TGuiColor;
+  function PixelAt(AX, AY: Integer): TGuiColor;
+  begin
+    Result:=GuiColor(0, 0, 0, 0);
+    if NOT SDL_ReadSurfacePixel(Surface, AX, AY, @Result.R, @Result.G, @Result.B, @Result.A) then
+      raise Exception.Create('Cannot read designer pixel');
+  end;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  Designer:=TGuiDesignerSurface.Create;
+  Texture:=nil;
+  try
+    ImageSurface:=SDL_CreateSurface(4, 2, SDL_PIXELFORMAT_RGBA8888);
+    Check(ImageSurface <> nil, 'Create designer texture source');
+    try
+      SDL_FillSurfaceRect(ImageSurface, nil, SDL_MapSurfaceRGBA(ImageSurface, 255, 0, 0, 255));
+      Texture:=SDL_CreateTextureFromSurface(ARenderer, ImageSurface);
+      Check(Texture <> nil, 'Upload designer texture');
+    finally
+      SDL_DestroySurface(ImageSurface);
+    end;
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    Designer.Bounds:=GuiRect(10, 10, 380, 180);
+    Designer.SurfaceWidth:=320;
+    Designer.SurfaceHeight:=140;
+    Designer.Zoom:=1;
+    Designer.ViewOffset:=GuiPoint(20, 20);
+    Designer.ShowGrid:=False;
+    Designer.SurfaceColor:=GuiColor(0, 0, 0);
+    GuiApplyTheme(Designer, GuiStudioTheme);
+    Element:=Designer.AddElement('Image', GuiRect(20, 20, 80, 80), gdeImage);
+    Element.Color:=GuiColor(0, 0, 0, 0);
+    Element.BorderColor:=GuiColor(0, 0, 0, 0);
+    Element.Drawable:=GuiImageDrawable(Texture, GuiRect(0, 0, 4, 2));
+    Element.Opacity:=0.5;
+    SDL_SetTextureAlphaModFloat(Texture, 0.7);
+    SDL_SetTextureBlendMode(Texture, SDL_BLENDMODE_NONE);
+    Designer.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Surface <> nil, 'Read designer pixels');
+    try
+      Color:=PixelAt(80, 90);
+      Check((Color.R >= 87) AND (Color.R <= 91) AND (Color.G = 0),
+        'Element opacity multiplies the original texture alpha');
+      Check((PixelAt(9, 60).R = 0) AND (PixelAt(390, 60).R = 0), 'Designer painting stays inside the control');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    SDL_GetTextureAlphaModFloat(Texture, @Alpha);
+    SDL_GetTextureBlendMode(Texture, @Blend);
+    Check((Abs(Alpha - 0.7) < 0.00001) AND (Blend = SDL_BLENDMODE_NONE),
+      'Designer restores caller-owned texture alpha and blend mode');
+    Canvas.DrawDrawableOpacity(GuiImageDrawable(nil, GuiRect(0, 0, 4, 2)), GuiRect(0, 0, 4, 2), 0.5);
+    Check(True, 'A missing image remains a safe no-op at partial opacity');
+    SDL_SetTextureAlphaModFloat(Texture, 1);
+    Element.Opacity:=1;
+    Element.ImageMode:=gdiContain;
+    Element.Selected:=True;
+    Designer.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Check((PixelAt(80, 90).R = 255) AND (PixelAt(80, 60).R = 0), 'Contain mode preserves image aspect ratio');
+      Check(PixelAt(80, 50).R = Designer.SelectionColor.R, 'Designer selection has a crisp accent outline');
+      Check(PixelAt(47, 48).R = Designer.SelectionColor.R, 'Resize handles remain visible outside the element');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Element.Selected:=False;
+    Element.ImageMode:=gdiCenter;
+    Designer.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Check((PixelAt(89, 90).R = 255) AND (PixelAt(80, 90).R = 0), 'Center mode draws the source at world size');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Element.ImageMode:=gdiTile;
+    Designer.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Check((PixelAt(51, 51).R = 255) AND (PixelAt(129, 129).R = 255) AND (PixelAt(130, 90).R = 0),
+        'Tile mode fills the element and clips at its edge');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  finally
+    Designer.Free;
+    if Texture <> nil then SDL_DestroyTexture(Texture);
     Canvas.Free;
   end;
 end;
@@ -3018,6 +3624,13 @@ begin
     Renderer:=SDL_CreateRenderer(Window, 'software');
     Check(Assigned(Renderer), 'Software renderer');
     TestStylePixels(Renderer);
+    TestStudioPixels(Renderer);
+    TestPrecisionControlPixels(Renderer);
+    TestVUMeterPixels(Renderer);
+    TestTimelinePixels(Renderer);
+    TestDesignerPixels(Renderer);
+    TestSegmentDisplayPixels(Renderer);
+    TestPolygonAntialiasing(Renderer);
     TestActivityAndSwitchPixels(Renderer);
     TestPageIndicatorPixels(Renderer);
     TestOptionButtonBounds(Renderer);
