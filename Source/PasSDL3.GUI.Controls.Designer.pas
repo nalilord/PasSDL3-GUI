@@ -12,12 +12,13 @@ uses
 
 type
   TGuiDesignerElement = PasSDL3.GUI.Designer.Model.TGuiDesignerElement;
+  TGuiDesignerGuide = PasSDL3.GUI.Designer.Model.TGuiDesignerGuide;
   TGuiDesignerModel = PasSDL3.GUI.Designer.Model.TGuiDesignerModel;
   TGuiDesignerElementKind = PasSDL3.GUI.Designer.Model.TGuiDesignerElementKind;
   TGuiDesignerImageMode = PasSDL3.GUI.Designer.Model.TGuiDesignerImageMode;
   TGuiDesignerHitPart = (gdhNone, gdhElement, gdhTopLeft, gdhTop, gdhTopRight, gdhRight,
     gdhBottomRight, gdhBottom, gdhBottomLeft, gdhLeft);
-  TGuiDesignerSnapOption = (gdsGrid, gdsElements, gdsSurfaceEdges, gdsSurfaceCenter);
+  TGuiDesignerSnapOption = (gdsGrid, gdsElements, gdsSurfaceEdges, gdsSurfaceCenter, gdsGuides);
   TGuiDesignerSnapOptions = set of TGuiDesignerSnapOption;
   TGuiDesignerHit = record
   private
@@ -35,7 +36,7 @@ type
 
   TGuiDesignerSurface = class(TGuiControl)
   private type
-    TOperation = (dopNone, dopMove, dopResize, dopPan, dopMarquee);
+    TOperation = (dopNone, dopMove, dopResize, dopPan, dopMarquee, dopGuide);
     PEventGuard = ^TEventGuard;
     TEventGuard = record
       FPrevious: PEventGuard;
@@ -58,6 +59,12 @@ type
     FBackgroundMode: TGuiDesignerImageMode;
     FGuideX, FGuideY: Boolean;
     FGuidePosition: TGuiPoint;
+    FShowRulers, FShowGuides: Boolean;
+    FGuideColor: TGuiColor;
+    FDraggedGuide: Integer;
+    FGuideOrientation: TGuiOrientation;
+    FGuideOffset, FPreviewPosition: TGuiFloat;
+    FGuideRevision: UInt64;
     FOnChange, FOnSelectionChanged: TGuiNotifyEvent;
     FOnElementDblClick: TGuiDesignerElementEvent;
     FOnPaintElement: TGuiDesignerPaintEvent;
@@ -87,12 +94,21 @@ type
     procedure CommitGesture;
     procedure HandlePointer(var AEvent: TGuiEvent);
     procedure HandleKey(var AEvent: TGuiEvent);
+    function CanvasRect: TGuiRect;
+    function RulerAt(const APoint: TGuiPoint; out AOrientation: TGuiOrientation): Boolean;
+    function GuideAt(const APoint: TGuiPoint): Integer;
+    function AxisPosition(const APoint: TGuiPoint; AOrientation: TGuiOrientation): TGuiFloat;
+    procedure FinishGuide(const APoint: TGuiPoint);
+    procedure PaintGuides(ACanvas: TGuiCanvas);
+    procedure PaintRulers(ACanvas: TGuiCanvas);
+    procedure SetShowRulers(AValue: Boolean);
+    procedure SetShowGuides(AValue: Boolean);
     procedure PaintGrid(ACanvas: TGuiCanvas; const AClip: TGuiRect);
     procedure PaintSelection(ACanvas: TGuiCanvas; AElement: TGuiDesignerElement);
     procedure DrawMedia(ACanvas: TGuiCanvas; const ADrawable: TGuiDrawable; const ARect: TGuiRect;
       AMode: TGuiDesignerImageMode; AOpacity: TGuiFloat);
     procedure ReorderSelected(AMode: Integer);
-    procedure SetSelectedState(AState: Integer; AValue: Boolean);
+    procedure SetSelectedState(AState: Integer; AValue: Boolean; AElement: TGuiDesignerElement = nil);
   protected
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
     procedure PaintElement(ACanvas: TGuiCanvas; AElement: TGuiDesignerElement; const ARect: TGuiRect); virtual;
@@ -128,6 +144,8 @@ type
     procedure BringSelectedForward;
     procedure SendSelectedBackward;
     procedure SetZIndex(AElement: TGuiDesignerElement; AIndex: Integer);
+    procedure SetElementLocked(AElement: TGuiDesignerElement; AValue: Boolean);
+    procedure SetElementVisible(AElement: TGuiDesignerElement; AValue: Boolean);
     procedure SetSelectedLocked(AValue: Boolean);
     procedure SetSelectedVisible(AValue: Boolean);
     procedure SetSelectedPreventOverlap(AValue: Boolean);
@@ -146,6 +164,9 @@ type
     property GridSize: TGuiFloat read FGridSize write SetGridSize;
     property SnapDistance: TGuiFloat read FSnapDistance write SetSnapDistance;
     property SnapOptions: TGuiDesignerSnapOptions read FSnapOptions write FSnapOptions;
+    property ShowRulers: Boolean read FShowRulers write SetShowRulers;
+    property ShowGuides: Boolean read FShowGuides write SetShowGuides;
+    property GuideColor: TGuiColor read FGuideColor write FGuideColor;
     property ShowGrid: Boolean read FShowGrid write FShowGrid;
     property ClampToSurface: Boolean read FClampToSurface write FClampToSurface;
     property ReadOnly: Boolean read FReadOnly write SetReadOnly;
@@ -213,8 +234,10 @@ begin
   FGridSize:=20;
   FSnapDistance:=8;
   FShowGrid:=True;
+  FShowGuides:=True;
+  FGuideColor:=GuiColor(75, 181, 208);
   FClampToSurface:=True;
-  FSnapOptions:=[gdsGrid, gdsElements, gdsSurfaceEdges, gdsSurfaceCenter];
+  FSnapOptions:=[gdsGrid, gdsElements, gdsSurfaceEdges, gdsSurfaceCenter, gdsGuides];
   FSurfaceColor:=GuiColor(24, 25, 28);
   FSelectionColor:=GuiColor(255, 100, 73);
 end;
@@ -301,7 +324,7 @@ end;
 
 function TGuiDesignerSurface.GetEditing: Boolean;
 begin
-  Result:=FOperation IN [dopMove, dopResize, dopMarquee];
+  Result:=FOperation IN [dopMove, dopResize, dopMarquee, dopGuide];
 end;
 
 function TGuiDesignerSurface.GetSelectedCount: Integer;
@@ -322,16 +345,38 @@ begin
   Result:=FRedo.Count > 0;
 end;
 
-function TGuiDesignerSurface.WorldToScreen(const APoint: TGuiPoint): TGuiPoint;
+function TGuiDesignerSurface.CanvasRect: TGuiRect;
 begin
-  Result:=GuiPoint(AbsoluteBounds.Left + FViewOffset.X + APoint.X * FZoom,
-    AbsoluteBounds.Top + FViewOffset.Y + APoint.Y * FZoom);
+  Result:=AbsoluteBounds;
+  if FShowRulers then Result:=GuiInflateRect(Result, GuiBoxLTRB(Min(46, Result.Width), Min(24, Result.Height), 0, 0));
+end;
+
+procedure TGuiDesignerSurface.SetShowRulers(AValue: Boolean);
+begin
+  if FShowRulers = AValue then Exit;
+  CancelEdit;
+  FShowRulers:=AValue;
+end;
+
+procedure TGuiDesignerSurface.SetShowGuides(AValue: Boolean);
+begin
+  if FShowGuides = AValue then Exit;
+  CancelEdit;
+  FShowGuides:=AValue;
+end;
+
+function TGuiDesignerSurface.WorldToScreen(const APoint: TGuiPoint): TGuiPoint;
+var Rect: TGuiRect;
+begin
+  Rect:=CanvasRect;
+  Result:=GuiPoint(Rect.Left + FViewOffset.X + APoint.X * FZoom, Rect.Top + FViewOffset.Y + APoint.Y * FZoom);
 end;
 
 function TGuiDesignerSurface.ScreenToWorld(const APoint: TGuiPoint): TGuiPoint;
+var Rect: TGuiRect;
 begin
-  Result:=GuiPoint((APoint.X - AbsoluteBounds.Left - FViewOffset.X) / FZoom,
-    (APoint.Y - AbsoluteBounds.Top - FViewOffset.Y) / FZoom);
+  Rect:=CanvasRect;
+  Result:=GuiPoint((APoint.X - Rect.Left - FViewOffset.X) / FZoom, (APoint.Y - Rect.Top - FViewOffset.Y) / FZoom);
 end;
 
 function TGuiDesignerSurface.WorldRectToScreen(const ARect: TGuiRect): TGuiRect;
@@ -374,7 +419,7 @@ var I: Integer;
 begin
   Result:=Default(TGuiDesignerHit);
   Result.WorldPoint:=ScreenToWorld(APoint);
-  if NOT GuiRectContains(AbsoluteBounds, APoint) then Exit;
+  if NOT GuiRectContains(CanvasRect, APoint) then Exit;
   for I:=FModel.Count - 1 downto 0 do
   begin
     Element:=FModel[I];
@@ -397,12 +442,62 @@ begin
     end;
 end;
 
+function TGuiDesignerSurface.RulerAt(const APoint: TGuiPoint; out AOrientation: TGuiOrientation): Boolean;
+var Rect: TGuiRect;
+begin
+  Result:=False;
+  if NOT FShowRulers OR NOT GuiRectContains(AbsoluteBounds, APoint) then Exit;
+  Rect:=CanvasRect;
+  if (APoint.Y < Rect.Top) AND (APoint.X >= Rect.Left) then AOrientation:=goHorizontal
+  else if (APoint.X < Rect.Left) AND (APoint.Y >= Rect.Top) then AOrientation:=goVertical
+  else Exit;
+  Result:=True;
+end;
+
+function TGuiDesignerSurface.AxisPosition(const APoint: TGuiPoint; AOrientation: TGuiOrientation): TGuiFloat;
+begin
+  if AOrientation = goVertical then Result:=APoint.X else Result:=APoint.Y;
+end;
+
+function TGuiDesignerSurface.GuideAt(const APoint: TGuiPoint): Integer;
+var I: Integer;
+    Guide: TGuiDesignerGuide;
+    Distance, Best: TGuiFloat;
+    World: TGuiPoint;
+begin
+  Result:=-1;
+  if NOT FShowGuides OR NOT GuiRectContains(CanvasRect, APoint) then Exit;
+  World:=ScreenToWorld(APoint);
+  Best:=4.01;
+  for I:=FModel.GuideCount - 1 downto 0 do
+  begin
+    Guide:=FModel.Guides[I];
+    Distance:=Abs(AxisPosition(World, Guide.Orientation) - Guide.Position) * FZoom;
+    if Distance < Best then
+    begin
+      Result:=I;
+      Best:=Distance;
+    end;
+  end;
+end;
+
 function TGuiDesignerSurface.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor;
 var Hit: TGuiDesignerHit;
+    Orientation: TGuiOrientation;
+    Index: Integer;
 begin
   Result:=gmcArrow;
   if FOperation = dopPan then Exit(gmcMove);
+  if FOperation = dopGuide then
+    if FGuideOrientation = goHorizontal then Exit(gmcSizeNS) else Exit(gmcSizeWE);
   Hit:=HitTestDesigner(APoint);
+  if NOT FReadOnly AND FShowGuides AND (FOperation = dopNone) AND (Hit.Part IN [gdhNone, gdhElement]) then
+  begin
+    Index:=GuideAt(APoint);
+    if Index >= 0 then Orientation:=FModel.Guides[Index].Orientation;
+    if (Index >= 0) OR RulerAt(APoint, Orientation) then
+      if Orientation = goHorizontal then Exit(gmcSizeNS) else Exit(gmcSizeWE);
+  end;
   if FOperation = dopResize then Hit.Part:=FHitPart;
   if FReadOnly OR ((Hit.Element <> nil) AND Hit.Element.Locked) then Exit;
   case Hit.Part of
@@ -425,13 +520,15 @@ begin
   if IsNan(AFactor) OR IsInfinite(AFactor) OR (AFactor <= 0) then raise EArgumentException.Create('Invalid zoom factor');
   World:=ScreenToWorld(APoint);
   Zoom:=EnsureRange(FZoom * AFactor, 0.01, 32.0);
-  FViewOffset:=GuiPoint(APoint.X - AbsoluteBounds.Left - World.X * FZoom, APoint.Y - AbsoluteBounds.Top - World.Y * FZoom);
+  FViewOffset:=GuiPoint(APoint.X - CanvasRect.Left - World.X * FZoom, APoint.Y - CanvasRect.Top - World.Y * FZoom);
 end;
 
 procedure TGuiDesignerSurface.ZoomToFit;
+var Rect: TGuiRect;
 begin
-  Zoom:=Max(0.01, Min(Max(1, Bounds.Width - 40) / SurfaceWidth, Max(1, Bounds.Height - 40) / SurfaceHeight));
-  FViewOffset:=GuiPoint((Bounds.Width - SurfaceWidth * FZoom) / 2, (Bounds.Height - SurfaceHeight * FZoom) / 2);
+  Rect:=CanvasRect;
+  Zoom:=Max(0.01, Min(Max(1, Rect.Width - 40) / SurfaceWidth, Max(1, Rect.Height - 40) / SurfaceHeight));
+  FViewOffset:=GuiPoint((Rect.Width - SurfaceWidth * FZoom) / 2, (Rect.Height - SurfaceHeight * FZoom) / 2);
 end;
 
 function TGuiDesignerSurface.AddElement(const AName: String; const ABounds: TGuiRect;
@@ -533,65 +630,60 @@ end;
 
 procedure TGuiDesignerSurface.SnapDelta(const AGroup: TGuiRect; var DX, DY: TGuiFloat);
 var I: Integer;
-    Targets, Edges: array[0..2] of TGuiFloat;
-    Distance, Correction, BestX, BestY, LimitX, LimitY: TGuiFloat;
+    BestX, BestY, LimitX, LimitY: TGuiFloat;
     Rect: TGuiRect;
-  procedure TestRect(const ARect: TGuiRect; ACentersOnly: Boolean = False);
-  var Axis, A, B: Integer;
+  procedure TestTarget(ATarget, AStart, ASize: TGuiFloat; var ALimit, ABest: TGuiFloat; AVertical: Boolean);
+  var Edge: Integer;
+      Correction: TGuiFloat;
   begin
-    for Axis:=0 to 1 do
+    for Edge:=0 to 2 do
     begin
-      if Axis = 0 then
+      Correction:=ATarget - (AStart + Edge * ASize / 2);
+      if Abs(Correction) >= ALimit then Continue;
+      ALimit:=Abs(Correction);
+      ABest:=Correction;
+      if AVertical then
       begin
-        Edges[0]:=AGroup.Left + DX;
-        Edges[2]:=Edges[0] + AGroup.Width;
-        Targets[0]:=ARect.Left;
-        Targets[2]:=ARect.Left + ARect.Width;
+        FGuideX:=True;
+        FGuidePosition.X:=ATarget;
       end else
       begin
-        Edges[0]:=AGroup.Top + DY;
-        Edges[2]:=Edges[0] + AGroup.Height;
-        Targets[0]:=ARect.Top;
-        Targets[2]:=ARect.Top + ARect.Height;
+        FGuideY:=True;
+        FGuidePosition.Y:=ATarget;
       end;
-      Edges[1]:=(Edges[0] + Edges[2]) / 2;
-      Targets[1]:=(Targets[0] + Targets[2]) / 2;
-      for A:=0 to 2 do
-        for B:=0 to 2 do
-        begin
-          if ACentersOnly AND (B <> 1) then Continue;
-          if NOT ACentersOnly AND (B = 1) then Continue;
-          Correction:=Targets[B] - Edges[A];
-          Distance:=Abs(Correction);
-          if (Axis = 0) AND (Distance < LimitX) then
-          begin
-            LimitX:=Distance;
-            BestX:=Correction;
-            FGuideX:=True;
-            FGuidePosition.X:=Targets[B];
-          end;
-          if (Axis = 1) AND (Distance < LimitY) then
-          begin
-            LimitY:=Distance;
-            BestY:=Correction;
-            FGuideY:=True;
-            FGuidePosition.Y:=Targets[B];
-          end;
-        end;
+    end;
+  end;
+  procedure TestRect(const ARect: TGuiRect; ACentersOnly: Boolean = False);
+  begin
+    if ACentersOnly then
+    begin
+      TestTarget(ARect.Left + ARect.Width / 2, AGroup.Left + DX, AGroup.Width, LimitX, BestX, True);
+      TestTarget(ARect.Top + ARect.Height / 2, AGroup.Top + DY, AGroup.Height, LimitY, BestY, False);
+    end else
+    begin
+      TestTarget(ARect.Left, AGroup.Left + DX, AGroup.Width, LimitX, BestX, True);
+      TestTarget(ARect.Left + ARect.Width, AGroup.Left + DX, AGroup.Width, LimitX, BestX, True);
+      TestTarget(ARect.Top, AGroup.Top + DY, AGroup.Height, LimitY, BestY, False);
+      TestTarget(ARect.Top + ARect.Height, AGroup.Top + DY, AGroup.Height, LimitY, BestY, False);
     end;
   end;
 begin
   FGuideX:=False;
   FGuideY:=False;
-  if gdsGrid IN FSnapOptions then
-  begin
-    DX:=Round((AGroup.Left + DX) / FGridSize) * FGridSize - AGroup.Left;
-    DY:=Round((AGroup.Top + DY) / FGridSize) * FGridSize - AGroup.Top;
-  end;
   LimitX:=FSnapDistance / FZoom;
   LimitY:=LimitX;
   BestX:=0;
   BestY:=0;
+  if FShowGuides AND (gdsGuides IN FSnapOptions) then
+    for I:=0 to FModel.GuideCount - 1 do
+      if FModel.Guides[I].Orientation = goVertical then
+        TestTarget(FModel.Guides[I].Position, AGroup.Left + DX, AGroup.Width, LimitX, BestX, True)
+      else TestTarget(FModel.Guides[I].Position, AGroup.Top + DY, AGroup.Height, LimitY, BestY, False);
+  if gdsGrid IN FSnapOptions then
+  begin
+    if NOT FGuideX then DX:=Round((AGroup.Left + DX) / FGridSize) * FGridSize - AGroup.Left;
+    if NOT FGuideY then DY:=Round((AGroup.Top + DY) / FGridSize) * FGridSize - AGroup.Top;
+  end;
   Rect:=GuiRect(0, 0, SurfaceWidth, SurfaceHeight);
   if gdsSurfaceEdges IN FSnapOptions then TestRect(Rect);
   if gdsSurfaceCenter IN FSnapOptions then TestRect(Rect, True);
@@ -657,6 +749,14 @@ var I: Integer;
     Candidate: TGuiDesignerModel;
     Found, Valid: Boolean;
 begin
+  if FOperation = dopGuide then
+  begin
+    if FModel.GuideRevision <> FGuideRevision then CancelEdit
+    else if (FDraggedGuide < 0) OR (AxisPosition(APoint, FGuideOrientation) <> AxisPosition(FStartPoint, FGuideOrientation)) then
+      FPreviewPosition:=Round(EnsureRange(AxisPosition(ScreenToWorld(APoint), FGuideOrientation) - FGuideOffset, -1000000, 1000000))
+    else FPreviewPosition:=FModel.Guides[FDraggedGuide].Position;
+    Exit;
+  end;
   if FOperation = dopPan then
   begin
     FViewOffset:=GuiPoint(FStartOffset.X + APoint.X - FStartPoint.X, FStartOffset.Y + APoint.Y - FStartPoint.Y);
@@ -809,8 +909,33 @@ begin
   inherited;
 end;
 
+procedure TGuiDesignerSurface.FinishGuide(const APoint: TGuiPoint);
+var Before: TGuiDesignerModel;
+    Ruler: TGuiOrientation;
+    RemoveGuide: Boolean;
+begin
+  if FOperation <> dopGuide then Exit;
+  CancelEdit;
+  if FReadOnly OR (FGuideRevision <> FModel.GuideRevision) then Exit;
+  RemoveGuide:=RulerAt(APoint, Ruler) AND (Ruler = FGuideOrientation);
+  if NOT GuiRectContains(CanvasRect, APoint) AND NOT (RemoveGuide AND (FDraggedGuide >= 0)) then Exit;
+  if (FDraggedGuide >= 0) AND NOT RemoveGuide AND (FModel.Guides[FDraggedGuide].Position = FPreviewPosition) then Exit;
+  Before:=FModel.Clone;
+  try
+    if RemoveGuide then FModel.DeleteGuide(FDraggedGuide)
+    else if FDraggedGuide < 0 then FModel.AddGuide(FGuideOrientation, FPreviewPosition)
+    else FModel.MoveGuide(FDraggedGuide, FPreviewPosition);
+  except
+    Before.Free;
+    raise;
+  end;
+  Changed(Before);
+end;
+
 procedure TGuiDesignerSurface.HandlePointer(var AEvent: TGuiEvent);
 var Hit: TGuiDesignerHit;
+    Orientation: TGuiOrientation;
+    FromRuler: Boolean;
 begin
   if AEvent.Kind = gekMouseMove then
   begin
@@ -832,6 +957,11 @@ begin
     begin
       AEvent.Handled:=True;
       UpdateGesture(AEvent.Position, AEvent.Modifiers);
+      if FOperation = dopGuide then
+      begin
+        FinishGuide(AEvent.Position);
+        Exit;
+      end;
       if FOperation = dopPan then FOperation:=dopNone;
       CommitGesture;
     end;
@@ -852,6 +982,23 @@ begin
   if AEvent.Button <> gmbLeft then Exit;
   AEvent.Handled:=True;
   Hit:=HitTestDesigner(AEvent.Position);
+  FromRuler:=RulerAt(AEvent.Position, Orientation);
+  FDraggedGuide:=GuideAt(AEvent.Position);
+  if NOT FReadOnly AND FShowGuides AND (Hit.Part IN [gdhNone, gdhElement]) AND (FromRuler OR (FDraggedGuide >= 0)) then
+  begin
+    FOperation:=dopGuide;
+    FGuideRevision:=FModel.GuideRevision;
+    FGuideOffset:=0;
+    if FromRuler then FGuideOrientation:=Orientation else FGuideOrientation:=FModel.Guides[FDraggedGuide].Orientation;
+    FPreviewPosition:=AxisPosition(FStartWorld, FGuideOrientation);
+    if FDraggedGuide >= 0 then
+    begin
+      FPreviewPosition:=FModel.Guides[FDraggedGuide].Position;
+      FGuideOffset:=AxisPosition(FStartWorld, FGuideOrientation) - FPreviewPosition;
+    end;
+    Exit;
+  end;
+  if NOT GuiRectContains(CanvasRect, AEvent.Position) then Exit;
   if Hit.Element = nil then
   begin
     FAdditive:=gemCtrl IN AEvent.Modifiers;
@@ -1090,7 +1237,7 @@ begin
   ReorderSelected(3);
 end;
 
-procedure TGuiDesignerSurface.SetSelectedState(AState: Integer; AValue: Boolean);
+procedure TGuiDesignerSurface.SetSelectedState(AState: Integer; AValue: Boolean; AElement: TGuiDesignerElement);
 var Before: TGuiDesignerModel;
     I: Integer;
     Modified: Boolean;
@@ -1103,6 +1250,10 @@ begin
   for I:=0 to FModel.Count - 1 do
   begin
     Element:=FModel[I];
+    if Assigned(AElement) then
+    begin
+      if Element <> AElement then Continue;
+    end else
     if (AState <> 3) AND NOT Element.Selected then Continue;
     case AState of
       0:
@@ -1123,6 +1274,16 @@ begin
     end;
   end;
   if Modified then Changed(Before) else Before.Free;
+end;
+
+procedure TGuiDesignerSurface.SetElementLocked(AElement: TGuiDesignerElement; AValue: Boolean);
+begin
+  if Model.IndexOf(AElement) >= 0 then SetSelectedState(0, AValue, AElement);
+end;
+
+procedure TGuiDesignerSurface.SetElementVisible(AElement: TGuiDesignerElement; AValue: Boolean);
+begin
+  if Model.IndexOf(AElement) >= 0 then SetSelectedState(1, AValue, AElement);
 end;
 
 procedure TGuiDesignerSurface.SetSelectedLocked(AValue: Boolean);
@@ -1325,6 +1486,117 @@ begin
   end;
 end;
 
+procedure TGuiDesignerSurface.PaintGuides(ACanvas: TGuiCanvas);
+var I: Integer;
+    Rect, LabelRect: TGuiRect;
+    LabelPoint: TGuiPoint;
+  procedure Draw(AOrientation: TGuiOrientation; APosition: TGuiFloat; const AColor: TGuiColor);
+  var Point: TGuiPoint;
+  begin
+    Point:=WorldToScreen(GuiPoint(APosition, APosition));
+    if AOrientation = goHorizontal then
+    begin
+      if (Point.Y >= Rect.Top) AND (Point.Y < Rect.Top + Rect.Height) then
+        ACanvas.FillRect(GuiRect(Rect.Left, Floor(Point.Y), Rect.Width, 1), AColor);
+    end else
+    if (Point.X >= Rect.Left) AND (Point.X < Rect.Left + Rect.Width) then
+      ACanvas.FillRect(GuiRect(Floor(Point.X), Rect.Top, 1, Rect.Height), AColor);
+  end;
+begin
+  if NOT FShowGuides then Exit;
+  Rect:=CanvasRect;
+  for I:=0 to FModel.GuideCount - 1 do
+    if (FOperation <> dopGuide) OR (FDraggedGuide <> I) then
+      Draw(FModel.Guides[I].Orientation, FModel.Guides[I].Position, WithOpacity(FGuideColor, 0.72));
+  if FOperation = dopGuide then
+  begin
+    Draw(FGuideOrientation, FPreviewPosition, FGuideColor);
+    if (Rect.Width >= 76) AND (Rect.Height >= 25) then
+    begin
+      LabelPoint:=WorldToScreen(GuiPoint(FPreviewPosition, FPreviewPosition));
+      LabelRect:=GuiRect(Rect.Left + 4, Rect.Top + 4, 70, 20);
+      if FGuideOrientation = goHorizontal then LabelRect.Top:=EnsureRange(LabelPoint.Y + 4, Rect.Top + 2, Rect.Top + Rect.Height - 22)
+      else LabelRect.Left:=EnsureRange(LabelPoint.X + 4, Rect.Left + 2, Rect.Left + Rect.Width - 72);
+      ACanvas.FillRoundedRect(LabelRect, 3, Style.BackgroundColor);
+      ACanvas.DrawRoundedBorder(LabelRect, 3, 1, FGuideColor);
+      DrawControlText(ACanvas, FloatToStrF(FPreviewPosition, ffGeneral, 8, 2), LabelRect, Style.TextColor, ghtaCenter, gvtaCenter);
+    end;
+  end;
+end;
+
+procedure TGuiDesignerSurface.PaintRulers(ACanvas: TGuiCanvas);
+var Rect, Outer: TGuiRect;
+    Division: Int64;
+    Origin: TGuiPoint;
+  procedure DrawScale(const ABand: TGuiRect; AHorizontal: Boolean);
+  var Start, Span, Zero, Pixel, TickLength: TGuiFloat;
+      First, Last, Tick: Int64;
+      PixelStep: Double;
+      Major: Boolean;
+      LabelRect: TGuiRect;
+      LabelText: String;
+  begin
+    if (ABand.Width <= 0) OR (ABand.Height <= 0) then Exit;
+    ACanvas.FillRect(ABand, Style.BackgroundColor);
+    ACanvas.PushClipRect(ABand);
+    try
+      if AHorizontal then
+      begin
+        Start:=ABand.Left;
+        Span:=ABand.Width;
+        Zero:=Origin.X;
+      end else
+      begin
+        Start:=ABand.Top;
+        Span:=ABand.Height;
+        Zero:=Origin.Y;
+      end;
+      PixelStep:=Division * FZoom;
+      First:=Floor((Start - Zero) / PixelStep);
+      Last:=Ceil((Start + Span - Zero) / PixelStep);
+      for Tick:=First to Last do
+      begin
+        Pixel:=Round(Zero + Tick * PixelStep);
+        Major:=Tick MOD 5 = 0;
+        if Major then TickLength:=7 else TickLength:=3;
+        if AHorizontal then
+        begin
+          ACanvas.FillRect(GuiRect(Pixel, Rect.Top - TickLength, 1, TickLength), Style.DisabledTextColor);
+          LabelRect:=GuiRect(Pixel + 3, ABand.Top, Division * FZoom * 5 - 4, ABand.Height - 5);
+        end else
+        begin
+          ACanvas.FillRect(GuiRect(Rect.Left - TickLength, Pixel, TickLength, 1), Style.DisabledTextColor);
+          LabelRect:=GuiRect(ABand.Left + 1, Pixel - 9, ABand.Width - 9, 18);
+        end;
+        if Major AND (Pixel >= Start) then
+        begin
+          LabelText:=IntToStr(Tick * Division);
+          if AHorizontal AND (LabelRect.Left + ACanvas.MeasureText(LabelText).Width > Start + Span) then Continue;
+          if AHorizontal then DrawControlText(ACanvas, LabelText, LabelRect, Style.TextColor, ghtaLeft, gvtaCenter)
+          else DrawControlText(ACanvas, LabelText, LabelRect, Style.TextColor, ghtaRight, gvtaCenter);
+        end;
+      end;
+    finally
+      ACanvas.PopClipRect;
+    end;
+  end;
+begin
+  if NOT FShowRulers then Exit;
+  Outer:=AbsoluteBounds;
+  Rect:=CanvasRect;
+  Origin:=WorldToScreen(GuiPoint(0, 0));
+  Division:=1;
+  while Division * FZoom < 14 do
+    if Division * FZoom >= 7 then Division:=Division * 2
+    else if Division * FZoom >= 2.8 then Division:=Division * 5
+    else Division:=Division * 10;
+  DrawScale(GuiRect(Rect.Left, Outer.Top, Rect.Width, Rect.Top - Outer.Top), True);
+  DrawScale(GuiRect(Outer.Left, Rect.Top, Rect.Left - Outer.Left, Rect.Height), False);
+  ACanvas.FillRect(GuiRect(Outer.Left, Outer.Top, Rect.Left - Outer.Left, Rect.Top - Outer.Top), Style.BackgroundColor);
+  ACanvas.FillRect(GuiRect(Outer.Left, Rect.Top - 1, Outer.Width, 1), Style.BorderColor);
+  ACanvas.FillRect(GuiRect(Rect.Left - 1, Outer.Top, 1, Outer.Height), Style.BorderColor);
+end;
+
 procedure TGuiDesignerSurface.PaintSelf(ACanvas: TGuiCanvas);
 var Guard: TEventGuard;
     Model: TGuiDesignerModel;
@@ -1343,7 +1615,7 @@ begin
   try
     ACanvas.FillRect(AbsoluteBounds, Style.BackgroundColor);
     Rect:=SurfaceRect;
-    Clip:=IntersectRects(Rect, AbsoluteBounds);
+    Clip:=IntersectRects(Rect, CanvasRect);
     ACanvas.FillRect(GuiRect(Rect.Left + 3, Rect.Top + 3, Rect.Width, Rect.Height), GuiColor(0, 0, 0, 65));
     ACanvas.FillRect(Rect, FSurfaceColor);
     ACanvas.PushClipRect(Clip);
@@ -1394,6 +1666,8 @@ begin
       ACanvas.FillRect(ElementRect, WithOpacity(FSelectionColor, 0.12));
       ACanvas.DrawBorder(ElementRect, 1, FSelectionColor);
     end;
+    PaintGuides(ACanvas);
+    PaintRulers(ACanvas);
     ACanvas.DrawBorder(AbsoluteBounds, 1, Style.BorderColor);
     if Focused AND FocusVisible AND ShowFocus then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
   finally

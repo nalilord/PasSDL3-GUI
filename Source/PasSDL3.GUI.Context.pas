@@ -92,6 +92,7 @@ type
     function FocusNext: Boolean;
     function FocusPrevious: Boolean;
     procedure ClearFocus;
+    procedure ClearHover;
     procedure CancelInput; override;
     function ControlContains(AParent, AControl: TGuiControl): Boolean; override;
     procedure ClosePopups(AExcept: TGuiControl); override;
@@ -585,6 +586,11 @@ end;
 function TGuiContext.FocusPrevious: Boolean;
 begin
   Result:=SetFocus(NextFocusableControl(FFocusedControl, True));
+end;
+
+procedure TGuiContext.ClearHover;
+begin
+  SetHoveredControl(nil, FMousePosition);
 end;
 
 procedure TGuiContext.ClearFocus;

@@ -40,6 +40,12 @@ type
     property Fit: TGuiImageFit read FFit write FFit;
   end;
 
+function GuiFitRect(const ASourceSize: TGuiSize; const ADestRect: TGuiRect;
+  AFit: TGuiImageFit): TGuiRect;
+
+procedure GuiPaintImagePreview(ACanvas: TGuiCanvas; const AFrame: TGuiRect; const AImage: TGuiDrawable;
+  const AStyle: TGuiStyle; ASelected, AEnabled: Boolean);
+
 implementation
 
 function GuiFitRect(const ASourceSize: TGuiSize; const ADestRect: TGuiRect;
@@ -69,6 +75,28 @@ begin
   end;
   Result.Left:=ADestRect.Left + ((ADestRect.Width - Result.Width) / 2);
   Result.Top:=ADestRect.Top + ((ADestRect.Height - Result.Height) / 2);
+end;
+
+procedure GuiPaintImagePreview(ACanvas: TGuiCanvas; const AFrame: TGuiRect; const AImage: TGuiDrawable;
+  const AStyle: TGuiStyle; ASelected, AEnabled: Boolean);
+var Frame, Inner: TGuiRect;
+    Outline: TGuiColor;
+begin
+  Frame:=GuiRect(Round(AFrame.Left), Round(AFrame.Top), Round(AFrame.Left + AFrame.Width) - Round(AFrame.Left),
+    Round(AFrame.Top + AFrame.Height) - Round(AFrame.Top));
+  if (Frame.Width < 4) OR (Frame.Height < 4) then Exit;
+  Outline:=GuiMixColor(AStyle.BackgroundColor, AStyle.TextColor, 0.21);
+  if ASelected AND AEnabled then Outline:=AStyle.CheckedBorderColor;
+  ACanvas.FillRoundedRect(Frame, 3, GuiColor(16, 17, 20));
+  Inner:=GuiInflateRect(Frame, GuiBox(2));
+  ACanvas.PushClipRect(Inner);
+  try
+    ACanvas.DrawDrawable(AImage, GuiFitRect(GuiSize(AImage.SourceRect.Width, AImage.SourceRect.Height), Inner, gifContain));
+    if NOT AEnabled then ACanvas.FillRect(Inner, GuiColor(20, 21, 24, 136));
+  finally
+    ACanvas.PopClipRect;
+  end;
+  ACanvas.DrawRoundedBorder(Frame, 3, 1, Outline);
 end;
 
 constructor TGuiImage.Create;

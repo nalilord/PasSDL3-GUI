@@ -23,8 +23,11 @@ type
     FClipRects: array of TSDL_Rect;
     FClipEnabled: array of Boolean;
     FClipCount: Integer;
+    FSoftwareRenderer: Boolean;
     function ToSDLRect(const ARect: TGuiRect): TSDL_FRect;
     procedure ApplyColor(const AColor: TGuiColor);
+  protected
+    procedure DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); override;
   public
     constructor Create(ARenderer: PSDL_Renderer);
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); override;
@@ -73,6 +76,7 @@ constructor TGuiSDL3Canvas.Create(ARenderer: PSDL_Renderer);
 begin
   inherited Create;
   FRenderer:=ARenderer;
+  FSoftwareRenderer:=Assigned(ARenderer) AND (String(SDL_GetRendererName(ARenderer)) = 'software');
   FClipCount:=0;
 end;
 
@@ -206,6 +210,72 @@ begin
   SourceRect:=ToSDLRect(ASourceRect);
   DestRect:=ToSDLRect(ADestRect);
   SDL_RenderTexture(FRenderer, PSDL_Texture(ATexture), @SourceRect, @DestRect);
+end;
+
+procedure TGuiSDL3Canvas.DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect);
+var Texture: PSDL_Texture;
+    Mode: TSDL_ScaleMode;
+    W, H: Single;
+    Tint: TSDL_FColor;
+    X, Y, U, V: array[0..3] of Single;
+    Vertices: array[0..15] of TSDL_Vertex;
+    Indices: array[0..53] of Integer;
+    Row, Col, I, N: Integer;
+
+  procedure ClampAxis(AStart, ALength, ATextureSize, ADestStart, ADestLength: Single; out APos, AUV: array of Single);
+  var HalfTexel: Single;
+  begin
+    HalfTexel:=Min(0.5, ALength / 2);
+    APos[0]:=ADestStart;
+    APos[1]:=ADestStart + ADestLength * HalfTexel / ALength;
+    APos[2]:=ADestStart + ADestLength * (1 - HalfTexel / ALength);
+    APos[3]:=ADestStart + ADestLength;
+    AUV[0]:=(AStart + HalfTexel) / ATextureSize;
+    AUV[1]:=AUV[0];
+    AUV[3]:=(AStart + ALength - HalfTexel) / ATextureSize;
+    AUV[2]:=AUV[3];
+  end;
+
+begin
+  Texture:=PSDL_Texture(ATexture);
+  if (Texture = nil) OR (ASourceRect.Width <= 0) OR (ASourceRect.Height <= 0) OR
+    (ADestRect.Width <= 0) OR (ADestRect.Height <= 0) then Exit;
+  { SDL's software blitter scales the source rectangle in isolation. Whole
+    textures and nearest-sampled regions also need no extra edge handling. }
+  if FSoftwareRenderer OR NOT SDL_GetTextureSize(Texture, @W, @H) OR
+    ((ASourceRect.Left = 0) AND (ASourceRect.Top = 0) AND (ASourceRect.Width = W) AND (ASourceRect.Height = H)) OR
+    NOT SDL_GetTextureScaleMode(Texture, @Mode) OR (Mode <> SDL_SCALEMODE_LINEAR) then
+  begin
+    inherited;
+    Exit;
+  end;
+  { Replicate the outer half texel on each edge. Interior texel centres keep
+    their original mapping even at 1:1, and a one-pixel sprite stays solid. }
+  ClampAxis(ASourceRect.Left, ASourceRect.Width, W, ADestRect.Left, ADestRect.Width, X, U);
+  ClampAxis(ASourceRect.Top, ASourceRect.Height, H, ADestRect.Top, ADestRect.Height, Y, V);
+  if NOT SDL_GetTextureColorModFloat(Texture, @Tint.r, @Tint.g, @Tint.b) OR
+    NOT SDL_GetTextureAlphaModFloat(Texture, @Tint.a) then raise Exception.Create(String(SDL_GetError));
+  N:=0;
+  for Row:=0 to 3 do
+    for Col:=0 to 3 do
+    begin
+      I:=Row * 4 + Col;
+      Vertices[I].position.x:=X[Col];
+      Vertices[I].position.y:=Y[Row];
+      Vertices[I].tex_coord.x:=U[Col];
+      Vertices[I].tex_coord.y:=V[Row];
+      Vertices[I].color:=Tint;
+      if (Row = 3) OR (Col = 3) then Continue;
+      Indices[N]:=I;
+      Indices[N + 1]:=I + 1;
+      Indices[N + 2]:=I + 5;
+      Indices[N + 3]:=I;
+      Indices[N + 4]:=I + 5;
+      Indices[N + 5]:=I + 4;
+      Inc(N, 6);
+    end;
+  if NOT SDL_RenderGeometry(FRenderer, Texture, @Vertices[0], Length(Vertices), @Indices[0], N) then
+    raise Exception.Create(String(SDL_GetError));
 end;
 
 procedure TGuiSDL3Canvas.FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor);

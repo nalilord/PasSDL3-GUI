@@ -7,10 +7,12 @@ unit PasSDL3.GUI.Host.SDL3;
 interface
 
 uses
+  Classes,
   SDL3,
   PasSDL3.GUI.Types,
   PasSDL3.GUI.Core,
   PasSDL3.GUI.Context,
+  PasSDL3.GUI.Controls.Dialogs,
   PasSDL3.GUI.Controls.Text,
   PasSDL3.GUI.Controls.Lists,
   PasSDL3.GUI.Input.SDL3,
@@ -20,6 +22,8 @@ uses
 type
   TGuiSDL3Host = class
   private
+    FDesktopWindows: TList;
+    FPreviousFloat: TGuiDesktopFloatEvent;
     FContext: TGuiContext;
     FCanvas: TGuiSDL3Canvas;
     FOwnsContext: Boolean;
@@ -36,6 +40,9 @@ type
     FTouchFinger: TSDL_FingerID;
     FCursors: array[TGuiMouseCursor] of PSDL_Cursor;
     FCursorTried: array[TGuiMouseCursor] of Boolean;
+    function RequestDesktop(AControl: TGuiControl; const AOrigin: TGuiPoint): Boolean;
+    function OpenDesktop(ATool: TGuiToolWindow; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
+    procedure CollectDesktopWindows;
     procedure SyncMouseCursor;
     procedure SyncTextInput;
     procedure OpenGamepad(AID: TSDL_JoystickID);
@@ -46,6 +53,8 @@ type
   public
     constructor Create(ARenderer: PSDL_Renderer; AContext: TGuiContext = nil);
     destructor Destroy; override;
+    function FloatOnDesktop(ATool: TGuiToolWindow; const ADesktopPosition: TGuiPoint): Boolean;
+    function DesktopWindowFor(ATool: TGuiToolWindow): PSDL_Window;
     procedure CancelInput;
     function ProcessEvent(const ASdlEvent: TSDL_Event): Boolean;
     procedure Resize(AWidth, AHeight: TGuiFloat);
@@ -59,7 +68,7 @@ type
 
 implementation
 
-uses Math;
+uses Math, SysUtils, PasSDL3.GUI.Host.SDL3.Desktop;
 
 function TGuiSDL3Host.GetFontRenderer: TGuiSDLTTFFontRenderer;
 begin
@@ -78,6 +87,7 @@ var
 begin
   inherited Create;
 
+  FDesktopWindows:=TList.Create;
   FOwnsContext:=NOT Assigned(AContext);
   if Assigned(AContext) then
     FContext:=AContext
@@ -86,6 +96,8 @@ begin
 
   FCanvas:=TGuiSDL3Canvas.Create(ARenderer);
   FWindow:=SDL_GetRenderWindow(ARenderer);
+  FPreviousFloat:=FContext.OnDesktopFloat;
+  FContext.OnDesktopFloat:=RequestDesktop;
   FManageTextInput:=True;
   FManageMouseCursor:=True;
   SyncSize;
@@ -99,6 +111,86 @@ begin
     end;
   finally
     SDL_free(IDs);
+  end;
+end;
+
+function TGuiSDL3Host.RequestDesktop(AControl: TGuiControl; const AOrigin: TGuiPoint): Boolean;
+var
+  X, Y: Integer;
+  WX, WY: Single;
+  Offset: TGuiPoint;
+  StartAlign: TGuiAlign;
+  StartBounds: TGuiRect;
+  Tool: TGuiToolWindow;
+  Continuing: Boolean;
+begin
+  Result:=False;
+  if NOT (AControl IS TGuiToolWindow) OR NOT Assigned(FWindow) OR NOT SDL_GetWindowPosition(FWindow, @X, @Y) then Exit;
+  Tool:=TGuiToolWindow(AControl);
+  Continuing:=Tool.GetWorkspaceDrag(StartAlign, StartBounds, Offset);
+  { Finger events are normalized against their originating window through
+    release. Let that path finish before changing contexts. }
+  if Continuing AND FTouchActive then Exit;
+  if NOT Continuing then Offset:=GuiPoint(0, 0);
+  { Convert the grab point, then subtract the offset in the new window's
+    local units. The host can have a different logical render scale. }
+  if NOT SDL_RenderCoordinatesToWindow(FCanvas.Renderer, AOrigin.X + Offset.X, AOrigin.Y + Offset.Y, @WX, @WY) then Exit;
+  Result:=OpenDesktop(Tool, GuiPoint(X + WX - Offset.X, Y + WY - Offset.Y), Continuing);
+  if Result AND Continuing then FContext.ClearHover;
+end;
+
+function TGuiSDL3Host.FloatOnDesktop(ATool: TGuiToolWindow; const ADesktopPosition: TGuiPoint): Boolean;
+begin
+  Result:=OpenDesktop(ATool, ADesktopPosition, False);
+end;
+
+function TGuiSDL3Host.OpenDesktop(ATool: TGuiToolWindow; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
+var
+  Peer: TGuiSDLDesktopWindow;
+begin
+  Result:=False;
+  if NOT Assigned(FWindow) OR NOT Assigned(ATool) OR NOT Assigned(ATool.Parent) OR
+    NOT ATool.HasContext(FContext) OR (ATool.FloatScope <> gtfsDesktop) OR ATool.DesktopFloating OR
+    Assigned(FContext.ModalControl) then Exit;
+  Peer:=TGuiSDLDesktopWindow.Create(FCanvas, FContext);
+  try
+    if NOT Peer.Open(ATool, APosition, AContinueDrag) then Exit;
+    FDesktopWindows.Add(Peer);
+    Peer:=nil;
+    Result:=True;
+  finally
+    Peer.Free;
+  end;
+end;
+
+function TGuiSDL3Host.DesktopWindowFor(ATool: TGuiToolWindow): PSDL_Window;
+var
+  I: Integer;
+  Peer: TGuiSDLDesktopWindow;
+begin
+  Result:=nil;
+  if NOT Assigned(ATool) then Exit;
+  for I:=0 to FDesktopWindows.Count - 1 do
+  begin
+    Peer:=TGuiSDLDesktopWindow(FDesktopWindows[I]);
+    if Peer.Tool = ATool then Exit(Peer.Window);
+  end;
+end;
+
+procedure TGuiSDL3Host.CollectDesktopWindows;
+var
+  I: Integer;
+  Peer: TGuiSDLDesktopWindow;
+begin
+  for I:=FDesktopWindows.Count - 1 downto 0 do
+  begin
+    Peer:=TGuiSDLDesktopWindow(FDesktopWindows[I]);
+    if Assigned(Peer.Tool) AND NOT Peer.Tool.Visible then Peer.ReturnToWorkspace;
+    if NOT Assigned(Peer.Tool) then
+    begin
+      FDesktopWindows.Delete(I);
+      Peer.Free;
+    end;
   end;
 end;
 
@@ -181,6 +273,10 @@ var
   I: Integer;
   Kind: TGuiMouseCursor;
 begin
+  if Assigned(FContext) then FContext.OnDesktopFloat:=FPreviousFloat;
+  if Assigned(FDesktopWindows) then
+    for I:=FDesktopWindows.Count - 1 downto 0 do TObject(FDesktopWindows[I]).Free;
+  FDesktopWindows.Free;
   for Kind:=Low(TGuiMouseCursor) to High(TGuiMouseCursor) do
     if Assigned(FCursors[Kind]) then
     begin
@@ -236,7 +332,11 @@ begin
 end;
 
 procedure TGuiSDL3Host.CancelInput;
+var
+  I: Integer;
 begin
+  for I:=0 to FDesktopWindows.Count - 1 do
+    if TGuiSDLDesktopWindow(FDesktopWindows[I]).WorkspaceDrag then TGuiSDLDesktopWindow(FDesktopWindows[I]).CancelDrag;
   FTouchActive:=False;
   FContext.CancelInput;
   SyncTextInput;
@@ -247,10 +347,29 @@ var
   Event: TGuiEvent;
   Converted: TSDL_Event;
   InputControl: TGuiControl;
+  I: Integer;
+  Peer: TGuiSDLDesktopWindow;
+  EventWindow: PSDL_Window;
   WindowHeight: Integer;
   WindowWidth: Integer;
 begin
   Result:=False;
+  if FDesktopWindows.Count > 0 then
+  begin
+    EventWindow:=SDL_GetWindowFromEvent(@ASdlEvent);
+    if (ASdlEvent.type_ = SDL_EVENT_GAMEPAD_BUTTON_DOWN) OR (ASdlEvent.type_ = SDL_EVENT_GAMEPAD_BUTTON_UP) OR
+      (ASdlEvent.type_ = SDL_EVENT_GAMEPAD_AXIS_MOTION) then EventWindow:=SDL_GetKeyboardFocus;
+    for I:=0 to FDesktopWindows.Count - 1 do
+    begin
+      Peer:=TGuiSDLDesktopWindow(FDesktopWindows[I]);
+      if Peer.RouteWorkspaceDrag(EventWindow, ASdlEvent) then Exit(True);
+      if Peer.Window = EventWindow then
+      begin
+        Peer.ProcessEvent(ASdlEvent, FManageTextInput);
+        Exit(True);
+      end;
+    end;
+  end;
   if Assigned(FWindow) AND
     ((ASdlEvent.type_=SDL_EVENT_FINGER_DOWN) OR
       (ASdlEvent.type_=SDL_EVENT_FINGER_UP) OR
@@ -318,6 +437,8 @@ begin
   case ASdlEvent.type_ of
     SDL_EVENT_GAMEPAD_ADDED: OpenGamepad(ASdlEvent.gdevice.which);
     SDL_EVENT_GAMEPAD_REMOVED: CloseGamepad(ASdlEvent.gdevice.which);
+    SDL_EVENT_WINDOW_MOUSE_LEAVE:
+      if Assigned(FWindow) AND (ASdlEvent.window.windowID = SDL_GetWindowID(FWindow)) then FContext.ClearHover;
     SDL_EVENT_WINDOW_FOCUS_LOST:
       if Assigned(FWindow) AND
         (ASdlEvent.window.windowID = SDL_GetWindowID(FWindow)) then CancelInput;
@@ -352,9 +473,14 @@ begin
 end;
 
 procedure TGuiSDL3Host.Render;
+var
+  I: Integer;
 begin
+  CollectDesktopWindows;
   SyncMouseCursor;
   FContext.Paint(FCanvas);
+  for I:=0 to FDesktopWindows.Count - 1 do
+    TGuiSDLDesktopWindow(FDesktopWindows[I]).Render(FManageTextInput);
   SyncTextInput;
 end;
 

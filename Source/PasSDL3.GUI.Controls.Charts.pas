@@ -15,6 +15,19 @@ uses
   PasSDL3.GUI.Core;
 
 type
+  TGuiVUClipBorderStyle = (vcbsNone, vcbsRectangle, vcbsRounded);
+
+  TGuiVUChannelColors = record
+  private
+    FLowColor, FWarningColor, FCriticalColor, FPeakColor, FClipColor: TGuiColor;
+  public
+    property LowColor: TGuiColor read FLowColor write FLowColor;
+    property WarningColor: TGuiColor read FWarningColor write FWarningColor;
+    property CriticalColor: TGuiColor read FCriticalColor write FCriticalColor;
+    property PeakColor: TGuiColor read FPeakColor write FPeakColor;
+    property ClipColor: TGuiColor read FClipColor write FClipColor;
+  end;
+
   TGuiVUMeter = class(TGuiControl)
   private type
     TChannel = record
@@ -23,6 +36,8 @@ type
       FPeak: TGuiFloat;
       FPeakTime: UInt64;
       FClipped: Boolean;
+      FWidth: TGuiFloat;
+      FColors: TGuiVUChannelColors;
     end;
   private
     FChannels: array of TChannel;
@@ -34,9 +49,28 @@ type
     FTimeValid: Boolean;
     FOrientation: TGuiOrientation;
     FSegmentCount, FTickCount: Integer;
-    FSegmentGap, FChannelGap: TGuiFloat;
-    FShowScale, FShowPeak, FShowClip: Boolean;
+    FSegmentGap, FChannelGap, FSegmentSize: TGuiFloat;
+    FShowScale, FShowPeak, FShowClip, FShowClipBorder: Boolean;
     FLowColor, FWarningColor, FCriticalColor, FPeakColor: TGuiColor;
+    FClipBorderStyle: TGuiVUClipBorderStyle;
+    FChannelWidth, FChannelBorderWidth, FPeakThickness: TGuiFloat;
+    FClipSize, FClipGap, FClipBorderWidth, FClipCornerRadius: TGuiFloat;
+    FTrackColor, FChannelBorderColor, FUnlitColor, FLowStartColor: TGuiColor;
+    FSegmentGapColor, FChannelEdgeColor, FClipColor, FClipOffColor: TGuiColor;
+    FClipBorderColor, FScaleColor, FTickColor: TGuiColor;
+    function GetClipBorderStyle: TGuiVUClipBorderStyle;
+    procedure SetClipBorderStyle(AValue: TGuiVUClipBorderStyle);
+    function GetChannelWidth(AChannel: Integer): TGuiFloat;
+    procedure SetChannelWidthOverride(AChannel: Integer; AValue: TGuiFloat);
+    function GetChannelColors(AChannel: Integer): TGuiVUChannelColors;
+    procedure SetChannelColors(AChannel: Integer; const AValue: TGuiVUChannelColors);
+    procedure SetChannelWidth(AValue: TGuiFloat);
+    procedure SetChannelBorderWidth(AValue: TGuiFloat);
+    procedure SetPeakThickness(AValue: TGuiFloat);
+    procedure SetClipSize(AValue: TGuiFloat);
+    procedure SetClipGap(AValue: TGuiFloat);
+    procedure SetClipBorderWidth(AValue: TGuiFloat);
+    procedure SetClipCornerRadius(AValue: TGuiFloat);
     procedure CheckChannel(AChannel: Integer);
     function GetChannelCount: Integer;
     procedure SetChannelCount(AValue: Integer);
@@ -53,11 +87,12 @@ type
     procedure SetSegmentCount(AValue: Integer);
     procedure SetTickCount(AValue: Integer);
     procedure SetSegmentGap(AValue: TGuiFloat);
+    procedure SetSegmentSize(AValue: TGuiFloat);
     procedure SetChannelGap(AValue: TGuiFloat);
     procedure SetOrientation(AValue: TGuiOrientation);
     function Ratio(AValue: TGuiFloat): TGuiFloat;
-    function ZoneColor(AValue: TGuiFloat): TGuiColor;
     procedure PaintChannel(ACanvas: TGuiCanvas; const ARect: TGuiRect; AChannel: Integer);
+    procedure PaintClip(ACanvas: TGuiCanvas; const ALamp: TGuiRect; AChannel: Integer);
     procedure PaintScale(ACanvas: TGuiCanvas; const ARect, AScale: TGuiRect);
   protected
     function AnimationTime: UInt64; virtual;
@@ -86,11 +121,34 @@ type
     property Orientation: TGuiOrientation read FOrientation write SetOrientation;
     property SegmentCount: Integer read FSegmentCount write SetSegmentCount;
     property SegmentGap: TGuiFloat read FSegmentGap write SetSegmentGap;
+    property SegmentSize: TGuiFloat read FSegmentSize write SetSegmentSize;
     property ChannelGap: TGuiFloat read FChannelGap write SetChannelGap;
     property TickCount: Integer read FTickCount write SetTickCount;
     property ShowScale: Boolean read FShowScale write FShowScale;
     property ShowPeak: Boolean read FShowPeak write FShowPeak;
     property ShowClip: Boolean read FShowClip write FShowClip;
+    property ShowClipBorder: Boolean read FShowClipBorder write FShowClipBorder;
+    property ClipBorderStyle: TGuiVUClipBorderStyle read GetClipBorderStyle write SetClipBorderStyle;
+    property ChannelWidths[AChannel: Integer]: TGuiFloat read GetChannelWidth write SetChannelWidthOverride;
+    property ChannelColors[AChannel: Integer]: TGuiVUChannelColors read GetChannelColors write SetChannelColors;
+    property ChannelWidth: TGuiFloat read FChannelWidth write SetChannelWidth;
+    property ChannelBorderWidth: TGuiFloat read FChannelBorderWidth write SetChannelBorderWidth;
+    property PeakThickness: TGuiFloat read FPeakThickness write SetPeakThickness;
+    property ClipSize: TGuiFloat read FClipSize write SetClipSize;
+    property ClipGap: TGuiFloat read FClipGap write SetClipGap;
+    property ClipBorderWidth: TGuiFloat read FClipBorderWidth write SetClipBorderWidth;
+    property ClipCornerRadius: TGuiFloat read FClipCornerRadius write SetClipCornerRadius;
+    property TrackColor: TGuiColor read FTrackColor write FTrackColor;
+    property ChannelBorderColor: TGuiColor read FChannelBorderColor write FChannelBorderColor;
+    property UnlitColor: TGuiColor read FUnlitColor write FUnlitColor;
+    property LowStartColor: TGuiColor read FLowStartColor write FLowStartColor;
+    property SegmentGapColor: TGuiColor read FSegmentGapColor write FSegmentGapColor;
+    property ChannelEdgeColor: TGuiColor read FChannelEdgeColor write FChannelEdgeColor;
+    property ClipColor: TGuiColor read FClipColor write FClipColor;
+    property ClipOffColor: TGuiColor read FClipOffColor write FClipOffColor;
+    property ClipBorderColor: TGuiColor read FClipBorderColor write FClipBorderColor;
+    property ScaleColor: TGuiColor read FScaleColor write FScaleColor;
+    property TickColor: TGuiColor read FTickColor write FTickColor;
     property LowColor: TGuiColor read FLowColor write FLowColor;
     property WarningColor: TGuiColor read FWarningColor write FWarningColor;
     property CriticalColor: TGuiColor read FCriticalColor write FCriticalColor;
@@ -216,11 +274,109 @@ begin
   FShowScale:=True;
   FShowPeak:=True;
   FShowClip:=True;
-  FLowColor:=GuiColor(34, 201, 67);
-  FWarningColor:=GuiColor(231, 219, 40);
-  FCriticalColor:=GuiColor(237, 61, 38);
+  FClipBorderStyle:=vcbsRounded;
+  FChannelBorderWidth:=1;
+  FPeakThickness:=2;
+  FClipSize:=4;
+  FClipGap:=3;
+  FClipBorderWidth:=1;
+  FClipCornerRadius:=2;
+  FSegmentGapColor:=GuiColor(0, 0, 0, 148);
+  FChannelEdgeColor:=GuiColor(0, 0, 0, 45);
+  FLowColor:=GuiColor(69, 213, 147);
+  FWarningColor:=GuiColor(244, 191, 83);
+  FCriticalColor:=GuiColor(244, 99, 91);
   FPeakColor:=GuiColor(234, 237, 240);
   SetChannelCount(2);
+end;
+
+function MeterDimension(AValue: TGuiFloat): TGuiFloat;
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) OR (AValue < 0) then
+    raise EArgumentException.Create('VU meter dimensions must be finite and nonnegative');
+  Result:=AValue;
+end;
+
+function MeterColor(const AOverride, AFallback: TGuiColor): TGuiColor;
+begin
+  if AOverride.A = 0 then Result:=AFallback else Result:=AOverride;
+end;
+
+function TGuiVUMeter.GetClipBorderStyle: TGuiVUClipBorderStyle;
+begin
+  if FShowClipBorder then Result:=FClipBorderStyle else Result:=vcbsNone;
+end;
+
+procedure TGuiVUMeter.SetClipBorderStyle(AValue: TGuiVUClipBorderStyle);
+begin
+  if NOT (AValue IN [vcbsNone, vcbsRectangle, vcbsRounded]) then
+    raise EArgumentException.Create('Invalid VU clip border style');
+  FShowClipBorder:=AValue <> vcbsNone;
+  if FShowClipBorder then FClipBorderStyle:=AValue;
+end;
+
+function TGuiVUMeter.GetChannelWidth(AChannel: Integer): TGuiFloat;
+begin
+  CheckChannel(AChannel);
+  Result:=FChannels[AChannel].FWidth;
+end;
+
+procedure TGuiVUMeter.SetChannelWidthOverride(AChannel: Integer; AValue: TGuiFloat);
+begin
+  CheckChannel(AChannel);
+  FChannels[AChannel].FWidth:=MeterDimension(AValue);
+end;
+
+function TGuiVUMeter.GetChannelColors(AChannel: Integer): TGuiVUChannelColors;
+begin
+  CheckChannel(AChannel);
+  Result:=FChannels[AChannel].FColors;
+end;
+
+procedure TGuiVUMeter.SetChannelColors(AChannel: Integer; const AValue: TGuiVUChannelColors);
+begin
+  CheckChannel(AChannel);
+  FChannels[AChannel].FColors:=AValue;
+end;
+
+procedure TGuiVUMeter.SetChannelWidth(AValue: TGuiFloat);
+begin
+  FChannelWidth:=MeterDimension(AValue);
+end;
+
+procedure TGuiVUMeter.SetSegmentSize(AValue: TGuiFloat);
+begin
+  FSegmentSize:=MeterDimension(AValue);
+end;
+
+procedure TGuiVUMeter.SetChannelBorderWidth(AValue: TGuiFloat);
+begin
+  FChannelBorderWidth:=MeterDimension(AValue);
+end;
+
+procedure TGuiVUMeter.SetPeakThickness(AValue: TGuiFloat);
+begin
+  FPeakThickness:=MeterDimension(AValue);
+end;
+
+procedure TGuiVUMeter.SetClipSize(AValue: TGuiFloat);
+begin
+  FClipSize:=MeterDimension(AValue);
+end;
+
+procedure TGuiVUMeter.SetClipGap(AValue: TGuiFloat);
+begin
+  FClipGap:=MeterDimension(AValue);
+end;
+
+procedure TGuiVUMeter.SetClipBorderWidth(AValue: TGuiFloat);
+begin
+  FClipBorderWidth:=MeterDimension(AValue);
+end;
+
+procedure TGuiVUMeter.SetClipCornerRadius(AValue: TGuiFloat);
+begin
+  FClipCornerRadius:=MeterDimension(AValue);
 end;
 
 function TGuiVUMeter.AnimationTime: UInt64;
@@ -455,68 +611,110 @@ begin
   Result:=EnsureRange((Value - FMinDecibels) / Span, 0, 1);
 end;
 
-function TGuiVUMeter.ZoneColor(AValue: TGuiFloat): TGuiColor;
-begin
-  Result:=FLowColor;
-  if AValue >= FCriticalDecibels then Result:=FCriticalColor
-  else if AValue >= FWarningDecibels then Result:=FWarningColor;
-  if NOT Enabled then Result:=Style.DisabledTextColor;
-end;
-
 procedure TGuiVUMeter.PaintChannel(ACanvas: TGuiCanvas; const ARect: TGuiRect; AChannel: Integer);
 var
-  Rect, Segment, Lit, Peak: TGuiRect;
-  I, Count: Integer;
-  Length, Slot, Gap, Amount, Position, Value, Start, Stop: TGuiFloat;
-  Color: TGuiColor;
-  Span: Double;
+  Rect: TGuiRect;
+  Well, Rim, Ink: TGuiColor;
+  Colors: TGuiVUChannelColors;
+  Length, DisplayEnd, WarnAt, CriticalAt, PeakAt, PeakSize, Slot, Gap, Start, Stop: TGuiFloat;
+  Count, I: Integer;
+  function AxisRect(AStart, AStop: TGuiFloat): TGuiRect;
+  begin
+    if FOrientation = goVertical then
+      Result:=GuiRect(Rect.Left, Rect.Top + Length - AStop, Rect.Width, AStop - AStart)
+    else Result:=GuiRect(Rect.Left + AStart, Rect.Top, AStop - AStart, Rect.Height);
+  end;
+  procedure PaintBand(AStart, AStop: TGuiFloat; const AColor: TGuiColor; AShadeLow: Boolean = False);
+  var
+    LitEnd, Left, Right, Step: TGuiFloat;
+    Color, QuietColor: TGuiColor;
+    J, Steps: Integer;
+  begin
+    if AStop <= AStart then Exit;
+    Color:=AColor;
+    if NOT Enabled then Color:=Style.DisabledTextColor;
+    ACanvas.FillRect(AxisRect(AStart, AStop), MeterColor(FUnlitColor, GuiMixColor(Well, Color, 0.11)));
+    LitEnd:=Min(DisplayEnd, AStop);
+    if LitEnd <= AStart then Exit;
+    if NOT (AShadeLow AND Enabled) then
+    begin
+      ACanvas.FillRect(AxisRect(AStart, LitEnd), Color);
+      Exit;
+    end;
+    QuietColor:=MeterColor(FLowStartColor, GuiMixColor(Color, GuiColor(0, 0, 0, Color.A), 0.32));
+    Steps:=Max(1, Trunc(Min(48, AStop - AStart)));
+    Step:=(AStop - AStart) / Steps;
+    Left:=AStart;
+    for J:=1 to Steps do
+    begin
+      Right:=Min(LitEnd, AStart + Floor(J * Step + 0.5));
+      if J = Steps then Right:=LitEnd;
+      if Right > Left then
+        ACanvas.FillRect(AxisRect(Left, Right), GuiMixColor(QuietColor, Color, J / Steps));
+      if Right >= LitEnd then Break;
+      Left:=Right;
+    end;
+  end;
 begin
-  ACanvas.FillRect(ARect, Style.PressedBackgroundColor);
-  ACanvas.DrawBorder(ARect, Min(1, Min(ARect.Width, ARect.Height) / 2), Style.BorderColor);
-  Rect:=GuiInflateRect(ARect, GuiBox(1));
+  if (ARect.Width <= 0) OR (ARect.Height <= 0) then Exit;
+  Colors:=FChannels[AChannel].FColors;
+  Well:=MeterColor(FTrackColor, GuiMixColor(Style.PressedBackgroundColor, GuiColor(0, 0, 0), 0.48));
+  Rim:=MeterColor(FChannelBorderColor, GuiMixColor(Well, Style.BorderColor, 0.35));
+  ACanvas.FillRect(ARect, Rim);
+  Rect:=GuiInflateRect(ARect, GuiBox(Min(FChannelBorderWidth, Max(0, (Min(ARect.Width, ARect.Height) - 1) / 2))));
+  if ARect.Width <= 2 then
+  begin
+    Rect.Left:=ARect.Left;
+    Rect.Width:=ARect.Width;
+  end;
+  if ARect.Height <= 2 then
+  begin
+    Rect.Top:=ARect.Top;
+    Rect.Height:=ARect.Height;
+  end;
   if (Rect.Width <= 0) OR (Rect.Height <= 0) then Exit;
   Length:=Rect.Height;
   if FOrientation = goHorizontal then Length:=Rect.Width;
-  Count:=Max(1, Trunc(Min(4096, Length)));
-  if FSegmentCount > 0 then Count:=Min(Count, FSegmentCount);
-  Slot:=Length / Count;
-  Span:=FMaxDecibels;
-  Span:=Span - FMinDecibels;
-  Gap:=0;
-  if (FSegmentCount > 0) AND (FSegmentCount <= Count) then Gap:=Min(FSegmentGap, Slot / 2);
-  for I:=0 to Count - 1 do
+  DisplayEnd:=Min(Length, Floor(Ratio(FChannels[AChannel].FDisplayed) * Length + 0.5));
+  WarnAt:=Min(Length, Floor(Ratio(FWarningDecibels) * Length + 0.5));
+  CriticalAt:=Min(Length, Floor(Ratio(FCriticalDecibels) * Length + 0.5));
+  PaintBand(0, WarnAt, MeterColor(Colors.LowColor, FLowColor), True);
+  PaintBand(WarnAt, CriticalAt, MeterColor(Colors.WarningColor, FWarningColor));
+  PaintBand(CriticalAt, Length, MeterColor(Colors.CriticalColor, FCriticalColor));
+
+  { Darken the far edge of the glass, leaving the center in the configured zone color. }
+  if Enabled then
   begin
-    Value:=FMinDecibels + Span * ((I + 0.5) / Count);
-    Color:=ZoneColor(Value);
-    { Cumulative pixel boundaries avoid holes from independently rounded fractional segment heights. }
-    Start:=Floor(I * Slot);
-    Stop:=Floor((I + 1) * Slot);
-    if FOrientation = goVertical then
-      Segment:=GuiRect(Rect.Left, Rect.Top + Length - Stop, Rect.Width, Stop - Start - Min(Gap, Max(0, Stop - Start - 1)))
-    else Segment:=GuiRect(Rect.Left + Start, Rect.Top, Stop - Start - Min(Gap, Max(0, Stop - Start - 1)), Rect.Height);
-    ACanvas.FillRect(Segment, GuiMixColor(Style.BackgroundColor, Color, 0.1));
-    Amount:=EnsureRange(Ratio(FChannels[AChannel].FDisplayed) * Count - I, 0, 1);
-    if Amount > 0 then
+    if (FOrientation = goVertical) AND (Rect.Width >= 6) then
+      ACanvas.FillRect(GuiRect(Rect.Left + Rect.Width - 1, Rect.Top, 1, Rect.Height), FChannelEdgeColor)
+    else if (FOrientation = goHorizontal) AND (Rect.Height >= 6) then
+      ACanvas.FillRect(GuiRect(Rect.Left, Rect.Top + Rect.Height - 1, Rect.Width, 1), FChannelEdgeColor);
+  end;
+
+  Count:=FSegmentCount;
+  if (Count > 0) AND (FSegmentSize > 0) then
+    Count:=Max(1, Trunc(Min(4097.0, Length / Max(1, FSegmentSize))));
+  if (Count > 1) AND (Count <= Min(4096, Length)) AND (FSegmentGap > 0) then
+  begin
+    Slot:=Length / Count;
+    Gap:=Min(FSegmentGap, Slot / 2);
+    for I:=1 to Count - 1 do
     begin
-      Lit:=Segment;
-      if FOrientation = goVertical then
-      begin
-        Lit.Height:=Segment.Height * Amount;
-        Lit.Top:=Segment.Top + Segment.Height - Lit.Height;
-      end else
-        Lit.Width:=Segment.Width * Amount;
-      ACanvas.FillRect(Lit, Color);
+      Stop:=Floor(I * Slot);
+      Start:=Max(Floor((I - 1) * Slot) + 1, Stop - Gap);
+      if Stop > Start then ACanvas.FillRect(AxisRect(Start, Stop), FSegmentGapColor);
     end;
   end;
-  if FShowPeak AND (FChannels[AChannel].FPeak > FMinDecibels) then
+
+  if FShowPeak AND (FPeakThickness > 0) AND (FChannels[AChannel].FPeak > FMinDecibels) then
   begin
-    Position:=Ratio(FChannels[AChannel].FPeak);
-    if FOrientation = goVertical then
-      Peak:=GuiRect(Rect.Left, Rect.Top + (Length - 1) * (1 - Position), Rect.Width, Min(1, Rect.Height))
-    else Peak:=GuiRect(Rect.Left + (Length - 1) * Position, Rect.Top, Min(1, Rect.Width), Rect.Height);
-    Color:=FPeakColor;
-    if NOT Enabled then Color:=Style.DisabledTextColor;
-    ACanvas.FillRect(Peak, Color);
+    PeakSize:=Min(Length, FPeakThickness);
+    PeakAt:=Floor(Ratio(FChannels[AChannel].FPeak) * (Length - PeakSize) + 0.5);
+    PeakAt:=Min(PeakAt, Length - PeakSize);
+    Ink:=MeterColor(Colors.PeakColor, FPeakColor);
+    if NOT Enabled then Ink:=Style.DisabledTextColor
+    else if PeakAt >= 1 then ACanvas.FillRect(AxisRect(PeakAt - 1, PeakAt), Well);
+    ACanvas.FillRect(AxisRect(PeakAt, PeakAt + PeakSize), Ink);
   end;
 end;
 
@@ -525,9 +723,13 @@ var
   Count, I: Integer;
   Value, Position, Length, Spacing: TGuiFloat;
   LabelRect: TGuiRect;
+  TickInk, LabelInk: TGuiColor;
+  Align: TGuiHorizontalTextAlign;
   Span: Double;
 begin
-  if NOT FShowScale OR (FTickCount = 0) then Exit;
+  if NOT FShowScale OR (FTickCount = 0) OR (AScale.Width <= 0) OR (AScale.Height <= 0) then Exit;
+  LabelInk:=MeterColor(FScaleColor, Style.DisabledTextColor);
+  TickInk:=MeterColor(FTickColor, GuiMixColor(Style.BackgroundColor, LabelInk, 0.62));
   Length:=ARect.Height;
   Spacing:=Max(12, ACanvas.MeasureText('0').Height + 4);
   if FOrientation = goHorizontal then
@@ -547,25 +749,55 @@ begin
       Position:=ARect.Top + 1 + Max(0, ARect.Height - 2) * (1 - I / Count);
       LabelRect:=GuiRect(AScale.Left, EnsureRange(Position - Spacing / 2, AScale.Top,
         Max(AScale.Top, AScale.Top + AScale.Height - Spacing)), Max(0, AScale.Width - 6), Spacing);
-      DrawControlText(ACanvas, FormatFloat('0.#', Value), LabelRect, Style.DisabledTextColor, ghtaRight, gvtaCenter);
-      ACanvas.FillRect(GuiRect(ARect.Left - 4, Position, 3, 1), Style.DisabledTextColor);
+      DrawControlText(ACanvas, FormatFloat('0.#', Value), LabelRect, LabelInk, ghtaRight, gvtaCenter);
+      ACanvas.FillRect(GuiRect(ARect.Left - 4, Floor(Position), 3, 1), TickInk);
+      if (I > 0) AND (Length / Count >= 24) then
+        ACanvas.FillRect(GuiRect(ARect.Left - 2, Floor(Position + (Length - 2) / Count / 2), 1, 1), TickInk);
     end else
     begin
       Position:=ARect.Left + 1 + Max(0, ARect.Width - 2) * (I / Count);
       LabelRect:=GuiRect(EnsureRange(Position - Spacing / 2, AScale.Left,
         Max(AScale.Left, AScale.Left + AScale.Width - Spacing)), AScale.Top + 3, Spacing, Max(0, AScale.Height - 3));
-      DrawControlText(ACanvas, FormatFloat('0.#', Value), LabelRect, Style.DisabledTextColor, ghtaCenter, gvtaCenter);
-      ACanvas.FillRect(GuiRect(Position, ARect.Top + ARect.Height + 1, 1, 3), Style.DisabledTextColor);
+      Align:=ghtaCenter;
+      if I = 0 then Align:=ghtaLeft
+      else if I = Count then Align:=ghtaRight;
+      DrawControlText(ACanvas, FormatFloat('0.#', Value), LabelRect, LabelInk, Align, gvtaCenter);
+      ACanvas.FillRect(GuiRect(Floor(Position), ARect.Top + ARect.Height + 1, 1, 3), TickInk);
+      if (I > 0) AND (Length / Count >= 32) then
+        ACanvas.FillRect(GuiRect(Floor(Position - (Length - 2) / Count / 2), ARect.Top + ARect.Height + 1, 1, 1), TickInk);
     end;
   end;
+end;
+
+procedure TGuiVUMeter.PaintClip(ACanvas: TGuiCanvas; const ALamp: TGuiRect; AChannel: Integer);
+var
+  Active, Fill, Outline: TGuiColor;
+  Radius, Width: TGuiFloat;
+begin
+  Active:=MeterColor(FChannels[AChannel].FColors.CriticalColor, FCriticalColor);
+  Active:=MeterColor(FChannels[AChannel].FColors.ClipColor, MeterColor(FClipColor, Active));
+  if NOT Enabled then Fill:=GuiMixColor(Style.BackgroundColor, Style.DisabledTextColor, 0.2)
+  else if FChannels[AChannel].FClipped then Fill:=Active
+  else Fill:=MeterColor(FClipOffColor, GuiMixColor(Style.PressedBackgroundColor, Active, 0.12));
+  Radius:=FClipCornerRadius;
+  if ClipBorderStyle = vcbsRectangle then Radius:=0;
+  ACanvas.FillRoundedRect(ALamp, Radius, Fill);
+  if NOT FShowClipBorder then Exit;
+  Width:=Min(FClipBorderWidth, Floor(Min(ALamp.Width, ALamp.Height) / 2 - 0.5));
+  if Width <= 0 then Exit;
+  Outline:=MeterColor(FClipBorderColor, GuiMixColor(Fill, Style.DisabledTextColor, 0.45));
+  ACanvas.DrawRoundedBorder(ALamp, Radius, Width, Outline);
 end;
 
 procedure TGuiVUMeter.PaintSelf(ACanvas: TGuiCanvas);
 var
   Rect, Scale, Channel, Lamp: TGuiRect;
-  ScaleSize, Thickness, Gap: TGuiFloat;
+  ScaleSize, Breadth, Length, ClipSpace, Gap, Start, Stop: TGuiFloat;
+  Widths: array[0..31] of Double;
+  Available, Requested, AutoWidth, Factor, Offset: Double;
+  AutoCount: Integer;
+  DrawClip: Boolean;
   I: Integer;
-  Color: TGuiColor;
 begin
   if (Bounds.Width <= 0) OR (Bounds.Height <= 0) then Exit;
   UpdateLevels;
@@ -574,52 +806,79 @@ begin
     ACanvas.DrawSurface(Style.Background, AbsoluteBounds, Style.CornerRadius);
     Rect:=GuiInflateRect(AbsoluteBounds, Padding);
     if (Rect.Width <= 0) OR (Rect.Height <= 0) then Exit;
-    Scale:=Rect;
-    if FShowScale then
+    Scale:=GuiRect(0, 0, 0, 0);
+    if FShowScale AND (FTickCount > 0) then
     begin
       if FOrientation = goVertical then
       begin
-        ScaleSize:=Min(Rect.Width, Max(ACanvas.MeasureText(FormatFloat('0.#', FMinDecibels)).Width,
-          ACanvas.MeasureText(FormatFloat('0.#', FMaxDecibels)).Width) + 10);
-        Scale.Width:=ScaleSize;
-        Rect.Left:=Rect.Left + ScaleSize;
-        Rect.Width:=Rect.Width - ScaleSize;
+        ScaleSize:=Ceil(Max(ACanvas.MeasureText(FormatFloat('0.#', FMinDecibels)).Width,
+          ACanvas.MeasureText(FormatFloat('0.#', FMaxDecibels)).Width)) + 10;
+        if Rect.Width >= ScaleSize + ChannelCount * 4 then
+        begin
+          Scale:=GuiRect(Rect.Left, Rect.Top, ScaleSize, Rect.Height);
+          Rect.Left:=Rect.Left + ScaleSize;
+          Rect.Width:=Rect.Width - ScaleSize;
+        end;
       end else
       begin
-        ScaleSize:=Min(Rect.Height, ACanvas.MeasureText('0').Height + 6);
-        Scale.Top:=Rect.Top + Rect.Height - ScaleSize;
-        Scale.Height:=ScaleSize;
-        Rect.Height:=Rect.Height - ScaleSize;
+        ScaleSize:=Ceil(ACanvas.MeasureText('0').Height) + 6;
+        if Rect.Height >= ScaleSize + ChannelCount * 4 then
+        begin
+          Rect.Height:=Rect.Height - ScaleSize;
+          Scale:=GuiRect(Rect.Left, Rect.Top + Rect.Height, Rect.Width, ScaleSize);
+        end;
       end;
     end;
-    if FShowClip then
+    if FOrientation = goVertical then Length:=Rect.Height else Length:=Rect.Width;
+    DrawClip:=FShowClip AND (FClipSize > 0) AND (FClipSize <= Length - 3 - FClipGap);
+    ClipSpace:=0;
+    if DrawClip then
     begin
+      ClipSpace:=FClipSize + FClipGap;
       if FOrientation = goVertical then
       begin
-        Rect.Top:=Rect.Top + 7;
-        Rect.Height:=Rect.Height - 7;
+        Rect.Top:=Rect.Top + ClipSpace;
+        Rect.Height:=Rect.Height - ClipSpace;
       end else
-        Rect.Width:=Rect.Width - 7;
+      begin
+        Rect.Width:=Rect.Width - ClipSpace;
+        Scale.Width:=Min(Scale.Width, Rect.Width);
+      end;
     end;
-    if (Rect.Width <= 0) OR (Rect.Height <= 0) then Exit;
-    Thickness:=Rect.Width / ChannelCount;
-    if FOrientation = goHorizontal then Thickness:=Rect.Height / ChannelCount;
-    Gap:=Min(FChannelGap, Thickness / 2);
+    if FOrientation = goVertical then Breadth:=Rect.Width else Breadth:=Rect.Height;
+    Gap:=Min(FChannelGap, Breadth / ChannelCount / 2);
+    Available:=Breadth - Gap * (ChannelCount - 1);
+    Requested:=0;
+    AutoCount:=0;
     for I:=0 to High(FChannels) do
     begin
+      Widths[I]:=FChannels[I].FWidth;
+      if Widths[I] = 0 then Widths[I]:=FChannelWidth;
+      if Widths[I] = 0 then Inc(AutoCount) else Requested:=Requested + Widths[I];
+    end;
+    AutoWidth:=0;
+    if AutoCount > 0 then
+      AutoWidth:=Max(Min(1, Available / ChannelCount), (Available - Requested) / AutoCount);
+    Factor:=1;
+    if Requested > 0 then Factor:=Min(1, (Available - AutoCount * AutoWidth) / Requested);
+    Offset:=Max(0, (Available - AutoCount * AutoWidth - Requested * Factor) / 2);
+    for I:=0 to High(FChannels) do
+    begin
+      Start:=Floor(Offset + 0.5);
+      if Widths[I] = 0 then Offset:=Offset + AutoWidth
+      else Offset:=Offset + Widths[I] * Factor;
+      Stop:=Floor(Offset + 0.5);
+      Offset:=Offset + Gap;
       if FOrientation = goVertical then
-        Channel:=GuiRect(Rect.Left + I * Thickness, Rect.Top, Thickness - Gap, Rect.Height)
-      else Channel:=GuiRect(Rect.Left, Rect.Top + I * Thickness, Rect.Width, Thickness - Gap);
+        Channel:=GuiRect(Rect.Left + Start, Rect.Top, Max(0, Min(Rect.Width, Stop) - Start), Rect.Height)
+      else Channel:=GuiRect(Rect.Left, Rect.Top + Start, Rect.Width, Max(0, Min(Rect.Height, Stop) - Start));
+      if (Channel.Width <= 0) OR (Channel.Height <= 0) then Continue;
       PaintChannel(ACanvas, Channel, I);
-      if FShowClip then
+      if DrawClip then
       begin
-        if FOrientation = goVertical then Lamp:=GuiRect(Channel.Left, Rect.Top - 7, Channel.Width, 4)
-        else Lamp:=GuiRect(Rect.Left + Rect.Width + 3, Channel.Top, 4, Channel.Height);
-        Color:=GuiMixColor(Style.BackgroundColor, FCriticalColor, 0.12);
-        if FChannels[I].FClipped then Color:=FCriticalColor;
-        if NOT Enabled then Color:=GuiMixColor(Style.BackgroundColor, Style.DisabledTextColor, 0.2);
-        ACanvas.FillRect(Lamp, Color);
-        ACanvas.DrawBorder(Lamp, Min(1, Min(Lamp.Width, Lamp.Height) / 2), Style.BorderColor);
+        if FOrientation = goVertical then Lamp:=GuiRect(Channel.Left, Rect.Top - ClipSpace, Channel.Width, FClipSize)
+        else Lamp:=GuiRect(Rect.Left + Rect.Width + FClipGap, Channel.Top, FClipSize, Channel.Height);
+        PaintClip(ACanvas, Lamp, I);
       end;
     end;
     PaintScale(ACanvas, Rect, Scale);

@@ -31,6 +31,9 @@ type
     FFontName: String;
     procedure DrawNineSlice(const ADrawable: TGuiDrawable; const ARect: TGuiRect);
     procedure PaintRounded(const ARect: TGuiRect; ARadius, AWidth: TGuiFloat; const AColor, AEndColor: TGuiColor; AGradient: Boolean);
+  protected
+    { Draw a standalone sprite whose filtered edges must stay inside its atlas region. }
+    procedure DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); virtual;
   public
     property FontName: String read FFontName write FFontName;
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); virtual; abstract;
@@ -444,6 +447,11 @@ begin
   end;
 end;
 
+procedure TGuiCanvas.DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect);
+begin
+  DrawImagePart(ATexture, ASourceRect, ADestRect);
+end;
+
 procedure TGuiCanvas.DrawBrush(const ABrush: TGuiBrush; const ARect: TGuiRect);
 begin
   case ABrush.Kind of
@@ -484,7 +492,7 @@ begin
   case ADrawable.Kind of
     gdkLinearGradient: FillRoundedGradient(ARect, 0, ADrawable.Brush.Color, ADrawable.GradientEnd);
     gdkBrush: DrawBrush(ADrawable.Brush, ARect);
-    gdkImage: DrawImagePart(ADrawable.Texture, ADrawable.SourceRect, ARect);
+    gdkImage: DrawImageRegion(ADrawable.Texture, ADrawable.SourceRect, ARect);
     gdkNineSlice: DrawNineSlice(ADrawable, ARect);
   end;
 end;

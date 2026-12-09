@@ -172,6 +172,8 @@ uses
   PasSDL3.GUI.Controls.Text,
   PasSDL3.GUI.Controls.Buttons,
   PasSDL3.GUI.Controls.Lists,
+  PasSDL3.GUI.Controls.ImageList,
+  PasSDL3.GUI.Controls.Thumbnails,
   PasSDL3.GUI.Controls.Pages,
   PasSDL3.GUI.Controls.Menus,
   PasSDL3.GUI.Controls.Range,
@@ -597,7 +599,7 @@ begin
         else if Control IS TGuiTabButton then
           TGuiButton(Control).Padding:=ATheme.Metrics.ButtonPadding
         else if Control IS TGuiSpeedButton then
-          TGuiButton(Control).Padding:=GuiBox(4)
+          TGuiButton(Control).Padding:=GuiBoxLTRB(4, 1, 4, 1)
         else if (Control IS TGuiCheckBox) OR (Control IS TGuiRadioButton) then
           TGuiButton(Control).Padding:=ATheme.Metrics.CheckPadding
         else
@@ -619,7 +621,7 @@ begin
       if Control IS TGuiListBox then
       begin
         TGuiListBox(Control).Padding:=ATheme.Metrics.ControlPadding;
-        TGuiListBox(Control).ItemHeight:=ATheme.Metrics.ItemHeight;
+        if NOT (Control IS TGuiImageListBox) then TGuiListBox(Control).ItemHeight:=ATheme.Metrics.ItemHeight;
       end;
 
     gtrTreeView:
@@ -645,7 +647,7 @@ begin
       if Control IS TGuiComboBox then
       begin
         TGuiComboBox(Control).Padding:=ATheme.Metrics.TextPadding;
-        TGuiComboBox(Control).ItemHeight:=ATheme.Metrics.ItemHeight;
+        if NOT (Control IS TGuiImageComboBox) then TGuiComboBox(Control).ItemHeight:=ATheme.Metrics.ItemHeight;
       end;
 
     gtrTabControl:
@@ -702,7 +704,7 @@ begin
   if (Control IS TGuiEdit) AND NOT (Control IS TGuiSpinEdit) AND NOT (Control IS TGuiComboBox) then
     Role:=gtrEdit
   else
-  if (Control IS TGuiListBox) OR (Control IS TGuiWheelPicker) then
+  if (Control IS TGuiListBox) OR (Control IS TGuiWheelPicker) OR (Control IS TGuiThumbnailList) then
     Role:=gtrListBox
   else
   if Control IS TGuiListView then

@@ -9,13 +9,13 @@ interface
 uses
   Classes, SysUtils, Math, SDL3,
   PasSDL3.GUI.Types, PasSDL3.GUI.Context, PasSDL3.GUI.Controls,
-  PasSDL3.GUI.Host.SDL3,
+  PasSDL3.GUI.Host.SDL3, PasSDL3.GUI.Controls.Images,
   PasSDL3.GUI.Fonts, PasSDL3.GUI.Fonts.SDLTTF, PasSDL3.GUI.Resources,
   PasSDL3.GUI.Theme, PasSDL3.GUI.Theme.Files, PasSDL3.GUI.Renderer.Canvas,
-  PasSDL3.GUI.Clipboard.SDL3, TestLab.Mixer, TestLab.Timeline, TestLab.Designer, TestLab.Displays;
+  PasSDL3.GUI.Clipboard.SDL3, TestLab.Mixer, TestLab.Timeline, TestLab.Designer, TestLab.Displays, TestLab.Gallery;
 
 const
-  LAB_PAGE_COUNT = 15;
+  LAB_PAGE_COUNT = 16;
 
 type
   TLabControlClass = class of TGuiControl;
@@ -26,7 +26,10 @@ type
     FHost: TGuiSDL3Host;
     FFonts: TGuiSDLTTFFontCollection;
     FResources: TGuiResourceCatalog;
-    FAtlas: PSDL_Texture;
+    FAtlas, FSceneAtlas, FStills: PSDL_Texture;
+    FGallery: TTestLabGallery;
+    FDesignerDemo: TTestLabDesigner;
+    FReorderList: TGuiListBox;
     FPages: array[0..LAB_PAGE_COUNT - 1] of TGuiScrollBox;
     FManual: array[0..LAB_PAGE_COUNT - 1] of String;
     FNavigation: TGuiListBox;
@@ -54,6 +57,8 @@ type
     FStateTarget: TGuiPanel;
     FXmlParent: TGuiPanel;
     FLabMenu: TGuiMenuBar;
+    FToolWorkspace: TGuiPanel;
+    FToolWindow: TGuiToolWindow;
     FLabPopup: TGuiPopupMenu;
     FReport, FCoverage: TStringList;
     FClosedDialogs: TList;
@@ -71,14 +76,19 @@ type
     procedure BuildButtons;
     procedure BuildText;
     procedure BuildLists;
+    procedure ReorderConnectorChanged(Sender: TGuiControl);
     procedure BuildRanges;
     procedure BuildLayout;
     procedure BuildMenus;
+    procedure ResizeToolWorkspace(Sender: TGuiControl);
+    procedure ShowTools(Sender: TGuiControl);
+    procedure DesktopToolsChanged(Sender: TGuiControl);
     procedure BuildDialogs;
     procedure BuildRendering;
     procedure BuildLifetime;
     procedure BuildChecks;
     procedure CreateAtlas;
+    procedure CreateSceneAtlas;
     procedure Changed(Sender: TGuiControl);
     procedure SpinValueModified(Sender: TGuiControl);
     procedure ComboAccepted(Sender: TGuiControl);
@@ -90,6 +100,7 @@ type
     procedure Action(Sender: TGuiControl);
     procedure FocusChanged(Sender: TObject; OldControl, NewControl: TGuiControl);
     procedure DialogClosed(Sender: TGuiControl);
+    procedure OpenStill(Sender: TGuiControl);
     procedure SelectPage(AIndex: Integer);
     function CurrentTheme: TGuiTheme;
     procedure ApplyTheme;
@@ -170,16 +181,17 @@ const
     'Buttons & states', 'Text & editing', 'Lists & selection', 'Ranges & HUD',
     'Layout & scrolling', 'Tabs & menus', 'Dialogs & layers', 'Rendering & themes',
     'Lifetime & stress', 'Checks & reports', 'Studio inspector', 'VU meters & mixer', 'Timeline editor', 'Composition designer',
-    'Segment displays');
+    'Segment displays', 'Thumbnail gallery');
   EXPECTED_CLASSES = 'TGuiControl,TGuiContainer,TGuiLayerControl,TGuiPanel,TGuiFrame,TGuiStackPanel,TGuiGridPanel,' +
-    'TGuiScrollBox,TGuiLabel,TGuiLinkLabel,TGuiImage,TGuiIcon,TGuiValueLabel,TGuiEdit,TGuiMemo,TGuiListBox,' +
+    'TGuiScrollBox,TGuiLabel,TGuiLinkLabel,TGuiImage,TGuiIcon,TGuiValueLabel,TGuiEdit,TGuiMemo,TGuiListBox,TGuiImageListBox,TGuiThumbnailList,' +
     'TGuiTreeView,TGuiHeaderControl,TGuiListView,TGuiItemTemplate,TGuiButton,TGuiToggleButton,TGuiCheckBox,' +
     'TGuiRadioButton,TGuiGroupBox,TGuiSeparator,TGuiStatusBar,TGuiTransparentPanel,TGuiTransparentStackPanel,' +
     'TGuiDialog,TGuiModalOverlay,TGuiToolBar,TGuiCommandBar,TGuiSplitter,TGuiSlider,TGuiScrollBar,TGuiProgressBar,' +
-    'TGuiDialGauge,TGuiVUMeter,TGuiScope,TGuiSpinEdit,TGuiComboBox,TGuiDropDownButton,TGuiTabControl,TGuiPage,TGuiPageControl,' +
+    'TGuiDialGauge,TGuiVUMeter,TGuiScope,TGuiSpinEdit,TGuiComboBox,TGuiImageComboBox,' +
+    'TGuiDropDownButton,TGuiTabControl,TGuiPage,TGuiPageControl,' +
     'TGuiMenuBar,TGuiPopupMenu,TGuiActivityIndicator,TGuiToggleSwitch,TGuiPageIndicator,TGuiSpeedButton,' +
     'TGuiTabButton,TGuiRadioGroup,TGuiRoundButton,TGuiKnob,TGuiCheckListBox,TGuiSwitchListBox,TGuiDelayButton,' +
-    'TGuiRangeSlider,TGuiWheelPicker,TGuiTimeline,TGuiDesignerSurface,TGuiSegmentDisplay';
+    'TGuiRangeSlider,TGuiWheelPicker,TGuiTimeline,TGuiDesignerSurface,TGuiSegmentDisplay,TGuiToolButton,TGuiIconToolBar,TGuiToolWindow';
 
 procedure TCanvasSample.PaintSelf(ACanvas: TGuiCanvas);
 var
@@ -240,7 +252,10 @@ begin
   FFonts.AddFont(GuiFontSpec('mono', GuiDefaultFontFile(True), 15));
   FHost.Canvas.Fonts:=FFonts;
   FResources:=TGuiResourceCatalog.Create;
+  FFonts.AddFont(GuiFontSpec('scene-detail', GuiDefaultFontFile, 12));
   CreateAtlas;
+  FStills:=LoadTestLabStills(FRenderer, FResources);
+  CreateSceneAtlas;
   Build;
   ApplyTheme;
   FHost.Context.OnFocusChanged:=FocusChanged;
@@ -254,6 +269,8 @@ begin
   FFonts.Free;
   FResources.Free;
   if Assigned(FAtlas) then SDL_DestroyTexture(FAtlas);
+  if Assigned(FSceneAtlas) then SDL_DestroyTexture(FSceneAtlas);
+  if Assigned(FStills) then SDL_DestroyTexture(FStills);
   if Assigned(FRenderer) then SDL_DestroyRenderer(FRenderer);
   if Assigned(FWindow) then SDL_DestroyWindow(FWindow);
   SDL_Quit;
@@ -358,10 +375,15 @@ begin
   FTimelineDemo:=TTestLabTimeline.Create;
   MakePage(12, 'Timeline / Track editor',
     'SDL track editing inspired by AVDesigner. Move, trim, snap, scrub, zoom, and undo.', 610).Add(FTimelineDemo);
+  FDesignerDemo:=TTestLabDesigner.CreateWithResources(FResources);
   MakePage(13, 'Designer / Composition',
-    'A standalone SDL design surface. Arrange layers, resize, snap, and save your composition.', 610).Add(TTestLabDesigner.Create);
+    'Choose a scene to edit its canvas and layers. Drag layer rows to change their stacking order.', 610).Add(FDesignerDemo);
   MakePage(14, 'Segment displays',
     'One control, four layouts. Numeric readouts, timecodes, and alphanumeric instrument panels.', 610).Add(TTestLabDisplays.Create);
+  FGallery:=TTestLabGallery.CreateGallery(FResources);
+  FGallery.Thumbnails.OnActivate:=OpenStill;
+  MakePage(15, 'Thumbnail gallery',
+    'Choose a collection, resize the previews, or double-click a still to open it. Arrow keys move the selection.', 610).Add(FGallery);
 end;
 
 procedure TTestLab.BuildButtons;
@@ -521,10 +543,16 @@ begin
   LabelAt(P,'Simulation only: Escape cancels. This is not a native IME test.',300,764,620);
 end;
 
+procedure TTestLab.ReorderConnectorChanged(Sender: TGuiControl);
+begin
+  FReorderList.ShowReorderConnector:=TGuiCheckBox(Sender).Checked;
+end;
+
 procedure TTestLab.BuildLists;
 var
   P: TGuiPanel;
   L: TGuiListBox;
+  Connector: TGuiCheckBox;
   Radio: TGuiRadioGroup;
   Checks: TGuiCheckListBox;
   Switches: TGuiSwitchListBox;
@@ -537,8 +565,15 @@ var
   Item: TGuiItemTemplate;
   I: Integer;
 begin
-  P:=MakePage(2, 'Lists, trees, headers, and popups', 'Select the last item. Scroll with wheel / keyboard. Open a popup across another control.', 1600);
+  P:=MakePage(2, 'Lists, trees, headers, and popups',
+    'Drag rows in the first list to reorder. Scroll with wheel / keyboard. Open a popup across another control.', 1600);
   L:=TGuiListBox(Place(TGuiListBox, P, 'ListBox / 20 items', 20, 102, 270, 194));
+  FReorderList:=L;
+  L.ReorderEnabled:=True;
+  Connector:=TGuiCheckBox(Place(TGuiCheckBox, P, 'Show drag connector', 20, 299, 270, 30));
+  Connector.OnChange:=ReorderConnectorChanged;
+  Connector.Checked:=True;
+  L.Hint:='Drag a row to reorder. Hold near the top or bottom to scroll. Escape cancels.';
   L.OnSelect:=Changed;
   C:=TGuiComboBox(Place(TGuiComboBox, P, 'ComboBox / 20 items', 330, 104, 280, 36));
   C.OnSelect:=Changed;
@@ -904,6 +939,23 @@ begin
   end;
 end;
 
+procedure TTestLab.ResizeToolWorkspace(Sender: TGuiControl);
+begin
+  SetBoundsWidth(FToolWorkspace, TGuiSlider(Sender).Value);
+end;
+
+procedure TTestLab.DesktopToolsChanged(Sender: TGuiControl);
+begin
+  if TGuiCheckBox(Sender).Checked then FToolWindow.FloatScope:=gtfsDesktop
+  else FToolWindow.FloatScope:=gtfsWorkspace;
+end;
+
+procedure TTestLab.ShowTools(Sender: TGuiControl);
+begin
+  FToolWindow.Visible:=True;
+  FToolWindow.DockTo(gaTop);
+end;
+
 procedure TTestLab.BuildMenus;
 var
   P: TGuiPanel;
@@ -918,9 +970,12 @@ var
   TabButton: TGuiTabButton;
   Sep: TGuiSeparator;
   Command: TGuiCommandBar;
+  IconBar: TGuiIconToolBar;
+  WorkspaceWidth: TGuiSlider;
+  DesktopTools: TGuiCheckBox;
   I: Integer;
 begin
-  P:=MakePage(5, 'Pages, menus, and command bars', 'Alt+F / F10 opens menus; Ctrl+S logs Save. Right-click this page for context actions.', 820);
+  P:=MakePage(5, 'Pages, menus, and command bars', 'Alt+F / F10 opens menus; Ctrl+S logs Save. Right-click this page for context actions.', 1040);
   Menu:=TGuiMenuBar(Place(TGuiMenuBar, P, 'Menu bar', 20, 104, 930, 32));
   FLabMenu:=Menu;
   RootMenu:=Menu.AddMenu('&File');
@@ -956,7 +1011,7 @@ begin
   Entry.AutoCheck:=True;
   Popup.Menu.Add('Unavailable', MenuCommand).Enabled:=False;
   Popup.Menu.Add('More actions').Add('Nested context command', MenuCommand);
-  Toolbar:=TGuiToolBar(Place(TGuiToolBar, P, 'Toolbar', 20, 156, 930, 48));
+  Toolbar:=TGuiToolBar(Place(TGuiToolBar, P, 'Toolbar', 20, 372, 930, 48));
   ButtonAt(Toolbar, 'New', 0, 0);
   ButtonAt(Toolbar, 'Save', 0, 0);
   ButtonAt(Toolbar, 'Inspect', 0, 0);
@@ -975,7 +1030,7 @@ begin
   Speed.Hint:='Icon-only toggle';
   Speed.OnChange:=Changed;
   TGuiEdit(Place(TGuiEdit,Toolbar,'Toolbar search',0,0,150,32)).Placeholder:='Search...';
-  Tabs:=TGuiTabControl(Place(TGuiTabControl, P, 'Standalone tabs', 20, 226, 450, 38));
+  Tabs:=TGuiTabControl(Place(TGuiTabControl, P, 'Standalone tabs', 20, 442, 450, 38));
   for I:=0 to 3 do Tabs.AddTab('Tab ' + IntToStr(I + 1));
   Tabs.OnSelect:=Changed;
   Tabs.Items[1]:='Disabled';
@@ -984,14 +1039,14 @@ begin
   Tabs.Hint:='Drag/flick the strip, or use end arrows and the wheel. A click selects on release; keyboard selection reveals its tab.';
   for I:=0 to 2 do
   begin
-    TabButton:=TGuiTabButton(Place(TGuiTabButton,P,'View '+IntToStr(I+1),500+I*150,226,150,38));
+    TabButton:=TGuiTabButton(Place(TGuiTabButton,P,'View '+IntToStr(I+1),500+I*150,442,150,38));
     TabButton.OnChange:=Changed;
     TabButton.Down:=I=0;
     TabButton.Enabled:=I<>2;
     if I=0 then TabButton.Icon:=GuiColorDrawable(GuiColor(90,200,160));
     TabButton.Hint:='Standalone icon-capable tab; arrow keys select peers.';
   end;
-  Pages:=TGuiPageControl(Place(TGuiPageControl, P, 'Page control', 20, 286, 930, 224));
+  Pages:=TGuiPageControl(Place(TGuiPageControl, P, 'Page control', 20, 502, 930, 224));
   Pages.OnSelect:=Changed;
   FLabPages:=Pages;
   for I:=0 to 2 do
@@ -1001,20 +1056,20 @@ begin
     ButtonAt(Page, 'Page action ' + IntToStr(I + 1), 16, 62);
     TGuiEdit(Place(TGuiEdit, Page, 'Page edit ' + IntToStr(I + 1), 260, 62, 360, 36)).Placeholder:='Focusable text input';
   end;
-  FPageIndicator:=TGuiPageIndicator(Place(TGuiPageIndicator,P,'Page indicator',20,512,260,28));
+  FPageIndicator:=TGuiPageIndicator(Place(TGuiPageIndicator,P,'Page indicator',20,728,260,28));
   FPageIndicator.Count:=Pages.PageCount;
   FPageIndicator.SelectedIndex:=Pages.SelectedIndex;
   FPageIndicator.Interactive:=True;
   FPageIndicator.OnSelect:=Changed;
-  LabelAt(P,'Dots follow tabs; click or use arrows, Home/End and wheel.',320,512,620);
-  Command:=TGuiCommandBar(Place(TGuiCommandBar, P, 'Command bar', 20, 546, 930, 48));
+  LabelAt(P,'Dots follow tabs; click or use arrows, Home/End and wheel.',320,728,620);
+  Command:=TGuiCommandBar(Place(TGuiCommandBar, P, 'Command bar', 20, 762, 930, 48));
   Command.Title:='Commands';
   Command.ShowSectionSeparators:=True;
   ButtonAt(Command, 'Run', 0, 0);
   ButtonAt(Command, 'Stop', 0, 0);
-  Place(TGuiSeparator, P, 'Separator', 20, 610, 930, 6);
-  Place(TGuiStatusBar, P, 'Embedded status bar / resize grip', 20, 644, 930, 32);
-  Tabs:=TGuiTabControl(Place(TGuiTabControl,P,'Bottom tabs',20,696,600,100));
+  Place(TGuiSeparator, P, 'Separator', 20, 826, 930, 6);
+  Place(TGuiStatusBar, P, 'Embedded status bar / resize grip', 20, 860, 930, 32);
+  Tabs:=TGuiTabControl(Place(TGuiTabControl,P,'Bottom tabs',20,912,600,100));
   Tabs.TabPosition:=gtpBottom;
   Tabs.AutoSizeTabs:=True;
   Tabs.AddTab('Overview');
@@ -1025,6 +1080,37 @@ begin
   Tabs.TabEnabled[2]:=False;
   Tabs.OnSelect:=Changed;
   LabelAt(Tabs,'Content-sized tabs; Details has an explicit 160-unit width.',12,12,560);
+
+  LabelAt(P, 'Drag the grip outside the workspace to open a desktop palette. Drop its title bar on a workspace edge to dock.', 20, 148, 920);
+  LabelAt(P, 'Workspace width', 20, 182, 140);
+  WorkspaceWidth:=TGuiSlider(Place(TGuiSlider, P, 'Workspace width', 158, 182, 200, 30));
+  WorkspaceWidth.MinValue:=70;
+  WorkspaceWidth.MaxValue:=500;
+  WorkspaceWidth.Value:=400;
+  ButtonAt(P, 'Restore tools', 380, 178).OnClick:=ShowTools;
+  FToolWorkspace:=TGuiPanel(Place(TGuiPanel, P, 'Tool workspace', 20, 220, 400, 136));
+  WorkspaceWidth.OnChange:=ResizeToolWorkspace;
+  FToolWindow:=TGuiToolWindow.Create;
+  FToolWindow.Title:='Editing tools';
+  FToolWindow.FloatScope:=gtfsDesktop;
+  DesktopTools:=TGuiCheckBox(Place(TGuiCheckBox, P, 'Allow desktop floating', 580, 178, 210, 32));
+  DesktopTools.Checked:=True;
+  DesktopTools.OnChange:=DesktopToolsChanged;
+  FToolWindow.FloatingSize:=GuiSize(144, 60);
+  FToolWorkspace.Add(FToolWindow);
+  FToolWindow.DockTo(gaTop);
+  IconBar:=TGuiIconToolBar.Create;
+  IconBar.Align:=gaClient;
+  FToolWindow.ClientPanel.Add(IconBar);
+  Speed:=IconBar.AddTool('Move', gtgMove, 1);
+  Speed.Down:=True;
+  Speed.OnClick:=Changed;
+  IconBar.AddTool('Crop', gtgCrop, 1).OnClick:=Changed;
+  Speed:=IconBar.AddTool('Show grid', gtgGrid);
+  Speed.Checkable:=True;
+  Speed.OnClick:=Changed;
+  IconBar.AddTool('Zoom in', gtgZoomIn).OnClick:=Changed;
+  IconBar.AddTool('Zoom out', gtgZoomOut).OnClick:=Changed;
 end;
 
 procedure TTestLab.BuildDialogs;
@@ -1175,6 +1261,79 @@ begin
   FResources.RegisterRegion('atlas', FAtlas, GuiRect(0, 0, 64, 64));
 end;
 
+procedure TTestLab.CreateSceneAtlas;
+const
+  WIDTH = 320;
+  HEIGHT = 180;
+var
+  Canvas: TGuiCanvas;
+  OldTarget: PSDL_Texture;
+  OldFont, Caption: String;
+  Wide, Detail: TGuiDrawable;
+  I, Y: Integer;
+
+  procedure DrawCamera(const AImage: TGuiDrawable; const ARect: TGuiRect);
+  var Dest: TGuiRect;
+  begin
+    Dest:=GuiFitRect(GuiSize(AImage.SourceRect.Width, AImage.SourceRect.Height), ARect, gifCover);
+    Canvas.PushClipRect(ARect);
+    try
+      Canvas.DrawDrawable(AImage, Dest);
+    finally
+      Canvas.PopClipRect;
+    end;
+  end;
+
+begin
+  Wide:=FResources.ImageDrawable('Alpenglow');
+  Detail:=FResources.ImageDrawable('Window seat');
+  if Wide.Kind = gdkNone then Wide:=GuiGradientDrawable(GuiColor(117, 165, 181), GuiColor(40, 88, 85));
+  if Detail.Kind = gdkNone then Detail:=GuiGradientDrawable(GuiColor(147, 100, 79), GuiColor(44, 49, 74));
+  FSceneAtlas:=SDL_CreateTexture(FRenderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, WIDTH, HEIGHT * 4);
+  if NOT Assigned(FSceneAtlas) then raise Exception.Create(String(SDL_GetError));
+  OldTarget:=SDL_GetRenderTarget(FRenderer);
+  if NOT SDL_SetRenderTarget(FRenderer, FSceneAtlas) then raise Exception.Create(String(SDL_GetError));
+  Canvas:=FHost.Canvas;
+  OldFont:=Canvas.FontName;
+  try
+    Canvas.FontName:='inspector-heading';
+    for I:=0 to 3 do
+    begin
+      Y:=I * HEIGHT;
+      Canvas.FillRect(GuiRect(0, Y, WIDTH, HEIGHT), GuiColor(24, 25, 28));
+      case I of
+        0:
+        begin
+          DrawCamera(Wide, GuiRect(0, Y, WIDTH, HEIGHT));
+          Canvas.FillRect(GuiRect(12, Y + 137, 182, 30), GuiColor(28, 38, 49));
+          Canvas.DrawText('LIVE / FIELD CAMERA', GuiRect(19, Y + 137, 170, 30), GuiColor(240, 241, 245), ghtaLeft, gvtaCenter);
+        end;
+        1:
+        begin
+          DrawCamera(Wide, GuiRect(16, Y + 16, 180, 108));
+          DrawCamera(Detail, GuiRect(205, Y + 16, 98, 108));
+          Canvas.FillRect(GuiRect(16, Y + 132, 287, 32), GuiColor(38, 43, 51));
+          Canvas.FillRect(GuiRect(16, Y + 132, 3, 32), GuiColor(233, 94, 68));
+          Canvas.DrawText('STUDIO / COMPOSITION', GuiRect(26, Y + 132, 270, 32), GuiColor(243, 244, 250), ghtaLeft, gvtaCenter);
+        end;
+        2, 3:
+        begin
+          if I = 2 then Caption:='Starting soon' else Caption:='Thanks for watching';
+          Canvas.FillRect(GuiRect(0, Y, WIDTH, HEIGHT), GuiColor(35, 38, 65));
+          Canvas.FillRect(GuiRect(107, Y + 54, 106, 3), GuiColor(164, 112, 218));
+          Canvas.FontName:='large';
+          Canvas.DrawText(Caption, GuiRect(4, Y + 67, WIDTH - 8, 48), GuiColor(243, 244, 250), ghtaCenter, gvtaCenter);
+          Canvas.FontName:='inspector-heading';
+        end;
+      end;
+      FResources.RegisterRegion('scene-' + IntToStr(I), FSceneAtlas, GuiRect(0, Y, WIDTH, HEIGHT));
+    end;
+  finally
+    Canvas.FontName:=OldFont;
+    SDL_SetRenderTarget(FRenderer, OldTarget);
+  end;
+end;
+
 procedure TTestLab.Log(const AText: String);
 begin
   if FQuiet then Exit;
@@ -1318,11 +1477,14 @@ begin
       'Raise gain to clip' + #10 + 'Reset clip lights' + #10 + 'Pause animation' + #10 + 'Compare themes';
     12: Lines:=Lines + 'Move / trim clips' + #10 + 'Resize track height' + #10 + 'Drag zoom slider' + #10 + 'Lock / mute tracks' + #10 +
       'Undo / redo / Escape' + #10 + 'Zoom / pan / scroll' + #10 + 'Copy / paste / delete' + #10 + 'Day-scale ruler';
-    13: Lines:=Lines + 'Move / resize layers' + #10 + 'All eight handles' + #10 + 'Ctrl+click / marquee' + #10 +
+    13: Lines:=Lines + 'Switch scenes / inspect layers' + #10 + 'Create an empty scene' + #10 +
+      'Move / resize layers' + #10 + 'All eight handles' + #10 + 'Ctrl+click / marquee' + #10 +
       'Shift aspect ratio' + #10 + 'Grid / edge snapping' + #10 + 'Undo / redo / Escape' + #10 +
       'Lock / hide / overlap' + #10 + 'Save / load layout';
     14: Lines:=Lines + 'Switch 7 / 9 / 14 / 16' + #10 + 'Numbers / letters' + #10 + 'Decimal / colon' + #10 +
       'Cell count / overflow' + #10 + 'Dim / lamp test' + #10 + 'Inactive / disabled' + #10 + 'Compare themes';
+    15: Lines:=Lines + 'Switch collections' + #10 + 'Resize thumbnails' + #10 + 'Scroll / drag thumb' + #10 +
+      'Navigate with arrows' + #10 + 'Double-click / Enter to open';
   end;
   FInstructions.Text:=Lines;
   Log('Section: ' + PAGE_NAMES[AIndex]);
@@ -1368,6 +1530,7 @@ begin
     end;
     Skin(FHost.Context.Layers[Layer]);
   end;
+  if Assigned(FToolWindow) AND FToolWindow.DesktopFloating then GuiApplyTheme(FToolWindow, Theme);
   FLog.LineHeight:=20;
   FInstructions.LineHeight:=20;
   Log('Theme applied.');
@@ -1401,6 +1564,34 @@ begin
   ApplyTheme;
   Dialog.Activate;
   Log('Opened dialog; modal=' + BoolToStr(AModal, True));
+end;
+
+procedure TTestLab.OpenStill(Sender: TGuiControl);
+var Dialog: TGuiDialog;
+    Overlay: TGuiModalOverlay;
+    Preview: TGuiIcon;
+    Item: TGuiThumbnailItem;
+begin
+  if FGallery.Thumbnails.SelectedIndex < 0 then Exit;
+  Item:=FGallery.Thumbnails[FGallery.Thumbnails.SelectedIndex];
+  Dialog:=TGuiDialog.Create;
+  Dialog.Bounds:=GuiRect(320, 190, 560, 390);
+  Dialog.WindowMode:=gdwmMovable;
+  Dialog.Title:=Item.Caption;
+  Dialog.AddButton('Close', True, gmrClose);
+  Dialog.OnClose:=DialogClosed;
+  Preview:=TGuiIcon.Create;
+  Preview.Drawable:=Item.Image;
+  Preview.Fit:=gifContain;
+  Preview.Align:=gaClient;
+  Dialog.ClientPanel.Add(Preview);
+  Overlay:=TGuiModalOverlay.CreateWithDialog(Dialog);
+  Overlay.Bounds:=FHost.Context.Root.Bounds;
+  Overlay.Anchors:=[ganLeft, ganTop, ganRight, ganBottom];
+  FHost.Context.ShowModal(Overlay);
+  GuiApplyTheme(Overlay, CurrentTheme);
+  Dialog.Activate;
+  FHost.Context.SetFocus(Dialog);
 end;
 
 procedure TTestLab.DialogClosed(Sender: TGuiControl);
@@ -1675,7 +1866,8 @@ begin
         C:=Loader.LoadFromString('<vumeter channelCount="3" minDecibels="-72" maxDecibels="6" ' +
           'warningDecibels="-18" criticalDecibels="-6" level0="-8" level1="-15" level2="9" ' +
           'releaseRate="0" peakDecayRate="12" peakHoldTime="1500" orientation="horizontal" ' +
-          'segmentCount="48" segmentGap="2" channelGap="3" tickCount="4" showScale="false" showPeak="false" showClip="false"/>');
+          'segmentCount="48" segmentGap="2" channelGap="3" tickCount="4" showScale="false" showPeak="false" ' +
+          'showClip="false" showClipBorder="true"/>');
         try
           Check((C IS TGuiVUMeter) AND (TGuiVUMeter(C).ChannelCount = 3) AND
             (TGuiVUMeter(C).Levels[0] = -8) AND (TGuiVUMeter(C).Levels[1] = -15) AND
@@ -1686,7 +1878,18 @@ begin
             (TGuiVUMeter(C).PeakDecayRate = 12) AND (TGuiVUMeter(C).SegmentCount = 48) AND
             (TGuiVUMeter(C).SegmentGap = 2) AND (TGuiVUMeter(C).ChannelGap = 3) AND
             (TGuiVUMeter(C).TickCount = 4) AND NOT TGuiVUMeter(C).ShowScale AND
-            NOT TGuiVUMeter(C).ShowPeak AND NOT TGuiVUMeter(C).ShowClip, 'XML preserves VU scale, appearance and timing');
+            NOT TGuiVUMeter(C).ShowPeak AND NOT TGuiVUMeter(C).ShowClip AND TGuiVUMeter(C).ShowClipBorder,
+            'XML preserves VU scale, appearance and timing');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<vumeter clipBorderStyle="rectangle" showClipBorder="false" ' +
+          'clipBorderColor="#000000" segmentSize="5" channelWidth0="11" lowColor1="#40B7DB" peakThickness="3"/>');
+        try
+          Check((TGuiVUMeter(C).ClipBorderStyle = vcbsRectangle) AND TGuiVUMeter(C).ShowClipBorder AND
+            (GuiColorToHex(TGuiVUMeter(C).ClipBorderColor) = '#000000FF') AND (TGuiVUMeter(C).SegmentSize = 5) AND
+            (TGuiVUMeter(C).ChannelWidths[0] = 11) AND (TGuiVUMeter(C).ChannelColors[1].LowColor.G = 183) AND
+            (TGuiVUMeter(C).PeakThickness = 3), 'XML configures VU clip style, dimensions and channel colors');
         finally
           C.Free;
         end;
@@ -1702,8 +1905,26 @@ begin
         finally
           C.Free;
         end;
+        C:=Loader.LoadFromString('<thumbnaillist thumbnailWidth="96" thumbnailHeight="54" selectedIndex="1">' +
+          '<item caption="Lake"/><item caption="Coast"/></thumbnaillist>');
+        try
+          Check((C IS TGuiThumbnailList) AND (TGuiThumbnailList(C).ThumbnailWidth = 96) AND (TGuiThumbnailList(C).ThumbnailHeight = 54) AND
+            (TGuiThumbnailList(C).SelectedIndex = 1) AND (TGuiThumbnailList(C)[1].Caption = 'Coast'), 'XML loads a thumbnail gallery');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<imagelistbox items="Logo|Camera" itemHeight="34" selectedIndex="1">' +
+          '<column kind="visibility" width="22"/><column kind="image" width="50"/><column kind="text"/><column kind="badge" width="38"/></imagelistbox>');
+        try
+          Check((C IS TGuiImageListBox) AND (TGuiImageListBox(C).Columns.Count = 4) AND (TGuiImageListBox(C).Columns[0].Clickable) AND
+            (TGuiImageListBox(C).Columns[1].Kind = gicImage) AND (TGuiImageListBox(C).Columns[2].Width = 0) AND
+            (TGuiImageListBox(C).SelectedIndex = 1), 'XML creates an image list with ordered columns and rows');
+        finally
+          C.Free;
+        end;
         C:=Loader.LoadFromString('<designer surfaceWidth="1280" surfaceHeight="720" zoom="0.5" showGrid="false" ' +
-          'gridSize="10" snapEnabled="false" offsetX="30"><element name="Title" kind="text" x="100" y="40" width="200" height="80" ' +
+          'gridSize="10" snapEnabled="false" offsetX="30" showRulers="true"><guide orientation="vertical" position="96.5"/>' +
+          '<element name="Title" kind="text" x="100" y="40" width="200" height="80" ' +
           'locked="true" selected="true" opacity="0.5" preventOverlap="true" imageMode="contain"/></designer>');
         try
           Check((C IS TGuiDesignerSurface) AND (TGuiDesignerSurface(C).Model.Count = 1) AND
@@ -1714,6 +1935,9 @@ begin
             TGuiDesignerSurface(C).Model[0].Selected AND TGuiDesignerSurface(C).Model[0].PreventOverlap AND
             (TGuiDesignerSurface(C).Model[0].Opacity = 0.5) AND (TGuiDesignerSurface(C).Model[0].Bounds.Left = 100),
             'XML preserves designer elements and editing flags');
+          Check(TGuiDesignerSurface(C).ShowRulers AND (TGuiDesignerSurface(C).Model.GuideCount = 1) AND
+            (TGuiDesignerSurface(C).Model.Guides[0].Orientation = goVertical) AND (TGuiDesignerSurface(C).Model.Guides[0].Position = 96.5),
+            'XML defines exact guide coordinates alongside elements');
         finally
           C.Free;
         end;
@@ -1755,6 +1979,8 @@ begin
         RejectTabXml('<vumeter minDecibels="0" maxDecibels="0"/>', 'XML rejects empty VU range');
         RejectTabXml('<vumeter warningDecibels="-3" criticalDecibels="-12"/>', 'XML rejects unordered VU thresholds');
         RejectTabXml('<vumeter orientation="diagonal"/>', 'XML rejects invalid VU orientation');
+        RejectTabXml('<vumeter clipBorderStyle="triangle"/>', 'XML rejects unknown VU border styles');
+        RejectTabXml('<vumeter clipBorderColor="#12zz89"/>', 'XML rejects malformed VU colors');
         Check((FXmlParent.Children[0].Children[7] IS TGuiSpeedButton) AND
           TGuiSpeedButton(FXmlParent.Children[0].Children[7]).Down AND
           TGuiSpeedButton(FXmlParent.Children[0].Children[7]).Checkable AND
@@ -2138,6 +2364,66 @@ var
   CaptureDir, FileName, SavedMemoText: String;
   Surface: PSDL_Surface;
   Path: UTF8String;
+  procedure ClickAt(AX, AY: TGuiFloat; AClicks: Byte = 1);
+  var
+    ClickEvent: TSDL_Event;
+  begin
+    ClickEvent:=Default(TSDL_Event);
+    ClickEvent.type_:=SDL_EVENT_MOUSE_BUTTON_DOWN;
+    ClickEvent.button.windowID:=SDL_GetWindowID(FWindow);
+    ClickEvent.button.button:=SDL_BUTTON_LEFT;
+    ClickEvent.button.clicks:=AClicks;
+    ClickEvent.button.x:=AX;
+    ClickEvent.button.y:=AY;
+    FHost.ProcessEvent(ClickEvent);
+    ClickEvent.type_:=SDL_EVENT_MOUSE_BUTTON_UP;
+    FHost.ProcessEvent(ClickEvent);
+  end;
+  procedure CheckDesignerScenes;
+  var
+    Picker: TGuiImageComboBox;
+    Original, Created: TGuiDesignerSurface;
+    Details: TGuiImageComboDetails;
+    R: TGuiRect;
+    Before, Selected, LayerCount: Integer;
+  begin
+    Picker:=FDesignerDemo.ScenePicker;
+    Original:=FDesignerDemo.ActiveSurface;
+    Before:=Picker.Items.Count;
+    Selected:=Picker.SelectedIndex;
+    LayerCount:=Original.Model.Count;
+    Original.DeleteSelected;
+    Details:=Default(TGuiImageComboDetails);
+    Picker.OnGetItemDetails(Picker, Selected, Details);
+    Check((FDesignerDemo.Layers.Items.Count = LayerCount - 1) AND
+      (Details.Subtitle = IntToStr(LayerCount - 1) + ' layers'), 'Deleting a layer updates the inspector and scene picker');
+    R:=Picker.AbsoluteBounds;
+    ClickAt(R.Left + R.Width / 2, R.Top + R.Height / 2);
+    Check(Picker.DroppedDown, 'Designer scene picker opens from the collapsed field');
+    R:=Picker.PopupBounds;
+    ClickAt(R.Left + R.Width / 2, R.Top + R.Height - 12);
+    Created:=FDesignerDemo.ActiveSurface;
+    Check((Picker.Items.Count = Before + 1) AND (Picker.SelectedIndex = Before) AND NOT Picker.DroppedDown AND
+      (Created <> Original) AND (Created.Model.Count = 0) AND (FDesignerDemo.Layers.Items.Count = 0),
+      'New scene footer opens an empty composition and clears the inspector');
+    Picker.SelectedIndex:=0;
+    Check((FDesignerDemo.ActiveSurface.Model.Count > 0) AND
+      (FDesignerDemo.Layers.Items.Count = FDesignerDemo.ActiveSurface.Model.Count),
+      'Switching to Live restores its canvas and layers');
+    Picker.SelectedIndex:=Selected;
+    Check((FDesignerDemo.ActiveSurface = Original) AND (Original.Model.Count = LayerCount - 1) AND Original.CanUndo,
+      'Returning to Talk preserves edits and undo history');
+    Original.Undo;
+    Check(FDesignerDemo.Layers.Items.Count = LayerCount, 'Undo restores the layer in Talk');
+    Picker.SelectedIndex:=0;
+    Original.ClearHistory;
+    if Picker.Items.Count > Before then
+    begin
+      Picker.Items.Delete(Before);
+      Created.Free;
+    end;
+    Picker.SelectedIndex:=Selected;
+  end;
   procedure CaptureFrame(const AName: String);
   begin
     Render;
@@ -2150,6 +2436,119 @@ var
     finally
       SDL_DestroySurface(Surface);
     end;
+  end;
+  procedure CheckMixerAppearance;
+  var
+    N: Integer;
+    Meter: TGuiVUMeter;
+    Choice: TGuiComboBox;
+  begin
+    Meter:=nil;
+    for N:=0 to FMixer.ChildCount - 1 do
+      if FMixer.Children[N].Name = 'Mixer Four channels' then Meter:=TGuiVUMeter(FMixer.Children[N])
+      else if FMixer.Children[N] IS TGuiComboBox then
+      begin
+        Choice:=TGuiComboBox(FMixer.Children[N]);
+        if (Choice.Name = 'Mixer Bar colors') OR (Choice.Name = 'Mixer Bar size') then Choice.SelectedIndex:=2
+        else if (Choice.Name = 'Mixer Clip border') OR (Choice.Name = 'Mixer Border color') then Choice.SelectedIndex:=1;
+      end;
+    try
+      Check(Assigned(Meter) AND (Meter.ClipBorderStyle = vcbsRectangle) AND (Meter.ClipBorderColor.A = 255) AND
+        (Meter.ClipBorderColor.R = 0) AND (Meter.ChannelWidths[0] <> Meter.ChannelWidths[1]) AND
+        (Meter.ChannelColors[0].LowColor.G <> Meter.ChannelColors[1].LowColor.G),
+        'Mixer choices apply black rectangular clip lights and individual bar widths and colors');
+      if CaptureDir <> '' then CaptureFrame(Format('custom-meters-theme-%d', [J]));
+    finally
+      for N:=0 to FMixer.ChildCount - 1 do
+        if FMixer.Children[N] IS TGuiComboBox then TGuiComboBox(FMixer.Children[N]).SelectedIndex:=0;
+    end;
+  end;
+  procedure CheckThumbnails;
+  var
+    List: TGuiThumbnailList;
+    R: TGuiRect;
+    Key: TSDL_Event;
+    OriginalHeight, OriginalWidth: TGuiFloat;
+  begin
+    List:=FGallery.Thumbnails;
+    R:=List.AbsoluteBounds;
+    ClickAt(R.Left + R.Width / 2 - 60, R.Top + 35);
+    Check((List.Count = 16) AND (List.SelectedIndex = 1), 'Click selects a still in the first gallery row');
+    Key:=Default(TSDL_Event);
+    Key.type_:=SDL_EVENT_KEY_DOWN;
+    Key.key.windowID:=SDL_GetWindowID(FWindow);
+    Key.key.key:=$40000051;
+    FHost.ProcessEvent(Key);
+    Check(List.SelectedIndex = 5, 'Down moves one row within the current thumbnail layout');
+    Key.key.key:=$4000004D;
+    FHost.ProcessEvent(Key);
+    Check((List.SelectedIndex = 15) AND (List.ScrollY > 0), 'End reveals the last still');
+    Key:=Default(TSDL_Event);
+    Key.type_:=SDL_EVENT_MOUSE_WHEEL;
+    Key.wheel.windowID:=SDL_GetWindowID(FWindow);
+    Key.wheel.mouse_x:=R.Left + 40;
+    Key.wheel.mouse_y:=R.Top + 35;
+    Key.wheel.y:=4;
+    FHost.ProcessEvent(Key);
+    Check((List.ScrollY = 0) AND (List.SelectedIndex = 15), 'Wheel scrolling leaves the selected still unchanged');
+    ClickAt(R.Left + R.Width - 5, R.Top + R.Height - 8);
+    Check((List.ScrollY > 0) AND (List.SelectedIndex = 15), 'The thumbnail scrollbar scrolls without selecting a tile');
+    Key:=Default(TSDL_Event);
+    Key.type_:=SDL_EVENT_KEY_DOWN;
+    Key.key.windowID:=SDL_GetWindowID(FWindow);
+    OriginalWidth:=List.ThumbnailWidth;
+    OriginalHeight:=List.ThumbnailHeight;
+    List.ThumbnailWidth:=220;
+    List.ThumbnailHeight:=124;
+    Key.key.key:=$40000052;
+    FHost.ProcessEvent(Key);
+    Check(List.SelectedIndex = 12, 'Up follows the new column count after resizing thumbnails');
+    List.ThumbnailWidth:=OriginalWidth;
+    List.ThumbnailHeight:=OriginalHeight;
+    Key.key.key:=13;
+    FHost.ProcessEvent(Key);
+    Check(Assigned(FHost.Context.ModalControl), 'Enter opens the selected still');
+    Key.key.key:=27;
+    FHost.ProcessEvent(Key);
+    Check(NOT Assigned(FHost.Context.ModalControl), 'Escape closes the still preview');
+    List.SelectedIndex:=0;
+    ClickAt(R.Left + R.Width / 2 - 60, R.Top + 35, 2);
+    Check(Assigned(FHost.Context.ModalControl), 'Double-click opens the clicked still');
+    FHost.ProcessEvent(Key);
+    ClickAt(R.Left - 60, R.Top + 2.5 * FGallery.Collections.ItemHeight + FGallery.Collections.Padding.Top);
+    Check((List.Count = 4) AND (List[0].Caption = 'Headland') AND (List.MaxScrollY = 0), 'Choosing Coast filters the gallery and removes the scrollbar');
+    List.SelectedIndex:=2;
+    List.DeleteItem(0);
+    Check((List.SelectedIndex = 1) AND (List[1].Caption = 'Low tide'), 'Deleting an earlier thumbnail keeps the selected item');
+    List.DeleteItem(1);
+    Check(List.SelectedIndex = -1, 'Deleting the selected thumbnail clears selection');
+    List.ClearItems;
+    Check((List.Count = 0) AND (List.ScrollY = 0) AND (List.MaxScrollY = 0), 'Clearing a thumbnail list resets the viewport');
+    ClickAt(R.Left - 60, R.Top + 14);
+    List.SelectedIndex:=5;
+  end;
+  procedure CheckRowDrag;
+  var
+    R: TGuiRect;
+    FromY, ToY: TGuiFloat;
+    Input: TGuiEvent;
+  begin
+    R:=FReorderList.AbsoluteBounds;
+    FromY:=R.Top + FReorderList.Padding.Top + FReorderList.ItemHeight * 4.5;
+    ToY:=FromY - FReorderList.ItemHeight * 2.3;
+    Input:=Default(TGuiEvent);
+    Input.Button:=gmbLeft;
+    Input.Kind:=gekMouseDown;
+    Input.Position:=GuiPoint(R.Left + R.Width / 2, FromY);
+    FHost.Context.ProcessEvent(Input);
+    Input.Handled:=False;
+    Input.Kind:=gekMouseMove;
+    Input.Position:=GuiPoint(R.Left + R.Width / 2, ToY);
+    FHost.Context.ProcessEvent(Input);
+    Check(FReorderList.InsertIndex = 2, 'List drag targets the gap above the third row');
+    if CaptureDir <> '' then CaptureFrame(Format('list-insert-theme-%d', [J]));
+    FHost.Context.CancelInput;
+    Check(FReorderList.InsertIndex = -1, 'Cancelling the list drag clears its insert marker');
   end;
 begin
   SelfTest:=FindCmdLineSwitch('self-test') OR FindCmdLineSwitch('smoke-test');
@@ -2170,17 +2569,29 @@ begin
         Event.type_:=SDL_EVENT_MOUSE_BUTTON_DOWN;
         Event.button.windowID:=SDL_GetWindowID(FWindow);
         Event.button.button:=SDL_BUTTON_LEFT;
+        FNavigation.ScrollY:=Max(0, (I + 1) * FNavigation.ItemHeight - FNavigation.Bounds.Height +
+          FNavigation.Padding.Top + FNavigation.Padding.Bottom);
         Event.button.x:=FNavigation.Bounds.Left + 20;
-        Event.button.y:=FNavigation.Bounds.Top + FNavigation.Padding.Top + (I + 0.5) * FNavigation.ItemHeight;
+        Event.button.y:=FNavigation.Bounds.Top + FNavigation.Padding.Top + (I + 0.5) * FNavigation.ItemHeight - FNavigation.ScrollY;
         FHost.ProcessEvent(Event);
         Event.type_:=SDL_EVENT_MOUSE_BUTTON_UP;
         FHost.ProcessEvent(Event);
         Check(FCurrentPage = I, 'Navigate by SDL mouse event: ' + PAGE_NAMES[I]);
         Render;
         Check(SDL_RenderPresent(FRenderer), 'Render ' + PAGE_NAMES[I] + ' theme ' + IntToStr(J));
+        if I = 2 then CheckRowDrag;
+        if I = 11 then CheckMixerAppearance;
+        if I = 13 then CheckDesignerScenes;
+        if I = 15 then CheckThumbnails;
         if CaptureDir <> '' then
         begin
           CaptureFrame(Format('page-%.2d-theme-%d', [I, J]));
+          if I = 13 then
+          begin
+            FDesignerDemo.ScenePicker.DroppedDown:=True;
+            CaptureFrame(Format('scene-picker-theme-%d', [J]));
+            FDesignerDemo.ScenePicker.DroppedDown:=False;
+          end;
           if I = 2 then
           begin
             FTable.SortByColumn(1, gsdDescending);
@@ -2282,6 +2693,9 @@ begin
           end;
           if I = 5 then
           begin
+            FToolWindow.FloatAt(GuiPoint(92, 48));
+            CaptureFrame(Format('floating-tools-theme-%d', [J]));
+            FToolWindow.DockTo(gaTop);
             FPages[I].ScrollY:=FPages[I].MaxScrollY;
             CaptureFrame(Format('bottom-tabs-theme-%d',[J]));
             FPages[I].ScrollY:=0;
@@ -2350,7 +2764,9 @@ begin
     while SDL_PollEvent(@Event) do
     begin
       Inc(FEvents);
-      if TSDL_EventType(Event.type_) = SDL_EVENT_QUIT then FRunning:=False else FHost.ProcessEvent(Event);
+      if (Event.type_ = SDL_EVENT_QUIT) OR ((Event.type_ = SDL_EVENT_WINDOW_CLOSE_REQUESTED) AND
+        (Event.window.windowID = SDL_GetWindowID(FWindow))) then FRunning:=False
+      else FHost.ProcessEvent(Event);
     end;
     if FPending <> 0 then
     begin

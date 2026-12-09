@@ -13,22 +13,22 @@ PasSDL3-GUI keeps controls as persistent objects owned by their parent. It is
 designed for applications that want a conventional control tree and event model
 on top of an SDL renderer, rather than an immediate-mode API.
 
-![PasSDL3-GUI Test Lab showing Studio lists, trees, and tables](Docs/images/test-lab-lists-studio.png)
+![Studio thumbnail gallery with a collection sidebar, adjustable preview size, and selected still](Docs/images/test-lab-thumbnails-studio.png)
 
 <table>
   <tr>
-    <td><img src="Docs/images/test-lab-buttons-dark.png" alt="Buttons and control states using the Dark theme"></td>
-    <td><img src="Docs/images/test-lab-pages-reactor.png" alt="Pages, menus, and command bars using the Reactor theme"></td>
+    <td align="center"><img src="Docs/images/test-lab-image-combo-dark.png" alt="Open scene picker showing previews, layer counts, and program and preview badges"></td>
+    <td align="center"><img src="Docs/images/test-lab-image-list-dark.png" alt="Layers list with visibility and lock icons, thumbnails, names, and stacking positions"></td>
   </tr>
   <tr>
-    <td align="center">Dark theme controls and states</td>
-    <td align="center">Reactor theme pages and menus</td>
+    <td align="center">Image combo box used as a scene picker</td>
+    <td align="center">Image list box used as a layer inspector</td>
   </tr>
 </table>
 
 ## Highlights
 
-- 64 public visual control classes, from buttons and editors to lists, trees,
+- 70 public visual control classes, from buttons and editors to lists, trees,
   tables, menus, tabs, dialogs, charts, progress controls, and layout containers.
 - Media tooling controls: multichannel level meters, timeline/track editing,
   a composition designer, and antialiased 7/9/14/16-segment displays.
@@ -48,8 +48,8 @@ on top of an SDL renderer, rather than an immediate-mode API.
 ## Status
 
 The control implementation and structural refactor are covered by Delphi Win64
-and FPC 3.2.2 Linux64 acceptance suites. The Test Lab exercises all 64 public
-visual control classes across 15 sections and three themes, with optional
+and FPC 3.2.2 Linux64 acceptance suites. The Test Lab exercises the public
+visual control classes across 16 sections and three themes, with optional
 screenshot capture. Counts vary by platform and capture options because XML
 checks run only on Delphi.
 
@@ -128,6 +128,15 @@ renderer. See [BasicWindow.dpr](Examples/00_basic_window/BasicWindow.dpr) for a
 complete application and the [developer guide](Docs/DEVELOPER_GUIDE.md) for
 ownership and integration details.
 
+## Image controls and toolbars
+
+| What you want to build | Control | Where to try it in the Test Lab |
+| --- | --- | --- |
+| A gallery of selectable images | `TGuiThumbnailList` wraps captioned previews into a grid. Arrow keys move between tiles, and Enter or a double-click activates one. | **Thumbnail gallery** — choose a collection and drag **Preview size**. [Thumbnail list API](Docs/DEVELOPER_GUIDE.md#thumbnail-lists) |
+| A layer inspector | `TGuiImageListBox` combines action icons, thumbnails, text, and badges in configurable columns. | **Composition designer → Layers** — toggle visibility or lock, or drag a row to change stacking order. [Image list box API](Docs/DEVELOPER_GUIDE.md#image-list-boxes) |
+| A compact visual picker | `TGuiImageComboBox` shows the selected preview in the field and supports subtitles, status badges, and an action at the bottom of the popup. | **Composition designer → Scene** — switch scenes or choose **+ New scene**. [Image combo box API](Docs/DEVELOPER_GUIDE.md#image-combo-boxes) |
+| A dockable tool palette | `TGuiIconToolBar` and `TGuiToolButton` support grouped tools and overflow. `TGuiToolWindow` hosts the strip in the workspace or a separate SDL window. | **Tabs & menus** — narrow the workspace, drag the grip to undock, then drop the title bar on a workspace edge to dock again. [Toolbars and tool windows](Docs/DEVELOPER_GUIDE.md#icon-toolbars-and-tool-windows) |
+
 ## Styling
 
 The **Studio** theme takes inspiration from DaVinci Resolve's dark workspace:
@@ -151,8 +160,11 @@ for metrics, independent header/selection colours, and focus options.
 
 ![Studio theme: compact inspector controls](Docs/images/test-lab-inspector-studio.png)
 
-`TGuiVUMeter` adds mono/stereo/multichannel level displays with segmented
-green/yellow/red zones, dB ticks, peak hold/decay, and latched clip indicators.
+`TGuiVUMeter` displays mono, stereo, or multichannel levels as segmented or
+continuous bars with green, amber, and red zones, dB ticks, peak hold and decay,
+and per-channel clip lights. Choose widths and colors per channel, and give the
+clip lights square or rounded outlines in any color. The mixer page lets you
+compare these settings live.
 Feed levels from your application; no audio backend is required by the control.
 See the [VU meter API](Docs/DEVELOPER_GUIDE.md#audio-level-meters).
 
@@ -169,7 +181,8 @@ See the [timeline API](Docs/DEVELOPER_GUIDE.md#timeline-and-track-editor).
 
 `TGuiDesignerSurface` brings AVDesigner's composition editing to SDL: layer
 selection and marquee, group movement, eight resize handles, snapping guides,
-zoom/pan, locking, overlap prevention, copy/paste, and undo/redo. Rectangles,
+zoom/pan, locking, overlap prevention, copy/paste, and undo/redo. Drag guides
+from either ruler, snap layers to them, and save the guides with the composition. Rectangles,
 text labels, and caller-owned textures can be arranged on a scalable canvas.
 The original VCL project remains independent.
 See the [designer API](Docs/DEVELOPER_GUIDE.md#composition-designer).
@@ -199,8 +212,6 @@ bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
 | [Shop Menu](Examples/02_shop_menu/ShopMenu.dpr) | Game-style shop UI and list/card composition |
 | [Reactor HUD](Examples/03_reactor_hud/ReactorHud.dpr) | HUD layout, charts, command/status bars, Reactor theme |
 
-The fourth gallery view below demonstrates dialogs and rendering layers:
-
 ![PasSDL3-GUI dialogs and rendering layers](Docs/images/test-lab-dialogs-dark.png)
 
 ## Control units
@@ -218,15 +229,17 @@ control aggregate, or import focused units in libraries and custom controls.
 | `Controls.Buttons` | Buttons, check/radio/toggle controls and switches |
 | `Controls.Range` | Slider, range slider, knob and scrollbar |
 | `Controls.Progress` | Progress bar and activity indicator |
-| `Controls.Lists` | Lists, wheel picker, tree, header, list view and combo box |
+| `Controls.Thumbnails` | Wrapping thumbnail list with captions, selection and activation |
+| `Controls.ImageList` | Image list box with configurable action icons, thumbnails, names and badges |
+| `Controls.Lists` | Reorderable lists with insertion markers and optional drag connectors, wheel picker, tree, header, list view, combo box and image combo box |
 | `Controls.Pages` | Tabs, pages and page indicator |
 | `Controls.Menus` | Menu items, menu/popup bars and dropdown button |
-| `Controls.Bars` | Toolbar, command bar, status bar and separator |
+| `Controls.Bars` | Toolbar, icon toolbar and tool buttons, command bar, status bar and separator |
 | `Controls.Charts` | Dial gauge, scope, and multichannel VU meter |
 | `Controls.Displays` | Configurable numeric/alphanumeric segment display |
 | `Controls.Timeline` | Timeline editor; tracks, clips, ruler, editing and history |
 | `Controls.Designer` | Composition designer; elements, selection, resizing, snapping and history |
-| `Controls.Dialogs` | Dialog windows and modal overlay |
+| `Controls.Dialogs` | Dialogs, dockable tool windows and modal overlay |
 
 See the [architecture guide](Docs/ARCHITECTURE.md) for the exact owner map, dependency rules,
 subclass hooks, lifetime contracts, and migration guidance.

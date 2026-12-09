@@ -18,6 +18,8 @@ uses
   PasSDL3.GUI.Controls.Text,
   PasSDL3.GUI.Controls.Buttons,
   PasSDL3.GUI.Controls.Lists,
+  PasSDL3.GUI.Controls.ImageList,
+  PasSDL3.GUI.Controls.Thumbnails,
   PasSDL3.GUI.Controls.Pages,
   PasSDL3.GUI.Controls.Menus,
   PasSDL3.GUI.Controls.Bars,
@@ -37,6 +39,7 @@ type
   private
     FOnControlCreated: TGuiXmlControlCreatedEvent;
     function Attr(const ANode: IXMLNode; const AName, ADefault: String): String;
+    function AttrColor(const ANode: IXMLNode; const AName: String; const ADefault: TGuiColor): TGuiColor;
     function AttrFloat(const ANode: IXMLNode; const AName: String; ADefault: TGuiFloat): TGuiFloat;
     function AttrBool(const ANode: IXMLNode; const AName: String; ADefault: Boolean): Boolean;
     procedure ApplyCommonAttributes(AControl: TGuiControl; const ANode: IXMLNode);
@@ -51,7 +54,7 @@ type
 
 implementation
 
-uses Math;
+uses Math, PasSDL3.GUI.Theme.Files;
 
 function TGuiXmlLoader.Attr(const ANode: IXMLNode; const AName, ADefault: String): String;
 begin
@@ -81,6 +84,23 @@ begin
     Result:=ADefault;
 end;
 
+function TGuiXmlLoader.AttrColor(const ANode: IXMLNode; const AName: String; const ADefault: TGuiColor): TGuiColor;
+var
+  Value: String;
+  I: Integer;
+begin
+  if NOT ANode.HasAttribute(AName) then Exit(ADefault);
+  Value:=Trim(Attr(ANode, AName, ''));
+  if SameText(Value, 'auto') then Exit(ADefault);
+  if (Length(Value) <> 7) AND (Length(Value) <> 9) then
+    raise EArgumentException.Create('Expected a VU color in #RRGGBB or #RRGGBBAA format');
+  if Value[1] <> '#' then raise EArgumentException.Create('Expected # before VU color');
+  for I:=2 to Length(Value) do
+    if NOT CharInSet(Value[I], ['0'..'9', 'a'..'f', 'A'..'F']) then
+      raise EArgumentException.Create('Invalid VU color digit');
+  Result:=GuiColorFromHex(Value, GuiColor(0, 0, 0, 0));
+end;
+
 procedure TGuiXmlLoader.ApplyCommonAttributes(AControl: TGuiControl; const ANode: IXMLNode);
 var
   AlignValue: String;
@@ -88,6 +108,8 @@ var
   RowValues: TStringList;
   DelayValue: Int64;
   Meter: TGuiVUMeter;
+  ChannelColors: TGuiVUChannelColors;
+  Suffix: String;
   Segment: TGuiSegmentDisplay;
   Timeline: TGuiTimeline;
   Designer: TGuiDesignerSurface;
@@ -261,6 +283,8 @@ begin
     Designer.SnapDistance:=StrToFloat(Attr(ANode, 'snapDistance', '8'));
     Designer.Zoom:=StrToFloat(Attr(ANode, 'zoom', '0.35'));
     Designer.ViewOffset:=GuiPoint(StrToFloat(Attr(ANode, 'offsetX', '20')), StrToFloat(Attr(ANode, 'offsetY', '20')));
+    Designer.ShowRulers:=AttrBool(ANode, 'showRulers', False);
+    Designer.ShowGuides:=AttrBool(ANode, 'showGuides', True);
     Designer.ShowGrid:=AttrBool(ANode, 'showGrid', True);
     Designer.ClampToSurface:=AttrBool(ANode, 'clampToSurface', True);
     Designer.ReadOnly:=AttrBool(ANode, 'readOnly', False);
@@ -319,16 +343,60 @@ begin
     Meter.SegmentCount:=StrToInt(Attr(ANode, 'segmentCount', '60'));
     Meter.TickCount:=StrToInt(Attr(ANode, 'tickCount', '6'));
     Meter.SegmentGap:=StrToFloat(Attr(ANode, 'segmentGap', '1'));
+    if ANode.HasAttribute('segmentSize') then Meter.SegmentSize:=StrToFloat(Attr(ANode, 'segmentSize', ''));
     Meter.ChannelGap:=StrToFloat(Attr(ANode, 'channelGap', '2'));
     Meter.ShowScale:=AttrBool(ANode, 'showScale', True);
     Meter.ShowPeak:=AttrBool(ANode, 'showPeak', True);
     Meter.ShowClip:=AttrBool(ANode, 'showClip', True);
+    Meter.ShowClipBorder:=AttrBool(ANode, 'showClipBorder', False);
+    if ANode.HasAttribute('clipBorderStyle') then
+    begin
+      AlignValue:=LowerCase(Trim(Attr(ANode, 'clipBorderStyle', '')));
+      if AlignValue = 'none' then Meter.ClipBorderStyle:=vcbsNone
+      else if AlignValue = 'rectangle' then Meter.ClipBorderStyle:=vcbsRectangle
+      else if AlignValue = 'rounded' then Meter.ClipBorderStyle:=vcbsRounded
+      else raise EArgumentException.Create('Invalid VU clip border style');
+    end;
+    if ANode.HasAttribute('channelWidth') then Meter.ChannelWidth:=StrToFloat(Attr(ANode, 'channelWidth', ''));
+    if ANode.HasAttribute('channelBorderWidth') then Meter.ChannelBorderWidth:=StrToFloat(Attr(ANode, 'channelBorderWidth', ''));
+    if ANode.HasAttribute('peakThickness') then Meter.PeakThickness:=StrToFloat(Attr(ANode, 'peakThickness', ''));
+    if ANode.HasAttribute('clipSize') then Meter.ClipSize:=StrToFloat(Attr(ANode, 'clipSize', ''));
+    if ANode.HasAttribute('clipGap') then Meter.ClipGap:=StrToFloat(Attr(ANode, 'clipGap', ''));
+    if ANode.HasAttribute('clipBorderWidth') then Meter.ClipBorderWidth:=StrToFloat(Attr(ANode, 'clipBorderWidth', ''));
+    if ANode.HasAttribute('clipCornerRadius') then Meter.ClipCornerRadius:=StrToFloat(Attr(ANode, 'clipCornerRadius', ''));
+    Meter.LowColor:=AttrColor(ANode, 'lowColor', Meter.LowColor);
+    Meter.WarningColor:=AttrColor(ANode, 'warningColor', Meter.WarningColor);
+    Meter.CriticalColor:=AttrColor(ANode, 'criticalColor', Meter.CriticalColor);
+    Meter.PeakColor:=AttrColor(ANode, 'peakColor', Meter.PeakColor);
+    Meter.TrackColor:=AttrColor(ANode, 'trackColor', Meter.TrackColor);
+    Meter.ChannelBorderColor:=AttrColor(ANode, 'channelBorderColor', Meter.ChannelBorderColor);
+    Meter.UnlitColor:=AttrColor(ANode, 'unlitColor', Meter.UnlitColor);
+    Meter.LowStartColor:=AttrColor(ANode, 'lowStartColor', Meter.LowStartColor);
+    Meter.SegmentGapColor:=AttrColor(ANode, 'segmentGapColor', Meter.SegmentGapColor);
+    Meter.ChannelEdgeColor:=AttrColor(ANode, 'channelEdgeColor', Meter.ChannelEdgeColor);
+    Meter.ClipColor:=AttrColor(ANode, 'clipColor', Meter.ClipColor);
+    Meter.ClipOffColor:=AttrColor(ANode, 'clipOffColor', Meter.ClipOffColor);
+    Meter.ClipBorderColor:=AttrColor(ANode, 'clipBorderColor', Meter.ClipBorderColor);
+    Meter.ScaleColor:=AttrColor(ANode, 'scaleColor', Meter.ScaleColor);
+    Meter.TickColor:=AttrColor(ANode, 'tickColor', Meter.TickColor);
     AlignValue:=LowerCase(Attr(ANode, 'orientation', 'vertical'));
     if AlignValue = 'vertical' then Meter.Orientation:=goVertical
     else if AlignValue = 'horizontal' then Meter.Orientation:=goHorizontal
     else raise EArgumentException.Create('Invalid VU orientation');
     for I:=0 to Meter.ChannelCount - 1 do
-      Meter.Levels[I]:=StrToFloat(Attr(ANode, 'level' + IntToStr(I), Attr(ANode, 'level', FloatToStr(Meter.MinDecibels))));
+    begin
+      Suffix:=IntToStr(I);
+      if ANode.HasAttribute('channelWidth' + Suffix) then
+        Meter.ChannelWidths[I]:=StrToFloat(Attr(ANode, 'channelWidth' + Suffix, ''));
+      ChannelColors:=Meter.ChannelColors[I];
+      ChannelColors.LowColor:=AttrColor(ANode, 'lowColor' + Suffix, ChannelColors.LowColor);
+      ChannelColors.WarningColor:=AttrColor(ANode, 'warningColor' + Suffix, ChannelColors.WarningColor);
+      ChannelColors.CriticalColor:=AttrColor(ANode, 'criticalColor' + Suffix, ChannelColors.CriticalColor);
+      ChannelColors.PeakColor:=AttrColor(ANode, 'peakColor' + Suffix, ChannelColors.PeakColor);
+      ChannelColors.ClipColor:=AttrColor(ANode, 'clipColor' + Suffix, ChannelColors.ClipColor);
+      Meter.ChannelColors[I]:=ChannelColors;
+      Meter.Levels[I]:=StrToFloat(Attr(ANode, 'level' + Suffix, Attr(ANode, 'level', FloatToStr(Meter.MinDecibels))));
+    end;
   end;
   if AControl IS TGuiProgressBar then
   begin
@@ -417,11 +485,24 @@ begin
     if (DelayValue<=0) OR (DelayValue>High(Cardinal)) then raise EArgumentException.Create('Invalid spin repeat interval');
     TGuiSpinEdit(AControl).RepeatInterval:=Cardinal(DelayValue);
   end;
+  if AControl IS TGuiImageListBox then
+  begin
+    if ANode.HasAttribute('itemHeight') then TGuiImageListBox(AControl).ItemHeight:=StrToFloat(Attr(ANode, 'itemHeight', ''));
+    TGuiImageListBox(AControl).Items.Text:=StringReplace(Attr(ANode, 'items', ''), '|', #10, [rfReplaceAll]);
+    TGuiImageListBox(AControl).SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '-1'));
+  end;
+  if AControl IS TGuiListBox then
+  begin
+    TGuiListBox(AControl).ReorderEnabled:=AttrBool(ANode, 'reorderEnabled', False);
+    TGuiListBox(AControl).ShowReorderConnector:=AttrBool(ANode, 'showReorderConnector', False);
+  end;
   if AControl IS TGuiComboBox then
   begin
     TGuiComboBox(AControl).Items.Text:=StringReplace(Attr(ANode,'items',''),'|',#10,[rfReplaceAll]);
-    TGuiComboBox(AControl).ItemHeight:=StrToFloat(Attr(ANode,'itemHeight','30'));
-    TGuiComboBox(AControl).DropDownCount:=StrToInt(Attr(ANode,'dropDownCount','6'));
+    if ANode.HasAttribute('itemHeight') then TGuiComboBox(AControl).ItemHeight:=StrToFloat(Attr(ANode, 'itemHeight', ''));
+    if ANode.HasAttribute('dropDownWidth') then TGuiComboBox(AControl).DropDownWidth:=StrToFloat(Attr(ANode, 'dropDownWidth', ''));
+    TGuiComboBox(AControl).ActionCaption:=Attr(ANode, 'actionCaption', '');
+    TGuiComboBox(AControl).DropDownCount:=StrToInt(Attr(ANode,'dropDownCount',IntToStr(TGuiComboBox(AControl).DropDownCount)));
     TGuiComboBox(AControl).SelectedIndex:=StrToInt(Attr(ANode,'selectedIndex','0'));
     TGuiComboBox(AControl).Editable:=AttrBool(ANode,'editable',NOT TGuiComboBox(AControl).ReadOnly);
     TGuiComboBox(AControl).Text:=Attr(ANode,'text',TGuiComboBox(AControl).Text);
@@ -572,6 +653,12 @@ begin
   if Kind = 'groupbox' then
     Result:=TGuiGroupBox.Create
   else
+  if Kind = 'thumbnaillist' then
+    Result:=TGuiThumbnailList.Create
+  else
+  if Kind = 'imagelistbox' then
+    Result:=TGuiImageListBox.Create
+  else
   if Kind = 'listbox' then
     Result:=TGuiListBox.Create
   else
@@ -635,6 +722,9 @@ begin
   if Kind = 'spinedit' then
     Result:=TGuiSpinEdit.Create
   else
+  if Kind = 'imagecombobox' then
+    Result:=TGuiImageComboBox.Create
+  else
   if Kind = 'combobox' then
     Result:=TGuiComboBox.Create
   else
@@ -686,7 +776,44 @@ var
   Designer: TGuiDesignerSurface;
   Element: TGuiDesignerElement;
   Kind: String;
+  Column: TGuiImageListColumn;
+  ColumnKind: TGuiImageListColumnKind;
+  Thumbnails: TGuiThumbnailList;
 begin
+  if AParent IS TGuiThumbnailList then
+  begin
+    Thumbnails:=TGuiThumbnailList(AParent);
+    if ANode.HasAttribute('thumbnailWidth') then Thumbnails.ThumbnailWidth:=StrToFloat(Attr(ANode, 'thumbnailWidth', ''));
+    if ANode.HasAttribute('thumbnailHeight') then Thumbnails.ThumbnailHeight:=StrToFloat(Attr(ANode, 'thumbnailHeight', ''));
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      if NOT SameText(ChildNode.NodeName, 'item') then raise EArgumentException.Create('Thumbnail list expects item children');
+      Thumbnails.AddItem(Attr(ChildNode, 'caption', ''), GuiEmptyDrawable);
+    end;
+    Thumbnails.SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '-1'));
+    Exit;
+  end;
+  if AParent IS TGuiImageListBox then
+  begin
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      if NOT SameText(ChildNode.NodeName, 'column') then raise EArgumentException.Create('Image list expects column children');
+      Kind:=LowerCase(Attr(ChildNode, 'kind', 'text'));
+      if Kind = 'visibility' then ColumnKind:=gicVisibility
+      else if Kind = 'lock' then ColumnKind:=gicLock
+      else if Kind = 'image' then ColumnKind:=gicImage
+      else if Kind = 'badge' then ColumnKind:=gicBadge
+      else if Kind = 'text' then ColumnKind:=gicText
+      else raise EArgumentException.Create('Invalid image list column kind');
+      Column:=TGuiImageListBox(AParent).AddColumn(ColumnKind, StrToFloat(Attr(ChildNode, 'width', '0')));
+      Column.Clickable:=AttrBool(ChildNode, 'clickable', Column.Clickable);
+    end;
+    Exit;
+  end;
   if AParent IS TGuiDesignerSurface then
   begin
     Designer:=TGuiDesignerSurface(AParent);
@@ -694,7 +821,15 @@ begin
     begin
       ChildNode:=ANode.ChildNodes[I];
       if ChildNode.NodeType <> ntElement then Continue;
-      if LowerCase(ChildNode.NodeName) <> 'element' then raise EArgumentException.Create('Designer expects element children');
+      if SameText(ChildNode.NodeName, 'guide') then
+      begin
+        Kind:=LowerCase(Attr(ChildNode, 'orientation', 'horizontal'));
+        if Kind = 'vertical' then Designer.Model.AddGuide(goVertical, StrToFloat(Attr(ChildNode, 'position', '0')))
+        else if Kind = 'horizontal' then Designer.Model.AddGuide(goHorizontal, StrToFloat(Attr(ChildNode, 'position', '0')))
+        else raise EArgumentException.Create('Invalid designer guide orientation');
+        Continue;
+      end;
+      if NOT SameText(ChildNode.NodeName, 'element') then raise EArgumentException.Create('Designer expects element or guide children');
       Element:=Designer.AddElement(Attr(ChildNode, 'name', 'Element'),
         GuiRect(StrToFloat(Attr(ChildNode, 'x', '0')), StrToFloat(Attr(ChildNode, 'y', '0')),
           StrToFloat(Attr(ChildNode, 'width', '100')), StrToFloat(Attr(ChildNode, 'height', '80'))));

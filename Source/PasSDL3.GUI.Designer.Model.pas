@@ -53,10 +53,23 @@ type
     property Tag: NativeInt read FTag write FTag;
   end;
 
+  TGuiDesignerGuide = record
+  private
+    FOrientation: TGuiOrientation;
+    FPosition: TGuiFloat;
+  public
+    property Orientation: TGuiOrientation read FOrientation;
+    property Position: TGuiFloat read FPosition;
+  end;
+
   TGuiDesignerModel = class
   private
+    FGuides: array of TGuiDesignerGuide;
+    FGuideRevision: UInt64;
     FElements: TObjectList<TGuiDesignerElement>;
     FSurfaceWidth, FSurfaceHeight: TGuiFloat;
+    function GetGuideCount: Integer;
+    function GetGuide(AIndex: Integer): TGuiDesignerGuide;
     function GetCount: Integer;
     function GetElement(AIndex: Integer): TGuiDesignerElement;
     procedure NormalizeOrder;
@@ -70,6 +83,12 @@ type
     function Duplicate(AElement: TGuiDesignerElement): TGuiDesignerElement;
     procedure Delete(AElement: TGuiDesignerElement);
     procedure Clear;
+    function AddGuide(AOrientation: TGuiOrientation; APosition: TGuiFloat): Integer;
+    procedure MoveGuide(AIndex: Integer; APosition: TGuiFloat);
+    procedure DeleteGuide(AIndex: Integer);
+    property GuideCount: Integer read GetGuideCount;
+    property Guides[AIndex: Integer]: TGuiDesignerGuide read GetGuide;
+    property GuideRevision: UInt64 read FGuideRevision;
     function IndexOf(AElement: TGuiDesignerElement): Integer;
     function FindElement(AID: Int64): TGuiDesignerElement;
     procedure SetZIndex(AElement: TGuiDesignerElement; AIndex: Integer);
@@ -231,9 +250,50 @@ begin
   NormalizeOrder;
 end;
 
+function TGuiDesignerModel.GetGuideCount: Integer;
+begin
+  Result:=Length(FGuides);
+end;
+
+function TGuiDesignerModel.GetGuide(AIndex: Integer): TGuiDesignerGuide;
+begin
+  if (AIndex < 0) OR (AIndex >= GuideCount) then raise EArgumentOutOfRangeException.Create('Designer guide index');
+  Result:=FGuides[AIndex];
+end;
+
+function TGuiDesignerModel.AddGuide(AOrientation: TGuiOrientation; APosition: TGuiFloat): Integer;
+begin
+  CheckNumber(APosition, -1000000, 1000000);
+  Result:=GuideCount;
+  if Result >= 10000 then raise EArgumentException.Create('Too many designer guides');
+  SetLength(FGuides, Result + 1);
+  FGuides[Result].FOrientation:=AOrientation;
+  FGuides[Result].FPosition:=APosition;
+  Inc(FGuideRevision);
+end;
+
+procedure TGuiDesignerModel.MoveGuide(AIndex: Integer; APosition: TGuiFloat);
+begin
+  CheckNumber(APosition, -1000000, 1000000);
+  if GetGuide(AIndex).Position = APosition then Exit;
+  FGuides[AIndex].FPosition:=APosition;
+  Inc(FGuideRevision);
+end;
+
+procedure TGuiDesignerModel.DeleteGuide(AIndex: Integer);
+var I: Integer;
+begin
+  GetGuide(AIndex);
+  for I:=AIndex to GuideCount - 2 do FGuides[I]:=FGuides[I + 1];
+  SetLength(FGuides, GuideCount - 1);
+  Inc(FGuideRevision);
+end;
+
 procedure TGuiDesignerModel.Clear;
 begin
   FElements.Clear;
+  SetLength(FGuides, 0);
+  Inc(FGuideRevision);
 end;
 
 function TGuiDesignerModel.IndexOf(AElement: TGuiDesignerElement): Integer;
@@ -278,6 +338,8 @@ begin
   Elements:=TObjectList<TGuiDesignerElement>.Create(True);
   try
     for I:=0 to ASource.Count - 1 do Elements.Add(ASource[I].Clone);
+    FGuides:=Copy(ASource.FGuides);
+    Inc(FGuideRevision);
   except
     Elements.Free;
     raise;
@@ -346,7 +408,7 @@ procedure TGuiDesignerModel.SaveToStream(AStream: TStream);
 var I: Integer;
     Element: TGuiDesignerElement;
 begin
-  WriteInteger(AStream, $3144534150); // PASD1, little-endian fields, UTF-8 strings.
+  if GuideCount = 0 then WriteInteger(AStream, $3144534150) else WriteInteger(AStream, $3244534150); // PASD1 / PASD2
   WriteFloat(AStream, SurfaceWidth);
   WriteFloat(AStream, SurfaceHeight);
   WriteInteger(AStream, Count);
@@ -369,6 +431,15 @@ begin
     WriteColor(AStream, Element.TextColor);
     WriteColor(AStream, Element.BorderColor);
   end;
+  if GuideCount > 0 then
+  begin
+    WriteInteger(AStream, GuideCount);
+    for I:=0 to GuideCount - 1 do
+    begin
+      WriteInteger(AStream, Ord(Guides[I].Orientation));
+      WriteFloat(AStream, Guides[I].Position);
+    end;
+  end;
 end;
 
 procedure TGuiDesignerModel.LoadFromStream(AStream: TStream);
@@ -377,8 +448,11 @@ var Model: TGuiDesignerModel;
     I, Count, Flags: Integer;
     Rect: TGuiRect;
     Name, Caption, Hint, Font: String;
+    Magic: Int64;
+    Orientation: TGuiOrientation;
 begin
-  ReadInteger(AStream, $3144534150, $3144534150);
+  Magic:=ReadInteger(AStream, $3144534150, $3244534150);
+  if (Magic <> $3144534150) AND (Magic <> $3244534150) then raise EReadError.Create('Unknown designer format');
   Model:=TGuiDesignerModel.Create;
   try
     Model.SurfaceWidth:=ReadFloat(AStream, 8, 1000000);
@@ -408,6 +482,15 @@ begin
       Element.Color:=ReadColor(AStream);
       Element.TextColor:=ReadColor(AStream);
       Element.BorderColor:=ReadColor(AStream);
+    end;
+    if Magic = $3244534150 then
+    begin
+      Count:=ReadInteger(AStream, 0, 10000);
+      for I:=0 to Count - 1 do
+      begin
+        Orientation:=TGuiOrientation(ReadInteger(AStream, 0, Ord(High(TGuiOrientation))));
+        Model.AddGuide(Orientation, ReadFloat(AStream, -1000000, 1000000));
+      end;
     end;
     Assign(Model);
   finally

@@ -73,6 +73,8 @@ type
     function GetButtonCount: Integer;
     function GetButtonModalResult(AButton: TGuiButton): TGuiModalResult;
   protected
+    procedure PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRect;
+      const AFrameColor: TGuiColor); virtual;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
@@ -112,6 +114,66 @@ type
     property OnClose: TGuiNotifyEvent read FOnClose write FOnClose;
   end;
 
+  TGuiDockEdges = set of gaTop..gaRight;
+
+  TGuiToolFloatScope = (gtfsWorkspace, gtfsDesktop);
+
+  TGuiToolWindowPeer = class
+  public
+    procedure ReturnToWorkspace; virtual; abstract;
+    procedure ReleaseWindow; virtual; abstract;
+  end;
+
+  TGuiToolWindow = class(TGuiDialog)
+  private
+    FAllowedEdges: TGuiDockEdges;
+    FFloatScope: TGuiToolFloatScope;
+    FDesktopPeer: TGuiToolWindowPeer;
+    FDockThickness: TGuiFloat;
+    FFloatingSize: TGuiSize;
+    FTracking, FDragging: Boolean;
+    FStartPoint, FGrabOffset: TGuiPoint;
+    FStartBounds: TGuiRect;
+    FStartAlign, FTarget, FLastDock: TGuiAlign;
+    procedure SetFloatScope(AValue: TGuiToolFloatScope);
+    function GetDesktopFloating: Boolean;
+    function RequestDesktop(const AOrigin: TGuiPoint): Boolean;
+    procedure SetAllowedEdges(AValue: TGuiDockEdges);
+    procedure SetDockThickness(AValue: TGuiFloat);
+    procedure SetFloatingSize(const AValue: TGuiSize);
+    function HostRect: TGuiRect;
+    function EdgeRect(AWorkspace: TGuiControl; AEdge: TGuiAlign; AThickness: TGuiFloat): TGuiRect;
+    function EdgeAt(const APoint: TGuiPoint): TGuiAlign;
+    function GripRect: TGuiRect;
+    function DragHandleAt(const APoint: TGuiPoint): Boolean;
+    procedure MovePalette(const APoint: TGuiPoint; AContinueDrag: Boolean);
+  protected
+    procedure SetParent(AParent: TGuiControl); override;
+    procedure PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRect;
+      const AFrameColor: TGuiColor); override;
+    procedure PaintSelf(ACanvas: TGuiCanvas); override;
+  public
+    constructor Create; override;
+    function GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean;
+    procedure AttachDesktopPeer(APeer: TGuiToolWindowPeer);
+    procedure PaintDockTargets(ACanvas: TGuiCanvas; AWorkspace: TGuiControl; ATarget: TGuiAlign);
+    function WorkspaceContains(AWorkspace: TGuiControl; const APoint: TGuiPoint): Boolean;
+    function DockEdgeAt(AWorkspace: TGuiControl; const APoint: TGuiPoint): TGuiAlign;
+    function IsTitleDragPoint(const APoint: TGuiPoint): Boolean;
+    property FloatScope: TGuiToolFloatScope read FFloatScope write SetFloatScope;
+    property DesktopFloating: Boolean read GetDesktopFloating;
+    procedure DockTo(AEdge: TGuiAlign);
+    procedure FloatAt(const APosition: TGuiPoint);
+    procedure Arrange(const ABounds: TGuiRect); override;
+    procedure PaintOverlay(ACanvas: TGuiCanvas); override;
+    procedure HandleEvent(var AEvent: TGuiEvent); override;
+    procedure DetachedFromContext; override;
+    function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; override;
+    property AllowedEdges: TGuiDockEdges read FAllowedEdges write SetAllowedEdges;
+    property DockThickness: TGuiFloat read FDockThickness write SetDockThickness;
+    property FloatingSize: TGuiSize read FFloatingSize write SetFloatingSize;
+  end;
+
   TGuiModalOverlay = class(TGuiPanel)
   private
     FDialog: TGuiDialog;
@@ -127,6 +189,9 @@ type
   end;
 
 implementation
+
+uses
+  PasSDL3.GUI.Controls.Bars;
 
 constructor TGuiDialog.Create;
 begin
@@ -594,6 +659,13 @@ begin
   end;
 end;
 
+procedure TGuiDialog.PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRect;
+  const AFrameColor: TGuiColor);
+begin
+  ACanvas.DrawSurface(Style.Background, ARect, Style.CornerRadius);
+  DrawControlBorder(ACanvas, ARect, AFrameColor);
+end;
+
 procedure TGuiDialog.PaintSelf(ACanvas: TGuiCanvas);
 var
   Rect: TGuiRect;
@@ -608,10 +680,9 @@ var
   Hot: Boolean;
 begin
   Rect:=AbsoluteBounds;
-  ACanvas.DrawSurface(Style.Background, Rect, Style.CornerRadius);
   FrameColor:=Style.BorderColor;
   if (FWindowMode <> gdwmEmbedded) AND Active then FrameColor:=Style.FocusedBorderColor;
-  DrawControlBorder(ACanvas, Rect, FrameColor);
+  PaintWindowSurface(ACanvas, Rect, FrameColor);
   TitleRect:=GuiRect(Rect.Left + 1, Rect.Top + 1, Max(0, Rect.Width - 2),
     Max(0, Min(FTitleBarHeight - 1, Rect.Height - 2)));
   if (FWindowMode <> gdwmEmbedded) AND FShowTitleBar then
@@ -691,6 +762,411 @@ begin
     SeparatorRect:=GuiRect(Rect.Left, Rect.Top + Rect.Height - 62, Rect.Width, 1);
     ACanvas.FillRect(SeparatorRect, Style.BorderColor);
   end;
+end;
+
+constructor TGuiToolWindow.Create;
+begin
+  inherited;
+  MinWidth:=0;
+  MinHeight:=0;
+  Title:='Tools';
+  TitleBarHeight:=24;
+  TitleButtons:=[gdbClose];
+  FAllowedEdges:=[gaTop, gaBottom, gaLeft, gaRight];
+  FDockThickness:=36;
+  FFloatingSize:=GuiSize(220, 60);
+  DockTo(gaTop);
+end;
+
+function TGuiToolWindow.GetDesktopFloating: Boolean;
+begin
+  Result:=Assigned(FDesktopPeer);
+end;
+
+function TGuiToolWindow.GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean;
+begin
+  Result:=FTracking AND FDragging;
+  AStartAlign:=FStartAlign;
+  AStartBounds:=FStartBounds;
+  AOffset:=FGrabOffset;
+end;
+
+procedure TGuiToolWindow.AttachDesktopPeer(APeer: TGuiToolWindowPeer);
+begin
+  FDesktopPeer:=APeer;
+end;
+
+procedure TGuiToolWindow.SetParent(AParent: TGuiControl);
+begin
+  if Assigned(FDesktopPeer) AND (AParent <> Parent) then FDesktopPeer.ReleaseWindow;
+  inherited;
+end;
+
+procedure TGuiToolWindow.SetFloatScope(AValue: TGuiToolFloatScope);
+begin
+  FFloatScope:=AValue;
+  if (AValue = gtfsWorkspace) AND Assigned(FDesktopPeer) then
+  begin
+    FDesktopPeer.ReturnToWorkspace;
+    if FLastDock IN FAllowedEdges then DockTo(FLastDock)
+    else FloatAt(GuiPoint(0, 0));
+  end;
+end;
+
+function TGuiToolWindow.RequestDesktop(const AOrigin: TGuiPoint): Boolean;
+begin
+  Result:=(FFloatScope = gtfsDesktop) AND Assigned(Context) AND Assigned(Context.OnDesktopFloat);
+  if Result then Result:=Context.OnDesktopFloat(Self, AOrigin);
+end;
+
+procedure TGuiToolWindow.SetAllowedEdges(AValue: TGuiDockEdges);
+var
+  Edge: TGuiAlign;
+begin
+  FAllowedEdges:=AValue;
+  if NOT (FLastDock IN AValue) then
+    for Edge:=gaTop to gaRight do
+      if Edge IN AValue then
+      begin
+        FLastDock:=Edge;
+        Break;
+      end;
+  if (Align IN [gaTop..gaRight]) AND NOT (Align IN AValue) then
+    FloatAt(GuiPoint(Bounds.Left, Bounds.Top));
+end;
+
+procedure TGuiToolWindow.SetDockThickness(AValue: TGuiFloat);
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) OR (AValue <= 0) then
+    raise EArgumentException.Create('Dock thickness must be positive and finite');
+  FDockThickness:=AValue;
+  if Align IN [gaTop..gaRight] then DockTo(Align);
+end;
+
+procedure TGuiToolWindow.SetFloatingSize(const AValue: TGuiSize);
+begin
+  if IsNan(AValue.Width) OR IsInfinite(AValue.Width) OR (AValue.Width <= 0) OR
+    IsNan(AValue.Height) OR IsInfinite(AValue.Height) OR (AValue.Height <= 0) then
+    raise EArgumentException.Create('Floating size must be positive and finite');
+  FFloatingSize:=AValue;
+  if Align = gaNone then FloatAt(GuiPoint(Bounds.Left, Bounds.Top));
+end;
+
+procedure TGuiToolWindow.DockTo(AEdge: TGuiAlign);
+var
+  R: TGuiRect;
+begin
+  if NOT (AEdge IN FAllowedEdges) then
+    raise EArgumentException.Create('Unsupported docking edge');
+  if Assigned(FDesktopPeer) then FDesktopPeer.ReturnToWorkspace;
+  Align:=AEdge;
+  FLastDock:=AEdge;
+  WindowMode:=gdwmEmbedded;
+  ShowTitleBar:=False;
+  CanFocus:=True;
+  TabStop:=True;
+  R:=Bounds;
+  if AEdge IN [gaTop, gaBottom] then
+  begin
+    R.Height:=FDockThickness;
+    Padding:=GuiBoxLTRB(14, 1, 1, 1);
+  end else
+  begin
+    R.Width:=FDockThickness;
+    Padding:=GuiBoxLTRB(1, 14, 1, 1);
+  end;
+  SendToBack;
+  Bounds:=R;
+  InvalidateLayout;
+  if Assigned(Parent) then Parent.InvalidateLayout;
+end;
+
+procedure TGuiToolWindow.FloatAt(const APosition: TGuiPoint);
+begin
+  Align:=gaNone;
+  WindowMode:=gdwmMovable;
+  ShowTitleBar:=True;
+  Padding:=GuiBoxLTRB(2, TitleBarHeight + 1, 2, 2);
+  BringToFront;
+  Arrange(GuiRect(APosition.X, APosition.Y, FFloatingSize.Width, FFloatingSize.Height));
+  if Assigned(Parent) then Parent.InvalidateLayout;
+end;
+
+procedure TGuiToolWindow.Arrange(const ABounds: TGuiRect);
+var
+  R: TGuiRect;
+  I: Integer;
+  Bar: TGuiIconToolBar;
+begin
+  R:=ABounds;
+  if (Align = gaNone) AND Assigned(Parent) then
+  begin
+    R.Width:=Min(FFloatingSize.Width, Parent.Bounds.Width);
+    R.Height:=Min(FFloatingSize.Height, Parent.Bounds.Height);
+    R.Left:=EnsureRange(R.Left, 0, Parent.Bounds.Width - R.Width);
+    R.Top:=EnsureRange(R.Top, 0, Parent.Bounds.Height - R.Height);
+  end;
+  for I:=0 to ClientPanel.ChildCount - 1 do
+    if ClientPanel.Children[I] IS TGuiIconToolBar then
+    begin
+      Bar:=TGuiIconToolBar(ClientPanel.Children[I]);
+      if Align IN [gaLeft, gaRight] then Bar.Orientation:=goVertical
+      else Bar.Orientation:=goHorizontal;
+    end;
+  inherited Arrange(R);
+end;
+
+function TGuiToolWindow.HostRect: TGuiRect;
+begin
+  Result:=GuiInflateRect(Parent.AbsoluteBounds, Parent.Padding);
+end;
+
+function TGuiToolWindow.EdgeRect(AWorkspace: TGuiControl; AEdge: TGuiAlign; AThickness: TGuiFloat): TGuiRect;
+begin
+  Result:=GuiInflateRect(AWorkspace.AbsoluteBounds, AWorkspace.Padding);
+  if AEdge IN [gaLeft, gaRight] then
+  begin
+    AThickness:=Min(AThickness, Result.Width);
+    if AEdge = gaRight then Result.Left:=Result.Left + Result.Width - AThickness;
+    Result.Width:=AThickness;
+  end else
+  begin
+    AThickness:=Min(AThickness, Result.Height);
+    if AEdge = gaBottom then Result.Top:=Result.Top + Result.Height - AThickness;
+    Result.Height:=AThickness;
+  end;
+end;
+
+function TGuiToolWindow.EdgeAt(const APoint: TGuiPoint): TGuiAlign;
+begin
+  Result:=DockEdgeAt(Parent, APoint);
+end;
+
+function TGuiToolWindow.WorkspaceContains(AWorkspace: TGuiControl; const APoint: TGuiPoint): Boolean;
+var
+  Node: TGuiControl;
+begin
+  Result:=False;
+  if NOT Assigned(AWorkspace) OR NOT GuiRectContains(GuiInflateRect(AWorkspace.AbsoluteBounds, AWorkspace.Padding), APoint) then Exit;
+  Node:=AWorkspace;
+  while Assigned(Node) do
+  begin
+    if NOT Node.Visible OR NOT Node.Enabled OR NOT GuiRectContains(Node.AbsoluteBounds, APoint) then Exit;
+    Node:=Node.Parent;
+  end;
+  Result:=True;
+end;
+
+function TGuiToolWindow.DockEdgeAt(AWorkspace: TGuiControl; const APoint: TGuiPoint): TGuiAlign;
+var
+  R: TGuiRect;
+begin
+  Result:=gaNone;
+  if NOT WorkspaceContains(AWorkspace, APoint) then Exit;
+  R:=GuiInflateRect(AWorkspace.AbsoluteBounds, AWorkspace.Padding);
+  if (gaTop IN FAllowedEdges) AND (APoint.Y < R.Top + 18) then Exit(gaTop);
+  if (gaBottom IN FAllowedEdges) AND (APoint.Y >= R.Top + R.Height - 18) then Exit(gaBottom);
+  if (gaLeft IN FAllowedEdges) AND (APoint.X < R.Left + 18) then Exit(gaLeft);
+  if (gaRight IN FAllowedEdges) AND (APoint.X >= R.Left + R.Width - 18) then Exit(gaRight);
+end;
+
+function TGuiToolWindow.GripRect: TGuiRect;
+begin
+  Result:=AbsoluteBounds;
+  if Align IN [gaLeft, gaRight] then Result.Height:=Min(14, Result.Height)
+  else Result.Width:=Min(14, Result.Width);
+end;
+
+function TGuiToolWindow.IsTitleDragPoint(const APoint: TGuiPoint): Boolean;
+begin
+  Result:=DragEdgesAt(APoint) = 16;
+end;
+
+function TGuiToolWindow.DragHandleAt(const APoint: TGuiPoint): Boolean;
+begin
+  if Align = gaNone then Result:=DragEdgesAt(APoint) = 16
+  else Result:=GuiRectContains(GripRect, APoint);
+end;
+
+function TGuiToolWindow.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor;
+begin
+  if FTracking OR DragHandleAt(APoint) then Result:=gmcMove
+  else Result:=inherited MouseCursorAt(APoint);
+end;
+
+procedure TGuiToolWindow.PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRect;
+  const AFrameColor: TGuiColor);
+begin
+  if NOT (Align IN [gaTop..gaRight]) then
+  begin
+    inherited;
+    Exit;
+  end;
+  ACanvas.DrawSurface(Style.Background, ARect, 0);
+  if (BorderWidth <> 0) AND ((BorderWidth > 0) OR (Style.BorderWidth > 0)) then
+    GuiDrawToolBarDivider(ACanvas, ARect, Align, AFrameColor);
+end;
+
+procedure TGuiToolWindow.PaintSelf(ACanvas: TGuiCanvas);
+var
+  R: TGuiRect;
+  Ink: TGuiColor;
+  I: Integer;
+  X, Y: TGuiFloat;
+begin
+  inherited;
+  if NOT (Align IN [gaTop..gaRight]) then Exit;
+  R:=GripRect;
+  X:=Floor(R.Left + (R.Width - 2) / 2);
+  Y:=Floor(R.Top + (R.Height - 2) / 2);
+  if FTracking OR (Assigned(Context) AND (Context.HoveredControl = Self) AND
+    GuiRectContains(R, Context.MousePosition)) then
+    Ink:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.70)
+  else Ink:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.42);
+  ACanvas.PushClipRect(R);
+  try
+    for I:=-1 to 1 do
+      if Align IN [gaLeft, gaRight] then
+        ACanvas.FillRoundedRect(GuiRect(X + I * 4, Y, 2, 2), 1, Ink)
+      else
+        ACanvas.FillRoundedRect(GuiRect(X, Y + I * 4, 2, 2), 1, Ink);
+  finally
+    ACanvas.PopClipRect;
+  end;
+end;
+
+procedure TGuiToolWindow.PaintOverlay(ACanvas: TGuiCanvas);
+begin
+  inherited;
+  if Visible AND FDragging AND Assigned(Parent) then PaintDockTargets(ACanvas, Parent, FTarget);
+end;
+
+procedure TGuiToolWindow.PaintDockTargets(ACanvas: TGuiCanvas; AWorkspace: TGuiControl; ATarget: TGuiAlign);
+var
+  Edge: TGuiAlign;
+  R: TGuiRect;
+  Tint: TGuiColor;
+begin
+  Tint:=Style.FocusedBorderColor;
+  for Edge:=gaTop to gaRight do
+    if Edge IN FAllowedEdges then
+    begin
+      if Edge = ATarget then
+      begin
+        R:=EdgeRect(AWorkspace, Edge, FDockThickness);
+        Tint.A:=55;
+        ACanvas.FillRect(R, Tint);
+        ACanvas.DrawBorder(R, 1, Style.FocusedBorderColor);
+      end else
+      begin
+        Tint.A:=140;
+        ACanvas.FillRect(EdgeRect(AWorkspace, Edge, 2), Tint);
+      end;
+    end;
+end;
+
+procedure TGuiToolWindow.MovePalette(const APoint: TGuiPoint; AContinueDrag: Boolean);
+var
+  R, Area: TGuiRect;
+  Origin: TGuiPoint;
+begin
+  if NOT FDragging then
+  begin
+    if (Abs(APoint.X - FStartPoint.X) < 4) AND (Abs(APoint.Y - FStartPoint.Y) < 4) then Exit;
+    FDragging:=True;
+  end;
+  Origin:=GuiPoint(APoint.X - FGrabOffset.X, APoint.Y - FGrabOffset.Y);
+  if AContinueDrag AND (FFloatScope = gtfsDesktop) then
+  begin
+    Area:=HostRect;
+    if (Origin.X < Area.Left) OR (Origin.Y < Area.Top) OR
+      (Origin.X + FFloatingSize.Width > Area.Left + Area.Width) OR (Origin.Y + FFloatingSize.Height > Area.Top + Area.Height) then
+      if RequestDesktop(Origin) then Exit;
+  end;
+  R:=AbsoluteBounds;
+  FloatAt(GuiPoint(Origin.X - (R.Left - Bounds.Left), Origin.Y - (R.Top - Bounds.Top)));
+  FTarget:=EdgeAt(APoint);
+end;
+
+procedure TGuiToolWindow.HandleEvent(var AEvent: TGuiEvent);
+var
+  R: TGuiRect;
+begin
+  if Assigned(Parent) AND Enabled AND (AEvent.Kind = gekMouseDown) AND
+    (AEvent.Button = gmbLeft) AND DragHandleAt(AEvent.Position) then
+  begin
+    FTracking:=True;
+    FDragging:=False;
+    FTarget:=gaNone;
+    FStartPoint:=AEvent.Position;
+    FStartAlign:=Align;
+    FStartBounds:=Bounds;
+    R:=AbsoluteBounds;
+    FGrabOffset:=GuiPoint(Min(FStartPoint.X - R.Left, FFloatingSize.Width / 2), Min(FStartPoint.Y - R.Top, TitleBarHeight / 2));
+    if Align = gaNone then FGrabOffset:=GuiPoint(FStartPoint.X - R.Left, FStartPoint.Y - R.Top);
+    if Assigned(Context) then Context.SetFocus(Self);
+    AEvent.Handled:=True;
+    Exit;
+  end;
+  if FTracking then
+  begin
+    case AEvent.Kind of
+      gekMouseMove: MovePalette(AEvent.Position, True);
+      gekMouseUp:
+      begin
+        if AEvent.Button <> gmbLeft then Exit;
+        MovePalette(AEvent.Position, False);
+        FTracking:=False;
+        if FDragging AND (FTarget <> gaNone) then DockTo(FTarget)
+        else if FDragging AND NOT GuiRectContains(HostRect, AEvent.Position) then
+          RequestDesktop(GuiPoint(AEvent.Position.X - FGrabOffset.X, AEvent.Position.Y - FGrabOffset.Y));
+        FDragging:=False;
+      end;
+      gekCancel, gekKeyDown:
+      begin
+        if (AEvent.Kind = gekKeyDown) AND (AEvent.KeyCode <> 27) then Exit;
+        FTracking:=False;
+        if FDragging then
+        begin
+          if FStartAlign IN FAllowedEdges then DockTo(FStartAlign)
+          else Arrange(FStartBounds);
+        end;
+        FDragging:=False;
+      end;
+      else
+      begin
+        inherited;
+        Exit;
+      end;
+    end;
+    AEvent.Handled:=True;
+    Exit;
+  end;
+  if AEvent.Kind = gekKeyDown then
+  begin
+    if ((AEvent.KeyCode = 13) OR (AEvent.KeyCode = 32)) AND (AEvent.Modifiers = []) AND Assigned(Parent) then
+    begin
+      AEvent.Handled:=True;
+      if AEvent.KeyRepeat then Exit;
+      if Align <> gaNone then
+      begin
+        R:=AbsoluteBounds;
+        if NOT RequestDesktop(GuiPoint(R.Left + 20, R.Top + 20)) then
+          FloatAt(GuiPoint(Bounds.Left + 20, Bounds.Top + 20));
+      end
+      else if FLastDock IN FAllowedEdges then DockTo(FLastDock);
+      Exit;
+    end;
+    if Align <> gaNone then Exit;
+  end;
+  inherited;
+end;
+
+procedure TGuiToolWindow.DetachedFromContext;
+begin
+  inherited;
+  FTracking:=False;
+  FDragging:=False;
 end;
 
 constructor TGuiModalOverlay.Create;

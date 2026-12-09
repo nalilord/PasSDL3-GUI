@@ -221,6 +221,185 @@ begin
   Writeln('PASS: ', AMessage);
 end;
 
+procedure TestDesktopPalette(AHost: TGuiSDL3Host; AMain: PSDL_Window);
+var
+  Workspace: TGuiPanel;
+  Tool: TGuiToolWindow;
+  Button: TGuiToolButton;
+  Bar: TGuiIconToolBar;
+  Window: PSDL_Window;
+  ID: TSDL_WindowID;
+  Event: TSDL_Event;
+  WX, WY, MX, MY, StartX, StartY: Integer;
+  Pixel: TGuiColor;
+  Surface: PSDL_Surface;
+  Texture: PSDL_Texture;
+  Renderer: PSDL_Renderer;
+  R: TGuiRect;
+  Displays, Display: PSDL_DisplayID;
+  Screen: TSDL_Rect;
+  Count, I: Integer;
+  procedure Mouse(AWindow: PSDL_Window; Kind: TSDL_EventType; X, Y: Single);
+  begin
+    Event:=Default(TSDL_Event);
+    Event.type_:=Kind;
+    if Kind = SDL_EVENT_MOUSE_MOTION then
+    begin
+      Event.motion.windowID:=SDL_GetWindowID(AWindow);
+      Event.motion.x:=X;
+      Event.motion.y:=Y;
+    end else
+    begin
+      Event.button.windowID:=SDL_GetWindowID(AWindow);
+      Event.button.button:=SDL_BUTTON_LEFT;
+      Event.button.x:=X;
+      Event.button.y:=Y;
+    end;
+    AHost.ProcessEvent(Event);
+  end;
+begin
+  Renderer:=AHost.Canvas.Renderer;
+  Workspace:=TGuiPanel.Create;
+  AHost.Context.Root.Add(Workspace);
+  Workspace.Bounds:=GuiRect(10, 10, 140, 80);
+  Texture:=SDL_CreateTexture(Renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, 8, 8);
+  try
+    Check(Assigned(Texture) AND SDL_SetRenderTarget(Renderer, Texture), 'Create desktop palette atlas');
+    SDL_SetRenderDrawColor(Renderer, 12, 210, 93, 255);
+    SDL_RenderClear(Renderer);
+    SDL_SetRenderTarget(Renderer, nil);
+    Tool:=TGuiToolWindow.Create;
+    Workspace.Add(Tool);
+    Tool.AllowedEdges:=[gaTop, gaRight];
+    Tool.FloatingSize:=GuiSize(110, 66);
+    Bar:=TGuiIconToolBar.Create;
+    Tool.ClientPanel.Add(Bar);
+    Bar.Align:=gaClient;
+    Button:=Bar.AddTool('Grid', GuiImageDrawable(Texture, GuiRect(0, 0, 8, 8)));
+    Button.Checkable:=True;
+    AHost.Context.UpdateLayout;
+    Check(NOT AHost.FloatOnDesktop(Tool, GuiPoint(30, 30)), 'Workspace-only policy keeps tool embedded');
+    Tool.FloatScope:=gtfsDesktop;
+    { The host uses a 2x logical scale. No release or second press is sent
+      while moving between the workspace and the native window. }
+    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
+    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 240, 100);
+    Window:=AHost.DesktopWindowFor(Tool);
+    Check(Assigned(Window), 'Native palette appears as soon as its bounds cross the workspace during motion');
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_KEY_DOWN;
+    Event.key.windowID:=SDL_GetWindowID(AMain);
+    Event.key.key:=SDLK_ESCAPE;
+    AHost.ProcessEvent(Event);
+    Check((Tool.Parent = Workspace) AND (Tool.Align = gaTop), 'Escape during tear-off restores original docking');
+    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_UP, 240, 100);
+    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
+    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 340, 100);
+    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_UP, 110, 96);
+    Check((Tool.Parent = Workspace) AND (Tool.Align = gaNone), 'Releasing a live tear-off inside the workspace embeds it again');
+    Tool.DockTo(gaTop);
+    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
+    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 340, 100);
+    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_UP, 100, 26);
+    Check((Tool.Parent = Workspace) AND (Tool.Align = gaTop), 'A continuous drag back to the top edge redocks on release');
+    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
+    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 334, 100);
+    Window:=AHost.DesktopWindowFor(Tool);
+    Check(Assigned(Window), 'Second drag creates live desktop window before release');
+    AHost.Render;
+    SDL_SyncWindow(Window);
+    SDL_GetWindowPosition(Window, @StartX, @StartY);
+    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 374, 122);
+    SDL_SyncWindow(Window);
+    SDL_GetWindowPosition(Window, @WX, @WY);
+    Check((WX = StartX + 40) AND (WY = StartY + 22), 'Held drag follows host capture at desktop scale');
+    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_UP, 374, 122);
+    Check((AHost.DesktopWindowFor(Tool) = Window) AND ((SDL_GetWindowFlags(Window) AND SDL_WINDOW_NOT_FOCUSABLE) = 0),
+      'Release retains the same interactive desktop palette');
+    Check(Assigned(Window) AND Tool.DesktopFloating AND (Window <> AMain), 'Dragging outside opens distinct SDL utility window');
+    Check((SDL_GetWindowFlags(Window) AND SDL_WINDOW_BORDERLESS) <> 0, 'Desktop tool uses skinned borderless chrome');
+    ID:=SDL_GetWindowID(Window);
+    AHost.Render;
+    R:=Button.AbsoluteBounds;
+    Surface:=SDL_GetWindowSurface(Window);
+    Check(Assigned(Surface) AND SDL_ReadSurfacePixel(Surface, Round(R.Left + R.Width / 2), Round(R.Top + R.Height / 2),
+      @Pixel.R, @Pixel.G, @Pixel.B, @Pixel.A) AND (Pixel.G = 210), 'Detached window paints original renderer atlas');
+    Mouse(Window, SDL_EVENT_MOUSE_MOTION, R.Left + 8, R.Top + 8);
+    Check(Button.Hovered, 'Detached tooltip owner receives pointer hover');
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_WINDOW_MOUSE_LEAVE;
+    Event.window.windowID:=ID;
+    AHost.ProcessEvent(Event);
+    Check(NOT Button.Hovered, 'Leaving detached SDL window clears hover and tooltip owner');
+    Mouse(Window, SDL_EVENT_MOUSE_MOTION, R.Left + 8, R.Top + 8);
+    Check(Button.Hovered, 'Detached tool starts a fresh hover on re-entry');
+    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_DOWN, R.Left + 8, R.Top + 8);
+    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_UP, R.Left + 8, R.Top + 8);
+    Check(Button.Down, 'Detached control receives its own window input');
+    SDL_SyncWindow(Window);
+    SDL_GetWindowPosition(Window, @StartX, @StartY);
+    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 18, 12);
+    Mouse(Window, SDL_EVENT_MOUSE_MOTION, 78, 42);
+    SDL_SyncWindow(Window);
+    SDL_GetWindowPosition(Window, @WX, @WY);
+    Check((WX <> StartX) OR (WY <> StartY), 'Dragging the title actually moves the desktop window');
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_KEY_DOWN;
+    Event.key.windowID:=ID;
+    Event.key.key:=SDLK_ESCAPE;
+    AHost.ProcessEvent(Event);
+    SDL_SyncWindow(Window);
+    SDL_GetWindowPosition(Window, @WX, @WY);
+    Check((WX = StartX) AND (WY = StartY), 'Escape restores desktop drag origin');
+    Displays:=SDL_GetDisplays(@Count);
+    try
+      Display:=Displays;
+      for I:=0 to Count - 1 do
+      begin
+        if (Display^ <> SDL_GetDisplayForWindow(AMain)) AND SDL_GetDisplayBounds(Display^, @Screen) then
+        begin
+          Mouse(Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 18, 12);
+          Mouse(Window, SDL_EVENT_MOUSE_BUTTON_UP, Screen.x + 48 - WX, Screen.y + 42 - WY);
+          SDL_SyncWindow(Window);
+          Check((SDL_GetDisplayForWindow(Window) = Display^) AND Button.Down, 'Move the same live tool window to a second SDL display');
+          Break;
+        end;
+        Inc(Display);
+      end;
+    finally
+      SDL_free(Displays);
+    end;
+    Check(SDL_GetWindowPosition(AMain, @MX, @MY) AND SDL_GetWindowPosition(Window, @WX, @WY), 'Read both desktop window origins');
+    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 18, 12);
+    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_UP, MX - WX + 294, MY - WY + 100);
+    AHost.Render;
+    Check((Tool.Parent = Workspace) AND (Tool.Align = gaRight) AND Button.Down, 'Desktop drop redocks live controls at allowed scaled edge');
+    Check(SDL_GetWindowFromID(ID) = nil, 'Redock releases native peer');
+    Check(AHost.FloatOnDesktop(Tool, GuiPoint(50, 60)), 'Programmatic desktop placement');
+    Window:=AHost.DesktopWindowFor(Tool);
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+    Event.window.windowID:=SDL_GetWindowID(Window);
+    AHost.ProcessEvent(Event);
+    AHost.Render;
+    Check(NOT Tool.Visible AND NOT Tool.DesktopFloating AND (Tool.Parent = Workspace), 'Native close preserves reopenable palette');
+    Tool.Visible:=True;
+    Check(AHost.FloatOnDesktop(Tool, GuiPoint(50, 60)), 'Reopen desktop palette');
+    Tool.FloatScope:=gtfsWorkspace;
+    AHost.Render;
+    Check((Tool.Parent = Workspace) AND (Tool.Align = gaRight), 'Changing scope returns to last allowed dock');
+    Tool.FloatScope:=gtfsDesktop;
+    Check(AHost.FloatOnDesktop(Tool, GuiPoint(50, 60)), 'Detach before workspace teardown');
+    ID:=SDL_GetWindowID(AHost.DesktopWindowFor(Tool));
+    FreeAndNil(Workspace);
+    AHost.Render;
+    Check(SDL_GetWindowFromID(ID) = nil, 'Destroying workspace releases floating palette and native peer');
+  finally
+    Workspace.Free;
+    SDL_DestroyTexture(Texture);
+  end;
+end;
+
 procedure SetStyleDrawable(AControl: TGuiControl; ASlot: TStyleDrawableSlot; const AValue: TGuiDrawable);
 var
   CurrentStyle: TGuiStyle;
@@ -482,6 +661,88 @@ begin
   end;
 end;
 
+procedure TestReorderConnectorPixels(ARenderer: PSDL_Renderer);
+var
+  Canvas: TGuiSDL3Canvas;
+  List: TGuiListBox;
+  Surface: PSDL_Surface;
+  procedure PointerAt(AKind: TGuiEventKind; AY: Single);
+  var Event: TGuiEvent;
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=AKind;
+    Event.Button:=gmbLeft;
+    Event.Position:=GuiPoint(42, AY);
+    List.HandleEvent(Event);
+  end;
+  procedure Render;
+  begin
+    SDL_DestroySurface(Surface);
+    Surface:=nil;
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    List.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read list reorder preview');
+  end;
+  function IsAccent(AX, AY: Integer): Boolean;
+  var R, G, B, A: Byte;
+  begin
+    if NOT SDL_ReadSurfacePixel(Surface, AX, AY, @R, @G, @B, @A) then raise Exception.Create('Cannot read reorder preview pixel');
+    Result:=(R = List.Style.CheckedBorderColor.R) AND (G = List.Style.CheckedBorderColor.G) AND (B = List.Style.CheckedBorderColor.B);
+  end;
+  procedure CheckSourceGaps;
+  var GapY: Integer;
+  begin
+    for GapY IN [52, 72] do
+    begin
+      PointerAt(gekMouseMove, GapY);
+      Render;
+      Check(NOT IsAccent(50, GapY) AND NOT IsAccent(14, GapY) AND NOT IsAccent(136, 62) AND NOT IsAccent(145, GapY),
+        'Source-adjacent gap hides the insertion marker and connector');
+    end;
+  end;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  List:=TGuiListBox.Create;
+  Surface:=nil;
+  try
+    GuiApplyTheme(List, GuiStudioTheme);
+    List.Bounds:=GuiRect(10, 10, 120, 84);
+    List.Padding:=GuiBox(2);
+    List.ItemHeight:=20;
+    List.ReorderEnabled:=True;
+    while List.Items.Count < 8 do List.AddItem('');
+    PointerAt(gekMouseDown, 62);
+    PointerAt(gekMouseMove, 35);
+    Render;
+    Check(IsAccent(50, 32) AND NOT IsAccent(145, 42), 'Default marker stays inside the list');
+    CheckSourceGaps;
+    List.ShowReorderConnector:=True;
+    CheckSourceGaps;
+    PointerAt(gekMouseMove, 35);
+    Render;
+    Check(List.SelectedIndex = 0, 'Previewing an unselected source preserves the actual selection');
+    Check(IsAccent(50, 52) AND IsAccent(50, 71) AND IsAccent(145, 42) AND IsAccent(136, 32) AND IsAccent(136, 62),
+      'Upward preview outlines the source and joins its centre to the target gap outside the scrollbar');
+    PointerAt(gekMouseMove, 88);
+    Render;
+    Check(IsAccent(145, 80) AND IsAccent(136, 91) AND NOT IsAccent(145, 42), 'Downward preview follows the new target');
+    List.ScrollY:=80;
+    PointerAt(gekMouseMove, 67);
+    Render;
+    Check(IsAccent(145, 13) AND NOT IsAccent(145, 10) AND NOT IsAccent(136, 13),
+      'An offscreen source continues at the viewport edge without drawing a false source arm');
+    PointerAt(gekCancel, 67);
+    Render;
+    Check(NOT IsAccent(145, 40), 'Cancellation removes the connector');
+  finally
+    SDL_DestroySurface(Surface);
+    List.Free;
+    Canvas.Free;
+  end;
+end;
+
 procedure TestPrecisionControlPixels(ARenderer: PSDL_Renderer);
 var
   Canvas: TGuiSDL3Canvas;
@@ -579,6 +840,70 @@ var
     if NOT SDL_ReadSurfacePixel(Surface, AX, AY, @Result.R, @Result.G, @Result.B, @Result.A) then
       raise Exception.Create('Cannot read VU meter pixel');
   end;
+  procedure CheckClipBorder(AX, AY, AInsideX, AInsideY: Integer);
+  var
+    I: Integer;
+    Edge, Fill: Byte;
+  begin
+    for I:=0 to 2 do
+    begin
+      Meter.ShowClipBorder:=I = 1;
+      Meter.Paint(Canvas);
+      Surface:=SDL_RenderReadPixels(ARenderer, nil);
+      Check(Assigned(Surface), 'Read clip border rendering');
+      try
+        Edge:=PixelAt(AX, AY).R;
+        Fill:=PixelAt(AInsideX, AInsideY).R;
+        Check((Fill = Meter.CriticalColor.R) AND ((Edge <> Fill) = Meter.ShowClipBorder),
+          'Toggling the border changes only the edge of the latched clip light');
+      finally
+        SDL_DestroySurface(Surface);
+      end;
+    end;
+  end;
+  procedure CheckCustomBars;
+  var
+    Colors: TGuiVUChannelColors;
+    Border: TGuiVUClipBorderStyle;
+  begin
+    Meter.Orientation:=goVertical;
+    Meter.Bounds:=GuiRect(270, 10, 40, 100);
+    Meter.ShowScale:=False;
+    Meter.ShowPeak:=True;
+    Meter.SegmentCount:=0;
+    Meter.ChannelWidth:=8;
+    Meter.ChannelWidths[0]:=12;
+    Meter.Levels[0]:=Meter.MaxDecibels;
+    Meter.LowStartColor:=GuiColor(31, 52, 73);
+    Meter.LowColor:=Meter.LowStartColor;
+    Colors:=Default(TGuiVUChannelColors);
+    Colors.ClipColor:=GuiColor(191, 61, 93);
+    Colors.LowColor:=GuiColor(51, 91, 137);
+    Meter.ChannelColors[0]:=Colors;
+    Meter.ClipSize:=8;
+    Meter.ClipCornerRadius:=4;
+    Meter.ClipBorderColor:=GuiColor(0, 0, 0);
+    Meter.ChannelBorderWidth:=0;
+    Meter.PeakThickness:=4;
+    for Border:=vcbsRectangle to vcbsRounded do
+    begin
+      Meter.ClipBorderStyle:=Border;
+      Meter.Paint(Canvas);
+      Surface:=SDL_RenderReadPixels(ARenderer, nil);
+      Check(Assigned(Surface), 'Read custom VU lanes');
+      try
+        Check((PixelAt(284, 10).R = 0) AND (PixelAt(284, 13).R = Colors.ClipColor.R) AND
+          ((PixelAt(279, 10).R = 0) = (Border = vcbsRectangle)),
+          'Square and rounded clip lights have distinct corners and an opaque black outline');
+        Check((PixelAt(279, 80).B > 73) AND (PixelAt(292, 80).B <> 73) AND (PixelAt(293, 80).B = 73) AND
+          (PixelAt(301, 80).B <> 73), 'Individual widths and colors place both VU bars around the center');
+        Check((PixelAt(284, 21).R = Meter.PeakColor.R) AND (PixelAt(284, 24).R = Meter.PeakColor.R) AND
+          (PixelAt(284, 25).R <> Meter.PeakColor.R), 'Peak thickness and clip spacing use the configured dimensions');
+      finally
+        SDL_DestroySurface(Surface);
+      end;
+    end;
+  end;
 begin
   Canvas:=TGuiSDL3Canvas.Create(ARenderer);
   Meter:=TGuiVUMeter.Create;
@@ -602,15 +927,18 @@ begin
     Meter.Bounds:=GuiRect(210, 10, 22, 122);
     Meter.Orientation:=goVertical;
     Meter.ShowClip:=True;
+    Check(NOT Meter.ShowClipBorder, 'Clip lights default to borderless');
     Meter.Paint(Canvas);
     Surface:=SDL_RenderReadPixels(ARenderer, nil);
     Check(Assigned(Surface), 'Read VU meter pixels');
     try
-      Check((PixelAt(13, 120).G = Meter.LowColor.G) AND (PixelAt(13, 25).R = Meter.WarningColor.R) AND
-        (PixelAt(13, 13).R = Meter.CriticalColor.R), 'Vertical VU renders green, yellow and red decibel zones');
-      Check((PixelAt(24, 120).G = Meter.LowColor.G) AND (PixelAt(24, 30).R < 100),
+      Check((PixelAt(13, 120).G > PixelAt(13, 120).R) AND (PixelAt(13, 120).G < PixelAt(13, 39).G) AND
+        (PixelAt(13, 36).G = Meter.LowColor.G) AND (PixelAt(13, 25).R = Meter.WarningColor.R) AND
+        (PixelAt(13, 13).R = Meter.CriticalColor.R), 'Vertical VU brightens through the low band into the warning and critical colors');
+      Check((PixelAt(24, 120).G = PixelAt(13, 120).G) AND (PixelAt(24, 30).R < 100),
         'Stereo channels have independent levels and dim unlit segments');
-      Check((PixelAt(70, 14).G = Meter.LowColor.G) AND (PixelAt(170, 14).R = Meter.WarningColor.R) AND
+      Check((PixelAt(70, 14).G < PixelAt(155, 14).G) AND (PixelAt(155, 14).G = Meter.LowColor.G) AND
+        (PixelAt(170, 14).R = Meter.WarningColor.R) AND
         (PixelAt(179, 14).R = Meter.CriticalColor.R), 'Horizontal VU grows from left to right with the same zones');
       Check((PixelAt(213, 11).R = Meter.CriticalColor.R) AND (PixelAt(224, 11).R < 100),
         'Clip lamp lights only for the overloaded channel');
@@ -618,6 +946,12 @@ begin
     finally
       SDL_DestroySurface(Surface);
     end;
+    CheckClipBorder(214, 10, 214, 11);
+    Meter.Orientation:=goHorizontal;
+    Meter.Bounds:=GuiRect(60, 10, 122, 22);
+    CheckClipBorder(178, 14, 179, 14);
+    Meter.Orientation:=goVertical;
+    Meter.Bounds:=GuiRect(210, 10, 22, 122);
     Meter.ResetPeaks;
     Meter.Paint(Canvas);
     Surface:=SDL_RenderReadPixels(ARenderer, nil);
@@ -648,6 +982,21 @@ begin
     finally
       SDL_DestroySurface(Surface);
     end;
+    Meter.Enabled:=True;
+    Meter.ShowScale:=True;
+    Meter.ShowPeak:=False;
+    Meter.SegmentCount:=0;
+    Meter.Bounds:=GuiRect(250, 10, 10, 70);
+    Meter.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read compact continuous VU rendering');
+    try
+      Check((PixelAt(251, 20).R = Meter.CriticalColor.R) AND (PixelAt(258, 20).R < 100),
+        'Narrow meter gives both channels the space otherwise used for labels');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    CheckCustomBars;
   finally
     Meter.Free;
     Canvas.Free;
@@ -2559,6 +2908,49 @@ Canvas: TGuiSDL3Canvas;
     if NOT SDL_ReadSurfacePixel(S,X,Y,@C.R,@C.G,@C.B,@C.A) then raise Exception.Create('Read toolbar pixel');
     Result:=C.R;
   end;
+  procedure CheckDockedBar;
+  var
+    Palette: TGuiToolWindow;
+    Tools: TGuiIconToolBar;
+    Edge: TGuiAlign;
+    procedure CheckEdgePixel(X, Y: Integer; AEdge: TGuiAlign);
+    begin
+      if Edge = AEdge then Check(RedAt(X, Y) = 220, 'Dock divider faces the workspace')
+      else Check(RedAt(X, Y) = 40, 'Other three dock edges blend into the palette');
+    end;
+  begin
+    Palette:=TGuiToolWindow.Create;
+    try
+      SetStyleDrawable(Palette, sdsBackground, GuiColorDrawable(GuiColor(40, 40, 40)));
+      SetStyleColor(Palette, scsBorderColor, GuiColor(220, 220, 220));
+      Palette.BorderWidth:=1;
+      Tools:=TGuiIconToolBar.Create;
+      Palette.ClientPanel.Add(Tools);
+      Tools.Align:=gaClient;
+      SetStyleColor(Tools, scsBackgroundColor, GuiColor(70, 70, 70));
+      SetStyleColor(Tools, scsBorderColor, GuiColor(160, 160, 160));
+      for Edge:=gaTop to gaRight do
+      begin
+        Palette.DockTo(Edge);
+        Palette.Arrange(GuiRect(10, 10, 80, 60));
+        Palette.Paint(Canvas);
+        S:=SDL_RenderReadPixels(ARenderer, nil);
+        Check(Assigned(S), 'Read docked toolbar rendering');
+        try
+          CheckEdgePixel(50, 69, gaTop);
+          CheckEdgePixel(50, 10, gaBottom);
+          CheckEdgePixel(89, 40, gaLeft);
+          CheckEdgePixel(10, 40, gaRight);
+          Check((RedAt(88, 40) = 70) AND (RedAt(50, 68) = 70),
+            'Client toolbar paints its surface through the former inner frame');
+        finally
+          SDL_DestroySurface(S);
+        end;
+      end;
+    finally
+      Palette.Free;
+    end;
+  end;
 begin
   SDL_GetRenderScale(ARenderer,@SavedX,@SavedY);
   SDL_SetRenderScale(ARenderer,1,1);
@@ -2592,6 +2984,7 @@ begin
     finally
       SDL_DestroySurface(S);
     end;
+    CheckDockedBar;
   finally
     Bar.Free;
     Sep.Free;
@@ -3625,6 +4018,7 @@ begin
     Check(Assigned(Renderer), 'Software renderer');
     TestStylePixels(Renderer);
     TestStudioPixels(Renderer);
+    TestReorderConnectorPixels(Renderer);
     TestPrecisionControlPixels(Renderer);
     TestVUMeterPixels(Renderer);
     TestTimelinePixels(Renderer);
@@ -3673,6 +4067,7 @@ begin
     Event.motion.y:=40;
     Host.ProcessEvent(Event);
     Check(Host.Context.HoveredControl = Button, 'Mouse input converts to renderer coordinates');
+    TestDesktopPalette(Host, Window);
     TestTouchHost(Host,Window,Button);
     Event.motion.windowID:=SDL_GetWindowID(Window) + 1;
     Event.motion.x:=0;

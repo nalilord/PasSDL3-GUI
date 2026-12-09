@@ -162,6 +162,7 @@ procedure TestGeometry;
 var
   Meter: TClockMeter;
   Canvas: TMeterCanvas;
+  Colors: TGuiVUChannelColors;
 begin
   Meter:=TClockMeter.Create;
   Canvas:=TMeterCanvas.Create;
@@ -180,6 +181,28 @@ begin
     Meter.SegmentCount:=0;
     Meter.Paint(Canvas);
     Check(Canvas.ClipDepth = 0, 'Continuous horizontal mode renders');
+    Meter.ClipBorderStyle:=vcbsRectangle;
+    Meter.ShowClipBorder:=False;
+    Check(Meter.ClipBorderStyle = vcbsNone, 'Legacy border visibility hides the selected shape');
+    Meter.ShowClipBorder:=True;
+    Check(Meter.ClipBorderStyle = vcbsRectangle, 'Legacy border visibility restores the chosen shape');
+    Meter.ChannelWidths[1]:=9;
+    Colors:=Default(TGuiVUChannelColors);
+    Colors.ClipColor:=GuiColor(10, 20, 30);
+    Meter.ChannelColors[1]:=Colors;
+    Meter.ChannelCount:=1;
+    Meter.ChannelCount:=2;
+    Check((Meter.ChannelWidths[1] = 0) AND (Meter.ChannelColors[1].ClipColor.A = 0),
+      'New channels inherit meter appearance even after resizing the channel array');
+    Meter.ChannelWidth:=3E38;
+    Meter.ClipSize:=3E38;
+    Meter.ClipGap:=3E38;
+    Meter.ClipBorderWidth:=3E38;
+    Meter.ChannelBorderWidth:=3E38;
+    Meter.SegmentSize:=1E-20;
+    Meter.SegmentCount:=60;
+    Meter.Paint(Canvas);
+    Check(Canvas.ClipDepth = 0, 'Extreme finite appearance dimensions fit within the horizontal meter');
     Meter.Bounds:=GuiRect(0, 0, 2, 2);
     Meter.Paint(Canvas);
     Check(Canvas.ClipDepth = 0, 'Exhausted content padding restores clipping');

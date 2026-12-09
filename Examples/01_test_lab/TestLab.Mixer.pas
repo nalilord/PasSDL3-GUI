@@ -18,11 +18,15 @@ type
     FFaders: array[0..1] of TGuiSlider;
     FMutes: array[0..1] of TGuiSpeedButton;
     FReadouts: array[0..1] of TGuiLabel;
-    FHorizontal, FMultichannel: TGuiVUMeter;
+    FHorizontal, FMultichannel, FDisabledMeter: TGuiVUMeter;
     FAnimate: TGuiToggleSwitch;
+    FBorderStyle, FBorderColor, FBarSize, FPalette: TGuiComboBox;
+    function AddChoice(const ALabel: String; AX, AY, ALabelWidth, AWidth: Integer;
+      const AItems: array of String): TGuiComboBox;
     function AddControl(AClass: TMixerControlClass; AParent: TGuiControl; const ACaption: String;
       AX, AY, AWidth, AHeight: TGuiFloat): TGuiControl;
     procedure ResetPeaks(Sender: TGuiControl);
+    procedure AppearanceChanged(Sender: TGuiControl);
   public
     constructor Create; override;
     procedure UpdateDemo(ATicks: UInt64);
@@ -41,10 +45,21 @@ begin
   AParent.Add(Result);
 end;
 
+function TTestLabMixer.AddChoice(const ALabel: String; AX, AY, ALabelWidth, AWidth: Integer;
+  const AItems: array of String): TGuiComboBox;
+var
+  I: Integer;
+begin
+  AddControl(TGuiLabel, Self, ALabel, AX, AY, ALabelWidth, 24);
+  Result:=TGuiComboBox(AddControl(TGuiComboBox, Self, ALabel, AX + ALabelWidth, AY, AWidth, 24));
+  for I:=Low(AItems) to High(AItems) do Result.AddItem(AItems[I]);
+  Result.SelectedIndex:=0;
+  Result.OnSelect:=AppearanceChanged;
+end;
+
 constructor TTestLabMixer.Create;
 var
   Strip: TGuiControl;
-  Disabled: TGuiVUMeter;
   I: Integer;
 begin
   inherited Create;
@@ -70,9 +85,10 @@ begin
     AddControl(TGuiLabel, Strip, 'Gain', 12, 414, 44, 22).StyleClass:='Muted';
     AddControl(TGuiLabel, Strip, 'L / R', 100, 414, 34, 22).StyleClass:='Muted';
   end;
-  AddControl(TGuiLabel, Self, 'Horizontal / stereo', 370, 14, 550, 22).FontName:='inspector-heading';
-  FHorizontal:=TGuiVUMeter(AddControl(TGuiVUMeter, Self, 'Horizontal meter', 370, 46, 566, 92));
+  AddControl(TGuiLabel, Self, 'Stereo / continuous', 370, 14, 550, 22).FontName:='inspector-heading';
+  FHorizontal:=TGuiVUMeter(AddControl(TGuiVUMeter, Self, 'Horizontal meter', 370, 46, 566, 64));
   FHorizontal.Orientation:=goHorizontal;
+  FHorizontal.SegmentCount:=0;
   FHorizontal.Levels[0]:=-8;
   FHorizontal.Levels[1]:=-16;
   AddControl(TGuiLabel, Self, 'Four channels / peak hold + clip latch', 370, 158, 380, 22).FontName:='inspector-heading';
@@ -85,10 +101,14 @@ begin
   AddControl(TGuiLabel, Self, 'Peak hold: 1 second', 502, 300, 200, 22).StyleClass:='Muted';
   AddControl(TGuiLabel, Self, 'Clip light: latched', 502, 326, 200, 22).StyleClass:='Muted';
   AddControl(TGuiLabel, Self, 'Disabled', 716, 158, 196, 22).FontName:='inspector-heading';
-  Disabled:=TGuiVUMeter(AddControl(TGuiVUMeter, Self, 'Disabled meter', 716, 190, 76, 230));
-  Disabled.Levels[0]:=-9;
-  Disabled.Levels[1]:=-18;
-  Disabled.Enabled:=False;
+  FDisabledMeter:=TGuiVUMeter(AddControl(TGuiVUMeter, Self, 'Disabled meter', 716, 190, 76, 230));
+  FDisabledMeter.Levels[0]:=-9;
+  FDisabledMeter.Levels[1]:=-18;
+  FDisabledMeter.Enabled:=False;
+  FBarSize:=AddChoice('Bar size', 370, 120, 60, 142, ['Auto', 'Slim', 'Per channel']);
+  FPalette:=AddChoice('Bar colors', 600, 120, 72, 152, ['Standard', 'Cool', 'Per channel']);
+  FBorderStyle:=AddChoice('Clip border', 502, 356, 76, 126, ['None', 'Rectangle', 'Rounded']);
+  FBorderColor:=AddChoice('Border color', 502, 388, 76, 126, ['Theme', 'Black', 'Silver']);
   FAnimate:=TGuiToggleSwitch(AddControl(TGuiToggleSwitch, Self, 'Animate simulated levels', 370, 442, 310, 26));
   FAnimate.Checked:=True;
   AddControl(TGuiButton, Self, 'Reset peaks / clips', 706, 442, 230, 26).OnClick:=ResetPeaks;
@@ -116,6 +136,62 @@ begin
   end;
   for I:=0 to 3 do
     FMultichannel.SetLevel(I, -22 + 19 * Sin(Time * 1.8 + I * 0.9) + 5 * Sin(Time * 5.3 + I));
+end;
+
+procedure TTestLabMixer.AppearanceChanged(Sender: TGuiControl);
+const
+  WIDTHS: array[0..3] of Integer = (7, 13, 9, 15);
+var
+  I: Integer;
+  procedure Apply(AMeter: TGuiVUMeter);
+  var
+    Channel: Integer;
+    Colors: TGuiVUChannelColors;
+  begin
+    AMeter.ClipBorderStyle:=TGuiVUClipBorderStyle(FBorderStyle.SelectedIndex);
+    case FBorderColor.SelectedIndex of
+      1: AMeter.ClipBorderColor:=GuiColor(0, 0, 0);
+      2: AMeter.ClipBorderColor:=GuiColor(181, 190, 200);
+    else
+      AMeter.ClipBorderColor:=Default(TGuiColor);
+    end;
+    AMeter.ChannelWidth:=0;
+    AMeter.SegmentSize:=0;
+    AMeter.PeakThickness:=2;
+    AMeter.ClipSize:=4;
+    if FBarSize.SelectedIndex = 1 then
+    begin
+      AMeter.ChannelWidth:=6;
+      AMeter.SegmentSize:=4;
+      AMeter.PeakThickness:=1;
+      AMeter.ClipSize:=3;
+    end;
+    for Channel:=0 to AMeter.ChannelCount - 1 do
+    begin
+      if FBarSize.SelectedIndex = 2 then AMeter.ChannelWidths[Channel]:=WIDTHS[Channel MOD 4]
+      else AMeter.ChannelWidths[Channel]:=0;
+      Colors:=Default(TGuiVUChannelColors);
+      if FPalette.SelectedIndex > 0 then
+      begin
+        Colors.LowColor:=GuiColor(64, 183, 219);
+        Colors.WarningColor:=GuiColor(180, 161, 244);
+        Colors.CriticalColor:=GuiColor(244, 115, 154);
+        Colors.ClipColor:=Colors.CriticalColor;
+        if FPalette.SelectedIndex = 2 then
+          case Channel MOD 4 of
+            1: Colors.LowColor:=GuiColor(121, 205, 132);
+            2: Colors.LowColor:=GuiColor(113, 141, 237);
+            3: Colors.LowColor:=GuiColor(223, 152, 74);
+          end;
+      end;
+      AMeter.ChannelColors[Channel]:=Colors;
+    end;
+  end;
+begin
+  for I:=Low(FMeters) to High(FMeters) do Apply(FMeters[I]);
+  Apply(FHorizontal);
+  Apply(FMultichannel);
+  Apply(FDisabledMeter);
 end;
 
 procedure TTestLabMixer.ResetPeaks(Sender: TGuiControl);

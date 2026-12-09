@@ -48,9 +48,11 @@ build_and_run Tests/ListsCompatibilityTests.dpr ListsCompatibilityTests
 build_and_run Tests/PagesCompatibilityTests.dpr PagesCompatibilityTests
 build_and_run Tests/MenusCompatibilityTests.dpr MenusCompatibilityTests
 build_and_run Tests/BarsCompatibilityTests.dpr BarsCompatibilityTests
+build_and_run Tests/ToolWindowTests.dpr ToolWindowTests
 build_and_run Tests/DialogsCompatibilityTests.dpr DialogsCompatibilityTests
 bash "$task_root/Tests/run-category-import-tests.sh" "$platform"
 build_and_run Tests/CoreTests.dpr CoreTests
+build_and_run Tests/AtlasSamplingTests.dpr AtlasSamplingTests
 build_and_run Tests/SDLTests.dpr SDLTests
 build_and_run Examples/01_test_lab/TestLab.dpr TestLab -self-test
 build_and_run Examples/00_basic_window/BasicWindow.dpr BasicWindow -smoke-test

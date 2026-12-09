@@ -17,19 +17,22 @@ aggregate entry points, not implementation containers.
 | `PasSDL3.GUI.Controls.Buttons` | Button, delay/round/speed/toggle buttons, checkbox, radio button, and toggle switch |
 | `PasSDL3.GUI.Controls.Range` | Slider, range slider, knob, scrollbar, and their interaction types |
 | `PasSDL3.GUI.Controls.Progress` | Progress bar and activity indicator |
-| `PasSDL3.GUI.Controls.Lists` | List/check/switch/radio lists, wheel picker, tree, header, list view, item template, and combo box |
+| `PasSDL3.GUI.Controls.Lists` | List boxes and row reordering, wheel picker, tree, header, list view, item template, combo box, and image combo box |
+| `PasSDL3.GUI.Controls.ImageList` | Headerless image list box, column definitions, and cell action events |
+| `PasSDL3.GUI.Controls.Thumbnails` | Wrapping thumbnail list, item ownership, grid navigation, and activation |
 | `PasSDL3.GUI.Controls.Pages` | Tab button, page indicator, tab/page controls, pages, and tab item state |
 | `PasSDL3.GUI.Controls.Menus` | Menu items, menu/popup bars, dropdown button, and menu helpers |
-| `PasSDL3.GUI.Controls.Bars` | Toolbar, command bar, status bar, and separator |
-| `PasSDL3.GUI.Controls.Charts` | Dial gauge, scope, scope marker, and VU meter |
+| `PasSDL3.GUI.Controls.Bars` | Toolbar, icon toolbar, tool buttons and overflow menu, command bar, status bar, and separator |
+| `PasSDL3.GUI.Controls.Charts` | Dial gauge, scope, scope marker, multichannel VU meter, channel colors, and clip border styles |
 | `PasSDL3.GUI.Controls.Displays` | Segment display types, glyph masks, layout, and geometry rendering |
 | `PasSDL3.GUI.Controls.Timeline` | Timeline drawing, hit testing, gestures, snapping, scrolling, and edit history |
 | `PasSDL3.GUI.Timeline.Model` | Platform-independent tracks, clips, millisecond spans, media references, snapshots, and persistence |
-| `PasSDL3.GUI.Controls.Designer` | Composition drawing, selection, eight resize handles, snapping, zoom/pan, and edit history |
-| `PasSDL3.GUI.Designer.Model` | Platform-independent elements, bounds, layer ordering, appearance, snapshots, and persistence |
-| `PasSDL3.GUI.Controls.Dialogs` | Dialog, modal overlay, window modes/states, results, and title buttons |
+| `PasSDL3.GUI.Controls.Designer` | Composition drawing, ruler and guide interaction, selection, resize handles, snapping, zoom/pan, and edit history |
+| `PasSDL3.GUI.Designer.Model` | Platform-independent elements, bounds, layer ordering, guides, appearance, snapshots, and persistence |
+| `PasSDL3.GUI.Controls.Dialogs` | Dialogs, modal overlay, window modes, dockable tool windows, and the desktop peer contract |
 | `PasSDL3.GUI.Theme` / `.Theme.Files` | Theme data/application and optional INI persistence |
 | `PasSDL3.GUI.Host.SDL3` / adapters | SDL event, rendering, clipboard, font, and host integration |
+| `PasSDL3.GUI.Host.SDL3.Desktop` | Native SDL utility windows for detached palettes, cross-window dragging and redocking |
 
 Use `PasSDL3.GUI` in applications that want the complete public facade. Use the
 smallest owning unit in libraries, custom controls, and compile-boundary tests.

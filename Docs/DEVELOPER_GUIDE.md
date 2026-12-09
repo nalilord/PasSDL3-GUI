@@ -8,7 +8,7 @@ A native Pascal retained-mode GUI toolkit for SDL3 games, tools, menus, and HUDs
 Controls are persistent objects owned by their parent. The API is not Dear ImGui's
 per-frame immediate-mode API.
 
-The complete public facade exposes 64 visual control classes. See the
+The complete public facade exposes 70 visual control classes. See the
 [architecture and migration guide](ARCHITECTURE.md) for implementation owners,
 dependency rules, subclass/ownership contracts, and the public-field migration.
 
@@ -70,7 +70,7 @@ Meter.Levels[0]:=-12;           // decibels
 Meter.SetLinearLevel(1, 0.5);   // amplitude: approximately -6.02 dB
 ```
 
-The default scale is -60..0 dB, with green below -12, yellow from -12 to -3,
+The default scale is -60..0 dB, with green below -12, amber from -12 to -3,
 and red from -3 upward. `SetRange(MinDb, MaxDb)` changes the range atomically;
 `SetThresholds(WarningDb, CriticalDb)` changes the two zone boundaries.
 Ranges must be finite and strictly increasing; thresholds must be ordered and
@@ -98,15 +98,56 @@ and stack channels vertically. `ShowScale`, `ShowPeak`, and `ShowClip` independe
 control decorations. `SegmentCount=0` draws continuous bars; positive counts add
 segments separated by `SegmentGap`. `ChannelGap` separates channels, and `TickCount`
 sets scale divisions. Painting reduces overly dense segments/ticks and clamps
-gaps to available space. All drawing is clipped, including undersized controls.
+gaps to available space. The low band brightens toward the warning threshold.
+The same color transitions and peak marker apply to segmented and continuous bars.
+Compact meters drop the scale when its labels would crowd the channel lanes.
+All drawing is clipped, including undersized controls.
 Disabled bars use the theme's muted colour. Theme application preserves semantic
 `LowColor`, `WarningColor`, `CriticalColor`, and `PeakColor` overrides.
+
+| Meter part | Size and spacing in logical pixels | Colors |
+| --- | --- | --- |
+| Channel | `ChannelWidth` (0 fills available space), `ChannelWidths[I]` (0 follows the meter), `ChannelGap`, `ChannelBorderWidth` | `TrackColor`, `ChannelBorderColor`, `ChannelEdgeColor`, `UnlitColor` |
+| Level bands | `SegmentSize` sets the target segment pitch when segmented. Zero uses `SegmentCount`. `SegmentGap` sets the gap within each pitch. | `LowStartColor`, `LowColor`, `WarningColor`, `CriticalColor`, `SegmentGapColor` |
+| Held peak | `PeakThickness` (default 2) | `PeakColor` |
+| Clip light | `ClipSize` along the level axis (default 4), `ClipGap` (3), `ClipBorderWidth` (1), `ClipCornerRadius` (2) | `ClipColor`, `ClipOffColor`, `ClipBorderColor` |
+| Scale | `TickCount`, control font and padding | `ScaleColor` for labels, `TickColor` for marks |
+
+`ClipBorderStyle` accepts `vcbsNone` (default), `vcbsRectangle`, and `vcbsRounded`.
+`ShowClipBorder` toggles the last selected shape, initially rounded. An opaque black
+outline uses `GuiColor(0, 0, 0)`. For a flat low band, set `LowStartColor` and
+`LowColor` to the same color. Fixed-width channels are centered as a group and
+shrink to fit if necessary. Automatic channels share the remaining space.
+
+```pascal
+var
+  Colors: TGuiVUChannelColors;
+begin
+  Meter.ClipBorderStyle:=vcbsRectangle;
+  Meter.ClipBorderColor:=GuiColor(0, 0, 0);
+  Meter.ChannelWidths[0]:=10;
+  Colors:=Meter.ChannelColors[0];
+  Colors.LowColor:=GuiColor(64, 183, 219);
+  Meter.ChannelColors[0]:=Colors;
+end;
+```
+
+`ChannelColors[I]` overrides any of the low, warning, critical, peak and clip
+colors for one channel. An alpha of zero in that record inherits the meter
+setting. For derived colors such as `ClipBorderColor` and `UnlitColor`, alpha
+zero restores the automatic tint. The segment-gap and channel-edge colors are
+literal RGBA overlays, so alpha zero hides those details.
 
 Delphi XML accepts `<vumeter/>` with `channelCount`, `minDecibels`, `maxDecibels`,
 `warningDecibels`, `criticalDecibels`, `releaseRate`, `peakDecayRate`, `peakHoldTime`,
 `orientation`, `segmentCount`, `segmentGap`, `channelGap`, `tickCount`, `showScale`,
-`showPeak`, and `showClip`. `level` initializes every channel; `level0`, `level1`,
+`showPeak`, `showClip`, and `showClipBorder`. `level` initializes every channel; `level0`, `level1`,
 etc. override individual channels. Malformed numeric values are rejected.
+The appearance properties in the table use lower-camel-case XML attributes.
+Use `none`, `rectangle` or `rounded` for `clipBorderStyle`. An explicit style
+takes precedence over `showClipBorder`. Colors accept `#RRGGBB`, `#RRGGBBAA`
+or `auto`. Channel-specific widths and colors use zero-based suffixes, for
+example `channelWidth0="10"`, `lowColor1="#40B7DB"` and `clipBorderColor="#000000"`.
 
 ## Timeline and track editor
 
@@ -412,19 +453,32 @@ Ordinary geometry gestures preserve element objects. Undo, redo, paste,
 them through `Model.FindElement` instead of keeping raw pointers. IDs survive
 history but are regenerated on file load.
 
-`SaveToFile`/`LoadFromFile` and model stream methods use the versioned PASD1
-binary layout format, not AVDesigner's JSON format. They persist stage dimensions,
+`SaveToFile`/`LoadFromFile` and model stream methods write PASD2 for documents with guides and PASD1 for documents without guides. Both formats load. They persist stage dimensions,
 element order, names/captions, bounds, appearance, and edit flags. Selection,
 runtime IDs/tags, drawables, and stage background/view configuration are transient;
 reattach media resources after loading. Malformed/truncated input leaves the
 current document unchanged. Limits are 10,000 elements, 1 MB per string,
 1–1,000,000-unit element dimensions, and finite coordinates within ±1,000,000.
 
+Enable `ShowRulers` for scales in composition units. Drag from the top ruler
+for a horizontal guide, or from the left ruler for a vertical guide. Drag an
+existing guide to move it. Its position appears beside the line. Return it to
+its originating ruler to delete it, or press Escape to cancel. A completed
+guide edit creates one undo step. Pan and zoom preserve guide coordinates.
+
+For exact positions, use `Model.AddGuide(goVertical, 96.5)`,
+`Model.MoveGuide(Index, Position)` and `Model.DeleteGuide(Index)`. Enumerate
+`Model.Guides[0..GuideCount-1]`. Visible guides can align element edges and
+centres when `gdsGuides` is in `SnapOptions`. Alt temporarily bypasses snapping.
+`ShowGuides` controls guide visibility and interaction, and `GuideColor` sets
+their colour.
+
 Delphi XML can construct the initial document:
 
 ```xml
 <designer width="900" height="500" surfaceWidth="1920" surfaceHeight="1080"
-          gridSize="20" snapDistance="8" zoomToFit="true">
+          gridSize="20" snapDistance="8" zoomToFit="true" showRulers="true">
+  <guide orientation="vertical" position="96.5"/>
   <element name="Camera" x="100" y="100" width="1080" height="650"/>
   <element name="Title" kind="text" caption="Live programme"
            x="100" y="800" width="1000" height="100" selected="true"/>
@@ -471,7 +525,7 @@ override it. An executable-local `font.ttf` is another fallback.
 
 For a comprehensive interactive gallery, build
 [`Examples/01_test_lab/TestLab.dpr`](../Examples/01_test_lab/TestLab.dpr).
-The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 64-control
+The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 70-control
 coverage, manual checklists, automated scenarios, screenshots, and reports.
 
 ```sh
@@ -514,6 +568,74 @@ Include `PasSDL3.GUI.Clipboard.SDL3` to register the OS clipboard provider.
   is detected before layout/input/painting. For a nested update such as changing
   only `Bounds.Width`, copy the record, modify it, and assign `Bounds` back; see
   the [public-field migration](ARCHITECTURE.md#public-field-migration).
+
+## Icon toolbars and tool windows
+
+Use `TGuiIconToolBar` for a strip of flat command buttons. Each tool has a name
+for its tooltip and overflow menu. Supply a built-in glyph or a `TGuiDrawable`
+from your icon atlas. A positive `GroupIndex` makes sibling tools mutually
+exclusive. Set `Checkable` for an independent toggle. The overflow menu invokes
+the same tool and handler as a direct click.
+
+```pascal
+Palette:=TGuiToolWindow.Create;
+Workspace.Add(Palette);
+Palette.Title:='Editing tools';
+Palette.AllowedEdges:=[gaTop, gaLeft, gaRight];
+Palette.FloatingSize:=GuiSize(190, 60);
+Palette.DockTo(gaTop);
+
+Bar:=TGuiIconToolBar.Create;
+Bar.Align:=gaClient;
+Palette.ClientPanel.Add(Bar);
+Bar.AddTool('Move', gtgMove, 1).Down:=True;
+Bar.AddTool('Crop', gtgCrop, 1).OnClick:=CropClicked;
+```
+
+Use a panel with ordinary edge/client alignment as the workspace. A docked
+palette reserves `DockThickness` along its edge. Direct icon toolbars in its
+`ClientPanel` rotate for side docking. Drag the grip into the workspace to
+float, then drag the title bar onto a highlighted edge to dock. Escape cancels
+the drag. With the grip or title bar focused, Space or Enter toggles between
+floating and the last allowed dock. Applications can call `FloatAt` with
+workspace-local coordinates, or `DockTo` with an allowed edge.
+
+### Desktop floating
+
+Each palette starts with `FloatScope = gtfsWorkspace`. Set
+`Palette.FloatScope:=gtfsDesktop` to also allow a separate, borderless SDL
+utility window. Drag the grip across the workspace boundary and the palette
+follows the pointer onto the desktop while the button is held. Release to place
+it, or press Escape to restore its starting position. A release inside the
+workspace returns the palette there. Drag its skinned title bar to another display or back onto
+an edge in `AllowedEdges`. Set `AllowedEdges:=[]` for a free-floating palette.
+
+```pascal
+Palette.FloatScope:=gtfsDesktop;
+Palette.AllowedEdges:=[gaLeft, gaRight];
+Host.FloatOnDesktop(Palette, GuiPoint(DesktopX, DesktopY));
+```
+
+`FloatOnDesktop` accepts signed desktop coordinates in SDL window units and
+returns whether creation succeeded. `DesktopFloating` reports the current
+state. `DesktopWindowFor` returns the borrowed SDL window while detached.
+`DockTo` returns the same controls to their original workspace. Changing the
+scope back to `gtfsWorkspace` recalls a detached palette. On compositors such
+as Wayland, desktop placement is compositor-controlled. The focused palette's
+Space/Enter shortcut and `DockTo` provide explicit redocking.
+
+Pass SDL events from **all** windows to `Host.ProcessEvent` and call
+`Host.Render` each frame. Handle the main window's close request by its ID.
+The host routes palette input and close events and presents its desktop peers.
+A desktop palette has its own focus and popup context. Closing it hides it
+and preserves its contents. Set `Visible:=True` to reopen it in the workspace.
+Destroying the original workspace also destroys its detached palettes.
+
+Drawing uses an offscreen target on the main renderer, then copies the pixels
+to the utility window. This preserves application textures, font caches and
+custom control rendering across detachment, with one surface readback per
+visible desktop palette per frame. When reapplying a theme by traversing the
+main control tree, also apply it to any detached palettes.
 
 ## Editing, tooltips, scrolling, and fonts
 
@@ -568,6 +690,85 @@ popup. Highlights extend beneath the dimmed lane; text stays clear of the thumb.
 `TGuiListBox` supports wheel scrolling, thumb dragging, and Up/Down, Home/End,
 and PageUp/PageDown navigation. `ScrollY` and read-only `MaxScrollY` expose its
 offset and range; changing the selection keeps that row visible.
+
+Set `ReorderEnabled := True` on an unsorted list to drag rows within it.
+The insertion marker and optional connector appear only when dropping would change
+the row order. Holding near either edge scrolls the list. Escape or releasing outside cancels. Row reordering takes priority
+over `DragScrollEnabled`. The selection, associated object and check state
+follow their row. `OnReorder(Sender, AFromIndex, AToIndex)` runs after a move
+with the original and final zero-based indices, so a backing model can mirror
+the change. `InsertIndex` reports the preview gap from zero through item count,
+or −1 when there is no target. Enable `ShowReorderConnector` to outline the
+dragged row and link its centre to the marker. Allow 16 logical pixels to the
+right of the list for the connector. Delphi XML supports `reorderEnabled="true"`
+and `showReorderConnector="true"`.
+
+### Image list boxes
+
+`TGuiImageListBox` is a headerless list with configurable columns. Add any
+combination of visibility icons, padlocks, thumbnails, text, and badges, in
+display order. Positive widths are logical pixels. Columns with width zero
+share the remaining space. With no columns, the control displays the row names.
+
+```pascal
+Layers.AddColumn(gicVisibility, 22);
+Layers.AddColumn(gicLock, 22);
+Layers.AddColumn(gicImage, 50);
+Layers.AddColumn(gicText, 0);
+Layers.AddColumn(gicBadge, 40);
+Layers.Items.AddObject('Logo', LogoLayer);
+```
+
+`OnGetCell` supplies the presentation for each row and column. The text column
+defaults to the item name. Set `Cell.Image` to a borrowed drawable for a
+thumbnail, `Cell.Text` for a badge such as `×4`, and `Cell.Active` for the
+eye or padlock state. Use `Cell.Enabled := False` for a disabled cell.
+Image cells preserve the drawable’s aspect ratio inside a framed preview. Hidden layers in the designer dim the preview and caption.
+Keep presentation callbacks read-only and keep textures alive while in use.
+
+Visibility and lock columns are clickable by default. Set `Column.Clickable`
+to make another column interactive. Handle `OnCellClick` to update the model.
+Icon actions preserve selection. The body of a row supports normal selection,
+wheel scrolling and optional drag reordering. Use Up/Down to select a row,
+Left/Right to focus an action, and Space or Enter to activate it.
+
+Delphi XML accepts `imagelistbox` with `column` children. Each column accepts
+`kind` (visibility, lock, image, text or badge), `width` and `clickable`.
+The designer's Layers panel is a working example.
+
+![Image list showing visibility, locks, layer previews, names and stacking positions](images/test-lab-image-list-dark.png)
+
+### Thumbnail lists
+
+`TGuiThumbnailList` lays out images in a wrapping grid with captions below them.
+Set `ThumbnailWidth` and `ThumbnailHeight` to size the preview frames.
+`Fit` accepts `gifContain` (default), `gifCover`, or `gifStretch`. Use a
+square frame for icons or a wide frame for film stills.
+
+```pascal
+Gallery:=TGuiThumbnailList.Create;
+Parent.Add(Gallery);
+Gallery.Align:=gaClient;
+Gallery.ThumbnailWidth:=160;
+Gallery.ThumbnailHeight:=90;
+Gallery.AddItem('Lake mirror', Resources.ImageDrawable('lake')).Data:=Photo;
+Gallery.SelectedIndex:=0;
+```
+
+The list owns its items. The application owns the texture and the optional
+`Data` object. Captions, drawables, and data can be updated via `Items[Index]`.
+Use `DeleteItem` or `ClearItems` to remove entries. A selected item that is
+deleted clears the selection to `-1`. Connect `OnSelect` for selection changes
+and `OnActivate` for double-click or Enter. Wheel scrolling preserves selection.
+Arrow keys follow the grid, Home/End reach its endpoints, and Page Up/Down
+move by the viewport height. Only visible rows are drawn.
+
+Delphi XML accepts `<thumbnaillist thumbnailWidth="160" thumbnailHeight="90"
+selectedIndex="0"><item caption="Lake mirror"/></thumbnaillist>`. Assign the
+item drawables after loading. The **Thumbnail gallery** in the Test Lab shows
+how a collection selector and a size slider can drive the same list.
+
+![Test Lab thumbnail gallery with a selected still and collection sidebar](images/test-lab-thumbnails-studio.png)
 
 XML stack panels and toolbars accept `orientation` (`horizontal`/`vertical`),
 `spacing` and `autoSizeToContent`, preserving constructor defaults when omitted.
@@ -713,6 +914,38 @@ changes also cancel. Set `AutoRepeat=False` for one step per click.
 XML example: `<spinedit minValue="-20" maxValue="120" value="35" increment="5"
 wrap="true" editable="true" live="false" autoRepeat="true" repeatDelay="400"
 repeatInterval="75"/>`. Caption does not replace numeric text.
+
+### Image combo boxes
+
+The image combo (`TGuiImageComboBox`) uses the same `Items`, `SelectedIndex`,
+and selection events as a standard combo. Its closed field shows the selected
+thumbnail and title. The popup places a status badge beside the title and subtitle when there is room,
+and stacks the badge below them at narrower widths.
+Provide the presentation from your model in `OnGetItemDetails`. The control
+borrows drawables, so keep their textures alive while the picker uses them.
+
+![Scene picker showing four thumbnails, layer counts, status badges and a New scene action](images/test-lab-image-combo-dark.png)
+
+```pascal
+procedure TEditor.SceneDetails(Sender: TGuiControl; AIndex: Integer; var ADetails: TGuiImageComboDetails);
+begin
+  ADetails.Thumbnail:=Resources.ImageDrawable(Scenes[AIndex].PreviewName);
+  ADetails.Subtitle:=IntToStr(Scenes[AIndex].LayerCount) + ' layers';
+  if Scenes[AIndex].OnAir then
+  begin
+    ADetails.BadgeText:='PROGRAM';
+    ADetails.BadgeColor:=GuiColor(192, 55, 74);
+  end;
+end;
+```
+
+Set `ItemHeight` for the preview rows, `DetailFontName` for the subtitle and
+badge, and `DropDownWidth` for a popup wider than the field. Set `ActionCaption`
+and `OnAction` to add a pinned footer. The footer also works with an empty list.
+With the popup open, End highlights the footer, Enter activates it and Escape
+cancels. The action handler can add and select a new item after the popup closes.
+
+### Combo box selection and navigation
 
 `TGuiComboBox.Items` supports direct and batched string-list changes. Selection
 follows its row through inserts, deletes, moves, exchanges and sorting, including
@@ -972,9 +1205,11 @@ Minimize requires a title bar and collapses the window to it, hiding the client
 and bottom buttons while retaining an accessible restore action. Restore keeps
 the previous normal/maximized state and restores eligible child focus. Maximize
 fills the parent and follows its size; restoring returns to the saved normal
-bounds. These states require window mode and `Align = gaNone`, but maximize does
-not require interactive resizing. OS-native windows/taskbar integration remains
-outside this SDL-drawn dialog implementation.
+bounds. These states require window mode and `Align = gaNone`. Maximizing
+also works with fixed-size dialogs. For a palette that can move onto another
+monitor, use a `TGuiToolWindow` with desktop floating enabled.
+See [desktop floating](#desktop-floating).
+
 Thumb proportions use the actual visible content height, excluding padding and
 headers, rather than the track length. Resizing these controls clamps obsolete
 scroll offsets during painting. The shared `GuiScrollTrackRect` and

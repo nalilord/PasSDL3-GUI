@@ -302,7 +302,7 @@ var
 begin
   inherited Create;
   Bounds:=GuiRect(0,0,32,32);
-  Padding:=GuiBox(4);
+  Padding:=GuiBoxLTRB(4, 1, 4, 1);
   StyleClass:='Quiet';
   BackgroundColor:=GuiColor(0,0,0,0);
   BorderColor:=GuiColor(0,0,0,0);

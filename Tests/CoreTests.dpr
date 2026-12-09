@@ -16,6 +16,20 @@ uses
   PasSDL3.GUI.Renderer.Canvas;
 
 type
+  TImageListProbe = class
+  private
+    FCalls, FRow: Integer;
+    FKind: TGuiImageListColumnKind;
+  public
+    procedure GetCell(Sender: TGuiControl; ARow: Integer; AColumn: TGuiImageListColumn; var ACell: TGuiImageListCell);
+    procedure Click(Sender: TGuiControl; ARow: Integer; AColumn: TGuiImageListColumn);
+  end;
+  TListReorderProbe = class
+  private
+    FCalls, FSource, FDestination: Integer;
+  public
+    procedure Moved(Sender: TGuiControl; AFromIndex, AToIndex: Integer);
+  end;
   TTabMutationProbe = class
   public
     procedure DeleteFirst(Sender: TGuiControl; const Event: TGuiEvent);
@@ -49,6 +63,7 @@ type
     property ClosedOnSelect: Boolean read FClosedOnSelect write FClosedOnSelect;
     procedure Selected(Sender: TGuiControl);
     procedure Accepted(Sender: TGuiControl);
+    procedure ImageDetails(Sender: TGuiControl; AIndex: Integer; var ADetails: TGuiImageComboDetails);
     procedure ReplaceItems(Sender: TGuiControl; const Event: TGuiEvent);
   end;
   TSpinModificationProbe = class
@@ -3522,6 +3537,13 @@ begin
     end;
     GuiApplyTheme(A,GuiDarkTheme);
     Check(A.Padding.Left=4,'Theme preserves compact toolbar padding');
+    A.Bounds:=GuiRect(0, 0, 97, 20);
+    A.Icon:=Default(TGuiDrawable);
+    A.Caption:='Untagged';
+    GuiApplyTheme(A, GuiStudioTheme);
+    A.Paint(Canvas);
+    Check((Canvas.LastText = A.Caption) AND (Canvas.LastTextRect.Height >= 18),
+      'Compact inspector speed button leaves room for caption descenders');
     Sep:=TGuiSeparator.Create;
     Sep.Bounds:=GuiRect(0,0,10,32);
     Sep.Orientation:=goVertical;
@@ -4281,6 +4303,14 @@ begin
   Order:=Order+'A';
   Check(NOT TGuiComboBox(Sender).DroppedDown,'Combo acceptance callback observes closed popup');
   if Mode=4 then Sender.Free;
+end;
+
+procedure TComboStateProbe.ImageDetails(Sender: TGuiControl; AIndex: Integer; var ADetails: TGuiImageComboDetails);
+begin
+  Check((AIndex >= 0) AND (AIndex < TGuiComboBox(Sender).Items.Count), 'Image combo requests details for a real row');
+  ADetails.Thumbnail:=GuiImageDrawable(Pointer(NativeUInt(1)), GuiRect(0, 0, 160, 90));
+  ADetails.Subtitle:='5 layers';
+  if AIndex = 0 then ADetails.BadgeText:='LIVE';
 end;
 
 procedure TComboStateProbe.ReplaceItems(Sender: TGuiControl; const Event: TGuiEvent);
@@ -6305,6 +6335,101 @@ begin
   end;
 end;
 
+procedure TestImageCombo;
+var
+  Context: TGuiContext;
+  Combo: TGuiImageComboBox;
+  Probe: TComboStateProbe;
+  Canvas: TTestCanvas;
+  R: TGuiRect;
+  E: TGuiEvent;
+  procedure Key(ACode: Integer);
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=gekKeyDown;
+    E.KeyCode:=ACode;
+    Combo.HandleEvent(E);
+  end;
+  procedure Click(AX, AY: TGuiFloat);
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=gekMouseDown;
+    E.Button:=gmbLeft;
+    E.Position:=GuiPoint(AX, AY);
+    Combo.HandleEvent(E);
+  end;
+begin
+  Context:=TGuiContext.Create;
+  Probe:=TComboStateProbe.Create;
+  Canvas:=TTestCanvas.Create;
+  try
+    Context.Resize(380, 240);
+    Combo:=TGuiImageComboBox.Create;
+    Context.Root.Add(Combo);
+    Combo.Bounds:=GuiRect(255, 190, 110, 30);
+    Combo.ItemHeight:=60;
+    GuiApplyTheme(Combo, GuiStudioTheme);
+    Check(Combo.ItemHeight = 60, 'Image combo preserves configured thumbnail height on theme changes');
+    Combo.ActionCaption:='+ New';
+    Combo.OnAction:=Probe.Accepted;
+    Combo.OnGetItemDetails:=Probe.ImageDetails;
+    Combo.DroppedDown:=True;
+    R:=Combo.PopupBounds;
+    Click(R.Left + 20, R.Top + R.Height / 2);
+    Check((Probe.Accepts = 1) AND (Combo.SelectedIndex = -1) AND NOT Combo.DroppedDown, 'Empty picker footer accepts a pointer click');
+    Combo.AddItem('Live');
+    Combo.AddItem('Talk');
+    Combo.AddItem('Starting');
+    Combo.AddItem('Ending');
+    Combo.Paint(Canvas);
+    Check((Canvas.ImageCount = 1) AND (Canvas.LastText = 'Live'), 'Collapsed image combo paints only the selected preview and title');
+    Combo.DroppedDown:=True;
+    R:=Combo.PopupBounds;
+    Check((R.Width = 344) AND (R.Left = 36) AND (R.Top < Combo.Bounds.Top) AND (Combo.VisibleItemCount = 2),
+      'Wide popup shifts on screen and reserves the footer when opening upward');
+    Combo.PaintOverlay(Canvas);
+    Check((Canvas.ImageCount = 3) AND (Canvas.TextDrawCount = 7) AND (Canvas.LastText = '+ New') AND (Canvas.ClipDepth = 0),
+      'Popup paints visible thumbnails, titles, subtitles, optional badge and footer');
+    Key($4000004D);
+    Key(13);
+    Check((Probe.Accepts = 2) AND (Combo.SelectedIndex = 0) AND NOT Combo.DroppedDown, 'End and Enter invoke the footer without changing selection');
+    Combo.DroppedDown:=True;
+    Key($4000004D);
+    Key($40000052);
+    Key(27);
+    Check((Combo.SelectedIndex = 0) AND (Probe.Accepts = 2), 'Escape cancels the last row preview');
+    Combo.DroppedDown:=True;
+    E:=Default(TGuiEvent);
+    E.Kind:=gekMouseWheel;
+    E.Delta:=GuiPoint(0, -10);
+    Combo.HandleEvent(E);
+    Click(R.Left + 15, R.Top + Combo.ItemHeight + 10);
+    Check((Combo.SelectedIndex = 3) AND (Probe.Accepts = 2), 'Wide scrolled rows accept a click outside the anchor width');
+    Combo.DroppedDown:=True;
+    Click(R.Left + R.Width - 4, R.Top + R.Height - 8);
+    Check((Combo.SelectedIndex = 3) AND (Probe.Accepts = 3), 'Pinned footer remains clickable below the scrollbar');
+    Combo.ActionCaption:='';
+    Combo.Items.Clear;
+    Combo.DroppedDown:=True;
+    Check(NOT Combo.DroppedDown, 'Empty picker with no footer stays closed');
+    Combo.AddItem('Live');
+    Combo.DroppedDown:=True;
+    R:=Combo.PopupBounds;
+    Combo.PaintOverlay(Canvas);
+    Check((Canvas.LastText = 'LIVE') AND (Canvas.LastTextRect.Left > R.Left + R.Width / 2),
+      'A wide image combo keeps the status badge at the trailing edge');
+    Combo.DropDownWidth:=120;
+    R:=Combo.PopupBounds;
+    Combo.PaintOverlay(Canvas);
+    Check((Canvas.LastText = 'LIVE') AND (Canvas.LastTextRect.Top > R.Top + Combo.ItemHeight / 2) AND (Canvas.ClipDepth = 0),
+      'A narrow image combo stacks its status beneath the text');
+  finally
+    Context.Free;
+    Canvas.Free;
+    Probe.Free;
+  end;
+end;
+
 procedure TestComboLayout;
 var Context: TGuiContext;
 C: TGuiComboBox;
@@ -7550,8 +7675,22 @@ var
   RootMenu, SubMenu, Toggle: TGuiMenuItem;
   Probe: TProbe;
   Canvas: TTestCanvas;
+  MenuStyle: TGuiStyle;
   Event: TGuiEvent;
   I: Integer;
+  procedure Hover(X, Y: TGuiFloat);
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekMouseMove;
+    Event.Position:=GuiPoint(X, Y);
+    Context.ProcessEvent(Event);
+  end;
+  function HighlightCount: Integer;
+  begin
+    Canvas.ImageCount:=0;
+    Menu.PaintOverlay(Canvas);
+    Result:=Canvas.ImageCount;
+  end;
   procedure Click(X, Y: TGuiFloat);
   begin
     Event:=Default(TGuiEvent);
@@ -7572,6 +7711,10 @@ begin
     Menu:=TGuiMenuBar.Create;
     Menu.Bounds:=GuiRect(10, 10, 400, 30);
     Context.Root.Add(Menu);
+    MenuStyle:=Menu.Style;
+    MenuStyle.CheckedBackground:=GuiImageDrawable(Pointer(1), GuiRect(0, 0, 4, 4));
+    MenuStyle.Selection:=GuiImageDrawable(Pointer(1), GuiRect(0, 0, 4, 4));
+    Menu.Style:=MenuStyle;
     RootMenu:=Menu.AddMenu('File');
     RootMenu.Add('Disabled', Probe.MenuClick).Enabled:=False;
     RootMenu.AddSeparator;
@@ -7579,15 +7722,23 @@ begin
     Toggle.AutoCheck:=True;
     SubMenu:=RootMenu.Add('Submenu');
     SubMenu.Add('Run', Probe.MenuClick);
+    Menu.Paint(Canvas);
+    Check(Canvas.ImageCount = 0, 'Idle menu has no latched root highlight');
     Click(20, 20);
+    Menu.Paint(Canvas);
+    Check(Canvas.ImageCount = 1, 'Open root paints its active highlight');
     Check(Context.Root.HitTestOverlay(GuiPoint(20, 60)) = Menu, 'Menu popup participates in overlay hit testing');
     Click(20, 55);
     Check((Probe.MenuClicks = 0) AND (Context.Root.HitTestOverlay(GuiPoint(20, 60)) = Menu),
       'Disabled menu command neither activates nor dismisses');
+    Check(Menu.HoveredIndex = -1, 'Pointer in popup clears hover on the root label');
     Key(Menu, $40000051);
     Key(Menu, 13);
     Check(Toggle.Checked AND (Probe.MenuClicks = 1), 'Keyboard skips disabled items and separators and toggles command');
     Check(Menu.HitTestOverlay(GuiPoint(20, 60)) = nil, 'Command closes popup before returning');
+    Canvas.ImageCount:=0;
+    Menu.Paint(Canvas);
+    Check((Menu.SelectedIndex = 0) AND (Canvas.ImageCount = 0), 'Invoked menu remembers keyboard root without painting it active');
     Click(20, 20);
     Key(Menu, $4000004D);
     Key(Menu, $4000004F);
@@ -7624,7 +7775,14 @@ begin
     SubMenu:=RootMenu.Add('Nested');
     SubMenu.Add('Execute', Probe.MenuClick);
     Click(20, 20);
+    Hover(20, 55);
+    Check((Menu.HitTestOverlay(GuiPoint(260, 60)) = Menu) AND (HighlightCount = 1), 'Hover opens submenu with just its parent highlighted');
     Click(20, 55);
+    Check((HighlightCount = 1) AND (Probe.MenuClicks = 3), 'Clicking the highlighted submenu leaves its children unselected');
+    Hover(260, 60);
+    Check(HighlightCount = 2, 'Entering a child row highlights it');
+    Hover(20, 55);
+    Check(HighlightCount = 1, 'Returning to parent clears the child highlight');
     Click(260, 60);
     Check(Probe.MenuClicks = 4, 'Mouse opens submenu and invokes its command');
     Menu.AddMenu('Disabled root').Enabled:=False;
@@ -7956,6 +8114,184 @@ begin
   end;
 end;
 
+procedure TListReorderProbe.Moved(Sender: TGuiControl; AFromIndex, AToIndex: Integer);
+begin
+  Inc(FCalls);
+  FSource:=AFromIndex;
+  FDestination:=AToIndex;
+end;
+
+procedure TImageListProbe.GetCell(Sender: TGuiControl; ARow: Integer; AColumn: TGuiImageListColumn; var ACell: TGuiImageListCell);
+begin
+  case AColumn.Kind of
+    gicVisibility: ACell.Active:=ARow = 0;
+    gicLock: ACell.Enabled:=ARow <> 1;
+    gicImage:
+    begin
+      ACell.Image:=GuiImageDrawable(Pointer(NativeUInt(1)), GuiRect(0, 0, 16, 9));
+      ACell.Enabled:=ARow <> 1;
+    end;
+    gicBadge: ACell.Text:='x4';
+  end;
+end;
+
+procedure TImageListProbe.Click(Sender: TGuiControl; ARow: Integer; AColumn: TGuiImageListColumn);
+begin
+  Inc(FCalls);
+  FRow:=ARow;
+  FKind:=AColumn.Kind;
+end;
+
+procedure TestImageList;
+var Context: TGuiContext;
+    List: TGuiImageListBox;
+    Probe: TImageListProbe;
+    Canvas: TTestCanvas;
+    I: Integer;
+  procedure PointerAt(AKind: TGuiEventKind; X, Y: Single);
+  var Event: TGuiEvent;
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=AKind;
+    Event.Button:=gmbLeft;
+    Event.Position:=GuiPoint(X, Y);
+    Context.ProcessEvent(Event);
+  end;
+  procedure ClickAt(X, Y: Single);
+  begin
+    PointerAt(gekMouseDown, X, Y);
+    PointerAt(gekMouseUp, X, Y);
+  end;
+begin
+  Context:=TGuiContext.Create;
+  Probe:=TImageListProbe.Create;
+  Canvas:=TTestCanvas.Create;
+  try
+    List:=TGuiImageListBox.Create;
+    Context.Resize(300, 240);
+    Context.Root.Add(List);
+    List.Bounds:=GuiRect(0, 0, 200, 104);
+    List.ItemHeight:=32;
+    GuiApplyTheme(List, GuiStudioTheme);
+    Check(List.ItemHeight = 32, 'Image list row height survives theme changes');
+    List.Padding:=GuiBox(4);
+    List.AddColumn(gicVisibility, 20);
+    List.AddColumn(gicLock, 20);
+    List.AddColumn(gicImage, 44);
+    List.AddColumn(gicText, 0);
+    List.AddColumn(gicBadge, 30).Clickable:=True;
+    List.OnGetCell:=Probe.GetCell;
+    List.OnCellClick:=Probe.Click;
+    List.ReorderEnabled:=True;
+    for I:=0 to 6 do List.AddItem(IntToStr(I));
+    List.Paint(Canvas);
+    Check((Canvas.ImageCount = 3) AND (Canvas.LastText = 'x4') AND (Canvas.ClipDepth = 0), 'Visible image list rows draw previews and clipped badges');
+    Check((List.MouseCursorAt(GuiPoint(10, 48)) = gmcHand) AND (List.MouseCursorAt(GuiPoint(30, 48)) <> gmcHand),
+      'Only enabled action cells show the action cursor');
+    ClickAt(10, 48);
+    Check((Probe.FCalls = 1) AND (Probe.FKind = gicVisibility) AND (Probe.FRow = 1) AND (List.SelectedIndex = 0),
+      'Visibility acts on the clicked row independently of selection');
+    ClickAt(30, 48);
+    Check(Probe.FCalls = 1, 'Disabled action cell ignores clicks');
+    PointerAt(gekMouseDown, 10, 48);
+    PointerAt(gekMouseMove, 10, 80);
+    PointerAt(gekMouseUp, 10, 80);
+    Check((Probe.FCalls = 1) AND (List.Items[0] = '0') AND (List.InsertIndex = -1), 'Dragging an icon does not reorder or activate it');
+    List.ScrollY:=64;
+    ClickAt(166, 18);
+    Check((Probe.FCalls = 2) AND (Probe.FRow = 2) AND (Probe.FKind = gicBadge), 'Trailing badge is interactive after scrolling');
+    List.Bounds:=GuiRect(0, 0, 260, 104);
+    ClickAt(226, 18);
+    Check(Probe.FCalls = 3, 'Flexible name column keeps the badge aligned after resize');
+    List.ScrollY:=0;
+    ClickAt(95, 78);
+    Check(List.SelectedIndex = 2, 'Row body selects normally');
+    Key(List, $4000004F);
+    Key(List, $4000004F);
+    Key(List, 32);
+    Check((Probe.FCalls = 4) AND (Probe.FRow = 2) AND (Probe.FKind = gicLock), 'Keyboard can reach the lock action on the selected row');
+    PointerAt(gekMouseDown, 10, 46);
+    List.Items.Delete(0);
+    PointerAt(gekMouseUp, 10, 46);
+    Check(Probe.FCalls = 4, 'Removing a row cancels an outstanding cell action');
+    PointerAt(gekMouseDown, 55, 16);
+    PointerAt(gekMouseMove, 55, 82);
+    PointerAt(gekMouseUp, 55, 82);
+    Check(List.Items[1] = '1', 'Thumbnail drags use normal row reordering');
+  finally
+    Context.Free;
+    Canvas.Free;
+    Probe.Free;
+  end;
+end;
+
+procedure TestListReordering;
+var Context: TGuiContext;
+    List: TGuiCheckListBox;
+    Probe: TListReorderProbe;
+    Ref: TObject;
+    procedure PointerAt(AKind: TGuiEventKind; X, Y: Single);
+    var Event: TGuiEvent;
+    begin
+      Event:=Default(TGuiEvent);
+      Event.Kind:=AKind;
+      Event.Button:=gmbLeft;
+      Event.Position:=GuiPoint(X, Y);
+      Context.ProcessEvent(Event);
+    end;
+begin
+  Context:=TGuiContext.Create;
+  Probe:=TListReorderProbe.Create;
+  Ref:=TObject.Create;
+  try
+    Context.Resize(300, 240);
+    List:=TGuiCheckListBox.Create;
+    List.Bounds:=GuiRect(0, 0, 180, 110);
+    List.Padding:=GuiBox(4);
+    List.ItemHeight:=24;
+    Context.Root.Add(List);
+    Check(NOT List.ReorderEnabled, 'List reordering is opt-in');
+    List.ReorderEnabled:=True;
+    List.Items.AddObject('Same', Ref);
+    List.AddItem('Two');
+    List.AddItem('Same');
+    List.Checked[0]:=True;
+    List.OnReorder:=Probe.Moved;
+    PointerAt(gekMouseDown, 40, 15);
+    PointerAt(gekMouseMove, 40, 76);
+    Check((List.InsertIndex = 3) AND (List.Items.Objects[0] = Ref), 'Insert marker previews the final gap without moving the row');
+    PointerAt(gekMouseUp, 40, 76);
+    Check((List.Items.Objects[2] = Ref) AND List.Checked[2] AND (List.SelectedIndex = 2) AND
+      (Probe.FCalls = 1) AND (Probe.FSource = 0) AND (Probe.FDestination = 2), 'Drop moves row identity, check state and selection together');
+    PointerAt(gekMouseDown, 40, 65);
+    PointerAt(gekMouseMove, 40, 5);
+    PointerAt(gekMouseUp, 40, 5);
+    Check((List.Items.Objects[0] = Ref) AND (Probe.FCalls = 2), 'Upward drop moves before the first row');
+    PointerAt(gekMouseDown, 40, 15);
+    PointerAt(gekMouseMove, 40, 21);
+    PointerAt(gekMouseUp, 40, 21);
+    Check(List.Checked[0] AND (Probe.FCalls = 2), 'Dragging back to the same slot neither toggles nor reorders');
+    PointerAt(gekMouseDown, 40, 15);
+    PointerAt(gekMouseMove, 40, 70);
+    Key(List, 27);
+    PointerAt(gekMouseUp, 40, 70);
+    Check((List.InsertIndex = -1) AND (Probe.FCalls = 2), 'Escape cancels a row drag');
+    PointerAt(gekMouseDown, 40, 15);
+    PointerAt(gekMouseMove, 230, 95);
+    PointerAt(gekMouseUp, 230, 95);
+    Check((List.Items.Objects[0] = Ref) AND (Probe.FCalls = 2), 'Releasing outside the list cancels the drop');
+    PointerAt(gekMouseDown, 40, 15);
+    PointerAt(gekMouseMove, 40, 70);
+    List.Items.Delete(0);
+    PointerAt(gekMouseUp, 40, 70);
+    Check((List.InsertIndex = -1) AND (Probe.FCalls = 2), 'External item changes invalidate a pending reorder');
+  finally
+    Context.Free;
+    Ref.Free;
+    Probe.Free;
+  end;
+end;
+
 procedure TestListBoxScrolling;
 var
   Context: TGuiContext;
@@ -8256,6 +8592,7 @@ begin
     TestSpinModification;
     TestComboState;
     TestComboLayout;
+    TestImageCombo;
     TestComboKeyboard;
     TestComboEditing;
     TestComboCompletion;
@@ -8284,6 +8621,8 @@ begin
     TestWindowButtons;
     TestWrapping;
     TestGraphemeEditing;
+    TestImageList;
+    TestListReordering;
     TestListBoxScrolling;
     TestCore;
     TestEditing;

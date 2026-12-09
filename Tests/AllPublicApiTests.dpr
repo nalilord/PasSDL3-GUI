@@ -18,7 +18,7 @@ type
   end;
 
 const
-  CONTROL_CLASSES: array[0..63] of TGuiControlClass = (
+  CONTROL_CLASSES: array[0..69] of TGuiControlClass = (
     TGuiControl,
     TGuiContainer,
     TGuiPanel,
@@ -33,6 +33,8 @@ const
     TGuiValueLabel,
     TGuiEdit,
     TGuiListBox,
+    TGuiImageListBox,
+    TGuiThumbnailList,
     TGuiWheelPicker,
     TGuiRadioGroup,
     TGuiMemo,
@@ -58,6 +60,9 @@ const
     TGuiDialog,
     TGuiModalOverlay,
     TGuiToolBar,
+    TGuiToolButton,
+    TGuiIconToolBar,
+    TGuiToolWindow,
     TGuiCommandBar,
     TGuiSplitter,
     TGuiSlider,
@@ -74,6 +79,7 @@ const
     TGuiScope,
     TGuiSpinEdit,
     TGuiComboBox,
+    TGuiImageComboBox,
     TGuiDropDownButton,
     TGuiPageIndicator,
     TGuiTabControl,

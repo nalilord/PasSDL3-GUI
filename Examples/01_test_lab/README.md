@@ -1,7 +1,7 @@
 # GUI Test Lab
 
 An interactive test application built with the GUI framework itself. It includes
-all **64 visual control classes** exported by the aggregate API and implemented
+all **70 visual control classes** exported by the aggregate API and implemented
 across `PasSDL3.GUI.Core`, `Context`, and the category units,
 including the base container/control classes and context rendering layers.
 Tree nodes, scope markers, resources, fonts, and context behavior are also exercised.
@@ -21,6 +21,12 @@ Tabs & menus also demonstrates `TGuiSpeedButton`: Grid/List share a positive
 `AllowAllUp` permits deselecting a grouped button. Try Space/Enter after tabbing
 to a tool, and the search edit beside the toolbar separator.
 
+On Tabs & menus, narrow **Workspace width** to move commands into the overflow menu.
+With **Allow desktop floating** checked, drag the dotted grip past the workspace boundary
+to move **Editing tools** as a desktop window. Drag its title bar to another monitor
+or back onto a workspace edge. Clear the checkbox to keep the palette inside the
+workspace. **Restore tools** reopens it at the top.
+
 The same gallery has standalone `TGuiTabButton` examples beside the integrated
 tab control. These show icon/caption and disabled states; arrow keys wrap through
 enabled peers. Use `Down`/`OnChange` to connect these tabs to application content.
@@ -28,6 +34,21 @@ enabled peers. Use `Down`/`OnChange` to connect these tabs to application conten
 Radio buttons on Buttons & states support arrow-key selection within their
 `GroupName`, skipping hidden/disabled peers. Programmatic `Checked := True`
 now enforces the same exclusivity as clicking, and `OnChange` logs transitions.
+
+On **Lists & selection**, drag a row in the first list. Release at the marker
+to insert it, or hold near an edge to scroll. Toggle **Show drag connector** below
+the list to compare the two marker styles. **Composition designer** uses the
+same gesture in **Layers** to change stacking order. The Layers panel uses
+`TGuiImageListBox`. Click the eye or padlock to change just that layer, or
+drag the thumbnail or name to reorder it. The badge shows the stacking position. Drag a guide from either
+ruler, move it across the canvas, then try Undo and Redo. Returning it to its
+ruler deletes it.
+
+On **Composition designer**, open **Scene** above **Layers** to switch between
+Live, Talk, Starting, and Ending. The canvas and layer list follow the selection.
+Try deleting a layer in Talk, switching to Live, then returning to Talk and
+choosing **Undo**. The count in the picker follows your edits. **+ New scene**
+opens an empty canvas where you can load a previously saved layout.
 
 Scroll to the bottom of Lists & selection for `TGuiRadioGroup`, a full-row,
 scrollable option group. Click the caption or indicator, navigate with arrows or
@@ -72,7 +93,9 @@ bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Linux64
 ./Bin/Linux64/TestLab
 ```
 
-No image assets are needed: SDL generates the test atlas. Font discovery and
+The thumbnail gallery and Composition designer share the bundled, generated stills in `Assets/Stills.bmp`.
+When distributing the executable separately, copy that file beside it. The
+gallery uses the built-in scene previews when the sample file is absent. Font discovery and
 `PASSDL3_GUI_FONT` work as in the other examples. The initial window is 1280x900;
 its minimum is 1000x760. Each gallery section scrolls to expose its lower samples,
 and scrolls horizontally when the window is narrow.
@@ -85,12 +108,12 @@ toggle inactive bars, lamp test, and disabled rendering. Try `12:34:56` with eig
 cells or `-23.5` with four. Overflow shows dashes. The nine-segment variant adds
 two centre vertical bars to the seven-segment layout.
 
-**Composition designer** is a 1920x1080 stage with two camera
-placeholders, a lower third, and text layers. Select and move layers, drag the
+**Composition designer** starts on Talk, a 1920x1080 stage with two camera
+stills, a lower third, and text layers. Select and move layers, drag the
 eight handles, marquee-select, and test grid/magnetic snapping. Shift+resize
 keeps aspect ratio; Alt bypasses snapping; Ctrl+wheel zooms and middle-drag pans.
 The layer inspector supplies ordering, locking, visibility, and overlap commands.
-Save/Load use `designer-layout.pasd` beside the executable. The toolbar and
+Save/Load write or read the active scene using `designer-layout.pasd` beside the executable. The toolbar and
 inspector belong to the demo; the reusable control is just the design surface.
 The VCL AVDesigner sources remain untouched and are not a dependency.
 
@@ -105,12 +128,18 @@ outlines, and the fixed time display retains millisecond precision. The
 instructions below the editor explain mouse and keyboard gestures. Demo media is
 synthetic and needs no decoder. The existing AVDesigner project is not a dependency.
 
-**VU meters & mixer** remains available in the sidebar. Its stereo strips have gain faders and
-mute buttons; raising gain can latch the red clip lights. **Reset peaks / clips**
-clears those lights and resets peak markers. The gallery also shows horizontal,
-four-channel, and disabled meters. **Animate simulated levels** controls the
-generated demonstration signal; no audio device is used. Body release, held peaks,
-and decay continue toward the last supplied level when signal generation stops.
+**VU meters & mixer** pairs segmented channel strips with a continuous stereo
+meter. Choose **Per channel** under **Bar size** and **Bar colors** to see
+individual widths and colors on the four-channel meter. Compare **Rectangle**
+and **Rounded** under **Clip border**, then switch **Border color** from
+**Theme** to **Black**. Raise a gain fader to latch a clip light and use
+**Reset peaks / clips** to clear it. Turn off **Animate simulated levels** to
+pause the generated signal while comparing appearances.
+
+**Thumbnail gallery** shows 16 captioned stills. Select a collection, resize
+its previews, and navigate with the arrow keys. Double-click a still or press
+Enter to open the larger preview. The collection sidebar and size slider are
+example controls around the reusable `TGuiThumbnailList`.
 
 **Studio inspector** remains available as a compact interactive example with
 charcoal surfaces, coral accents, recessed fields, 13-unit text, neutral slider
@@ -170,18 +199,19 @@ differ because line heights, padding, and headers change the visible fraction.
 | --- | --- |
 | Buttons & states | Buttons; toggle; checkbox; radio exclusivity; four icon positions; link; enabled/disabled/hidden parent; mouse and keyboard activation; tooltip; hold-to-confirm delay buttons with checked/reset and disabled states |
 | Text & editing | Labels and alignment; value label; editable/read-only/password/length-limited edits; multiline memo; clipboard; undo/redo; Unicode sample; native IME |
-| Lists & selection | 20-item list/combo/dropdown; empty and single-item combo; tree branches; 100-row list view; standalone header; item template; radio group; scrollable checklist with checked/mixed/disabled rows; switch list with caption toggling and draggable indicators; wrapping hours/minutes wheels, nonwrapping quality wheel, empty and disabled wheels |
+| Lists & selection | Drag reordering with insertion marker and optional connector; 20-item list/combo/dropdown; empty and single-item combo; tree branches; 100-row list view; standalone header; item template; radio group; scrollable checklist with checked/mixed/disabled rows; switch list with caption toggling and draggable indicators; wrapping hours/minutes wheels, nonwrapping quality wheel, empty and disabled wheels |
 | Ranges & HUD | Both slider orientations; live/deferred/vertical/disabled/coincident two-thumb range sliders; both scrollbar orientations; live/deferred numeric spin editing, single-click/custom-repeat/wrapping variants and separate user-modification logs; zero range; segmented/ticked/threshold progress; reverse vertical progress; dial; animated scope |
 | Layout & scrolling | Nested docking; padding/margins; anchors; frame header/footer; stack/grid; horizontal and vertical scrolling; splitter; group box; transparent containers; base classes |
-| Tabs & menus | Standalone tabs; page control/pages and hidden-page focus; command menus with nested submenus, separators, checked/disabled items; toolbar; command bar; separator; status bar |
+| Tabs & menus | Standalone tabs; page control/pages and hidden-page focus; command menus with nested submenus, separators, checked/disabled items; grouped icon tools, overflow, and workspace/desktop docking; command bar; separator; status bar |
 | Dialogs & layers | Embedded dialog and overlay; live modal/non-modal/nested dialogs; default/cancel results; debug layer; focus loss; gamepad navigation/hotplug checklist |
 | Rendering & themes | Image; stretch/contain/cover icons; resource atlas; nine-slice skin; line widths; nested clipping; alpha; three font roles; theme INI roundtrip; cache clear; logical presentation |
 | Lifetime & stress | Create 1–1000 controls; clear/recreate; focus then remove; resized windows; frame-submission timing |
 | Checks & reports | Automated results; XML sample (Delphi); manual notes; exported reports |
 | Studio inspector | Compact numeric fields and live sliders with reset actions; range slider; metadata edits and memo; grouped tags; scrollable audio format dropdown; nested scrolling |
-| VU meters & mixer | Stereo and four-channel dB meters; vertical/horizontal layouts; held peaks and clip latches; disabled rendering; simulated levels, gain faders, mute and reset |
+| VU meters & mixer | Stereo and four-channel dB meters; vertical/horizontal layouts; per-channel sizes and colors; peak hold and configurable clip outlines; disabled rendering; simulated levels, gain faders, mute and reset |
 | Timeline editor | Video/audio/title tracks, clip drag/trim, snapping, ruler scrub, zoom/pan/scroll, lock/mute/collapse, copy/paste/delete, undo/redo, waveform/thumbnail drawing and day scale |
-| Composition designer | Group move, eight resize handles, aspect lock, marquee/Ctrl selection, grid/magnetic snapping, pan/zoom, layer order, lock/hide/overlap, copy/paste/delete, undo/redo, save/load |
+| Composition designer | Image combo scene picker, image list layer actions and reordering, ruler guides, group move, eight resize handles, aspect lock, marquee/Ctrl selection, grid/magnetic snapping, pan/zoom, layer order, lock/hide/overlap, copy/paste/delete, undo/redo, save/load |
+| Thumbnail gallery | Four still collections, adjustable preview sizes, grid navigation, thumbnail selection and a larger preview dialog |
 | Segment displays | 7/9/14/16 layouts, text/glyphs, decimal points and colons, cell count and overflow, brightness, inactive bars, lamp test, disabled appearance |
 
 Select a section on the left and follow its checklist. The lower pane logs
@@ -214,9 +244,9 @@ paths. For a dummy-driver run launched from WSL, export `SDL_VIDEODRIVER` throug
 
 `-self-test` (also accepted as `-smoke-test`) runs:
 
-1. Gallery coverage checks against an explicit catalog of 64 visual classes.
+1. Gallery coverage checks against an explicit catalog of 70 visual classes.
 2. Isolated input/ownership/layout/editing/selection/range/data/modal scenarios.
-3. Host-routed mouse navigation through all fifteen sections under all three themes.
+3. Host-routed mouse navigation through all sixteen sections under all three themes.
 4. Frame submission for each section; optional BMP captures for inspection.
 5. Creation/rendering/removal of 1,000 controls and nested modal operations.
 6. XML tree loading on Delphi, or an explicit SKIP on FPC.

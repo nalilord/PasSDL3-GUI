@@ -1,0 +1,419 @@
+unit PasSDL3.GUI.Controls.Thumbnails;
+
+{$IFDEF FPC}
+  {$MODE DELPHI}
+{$ENDIF}
+
+interface
+
+uses
+  SysUtils, Math, Generics.Collections, PasSDL3.GUI.Types, PasSDL3.GUI.Core,
+  PasSDL3.GUI.Renderer.Canvas, PasSDL3.GUI.Controls.Images;
+
+type
+  TGuiThumbnailItem = class
+  private
+    FCaption: String;
+    FImage: TGuiDrawable;
+    FData: TObject;
+  public
+    property Caption: String read FCaption write FCaption;
+    property Image: TGuiDrawable read FImage write FImage;
+    property Data: TObject read FData write FData;
+  end;
+
+  TGuiThumbnailList = class(TGuiControl)
+  private type
+    TGrid = record
+      FView: TGuiRect;
+      FColumns: Integer;
+      FWidth, FHeight, FRowStep, FMaxScroll: TGuiFloat;
+    end;
+  private
+    FItems: TObjectList<TGuiThumbnailItem>;
+    FSelected, FPressedItem: Integer;
+    FThumbnailWidth, FThumbnailHeight, FScrollY: TGuiFloat;
+    FFit: TGuiImageFit;
+    FDraggingBar: Boolean;
+    FDragStartY, FDragStartScroll: TGuiFloat;
+    FOnSelect, FOnActivate: TGuiNotifyEvent;
+    function Grid: TGrid;
+    function GetCount: Integer;
+    function GetItem(AIndex: Integer): TGuiThumbnailItem;
+    function GetMaxScrollY: TGuiFloat;
+    function TileRect(const AGrid: TGrid; AIndex: Integer): TGuiRect;
+    function HitItem(const AGrid: TGrid; const APoint: TGuiPoint): Integer;
+    procedure SetThumbnailWidth(AValue: TGuiFloat);
+    procedure SetThumbnailHeight(AValue: TGuiFloat);
+    procedure SetScrollY(AValue: TGuiFloat);
+    procedure SetSelected(AIndex: Integer);
+    procedure RevealSelection;
+    procedure PaintTile(ACanvas: TGuiCanvas; const AGrid: TGrid; AIndex: Integer);
+    procedure HandleKey(var AEvent: TGuiEvent; const AGrid: TGrid);
+  protected
+    procedure PaintSelf(ACanvas: TGuiCanvas); override;
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    function AddItem(const ACaption: String; const AImage: TGuiDrawable): TGuiThumbnailItem;
+    procedure DeleteItem(AIndex: Integer);
+    procedure ClearItems;
+    procedure Arrange(const ABounds: TGuiRect); override;
+    procedure HandleEvent(var AEvent: TGuiEvent); override;
+    procedure DetachedFromContext; override;
+    property Items[AIndex: Integer]: TGuiThumbnailItem read GetItem; default;
+    property Count: Integer read GetCount;
+    property SelectedIndex: Integer read FSelected write SetSelected;
+    property ThumbnailWidth: TGuiFloat read FThumbnailWidth write SetThumbnailWidth;
+    property ThumbnailHeight: TGuiFloat read FThumbnailHeight write SetThumbnailHeight;
+    property Fit: TGuiImageFit read FFit write FFit;
+    property ScrollY: TGuiFloat read FScrollY write SetScrollY;
+    property MaxScrollY: TGuiFloat read GetMaxScrollY;
+    property OnSelect: TGuiNotifyEvent read FOnSelect write FOnSelect;
+    property OnActivate: TGuiNotifyEvent read FOnActivate write FOnActivate;
+  end;
+
+implementation
+
+const
+  TILE_GAP = 12;
+  CAPTION_HEIGHT = 26;
+
+constructor TGuiThumbnailList.Create;
+begin
+  inherited;
+  FItems:=TObjectList<TGuiThumbnailItem>.Create(True);
+  FSelected:=-1;
+  FPressedItem:=-1;
+  FThumbnailWidth:=144;
+  FThumbnailHeight:=81;
+  FFit:=gifContain;
+  Padding:=GuiBox(8);
+  BackgroundColor:=GuiColor(31, 37, 46);
+  BorderColor:=GuiColor(78, 92, 112);
+  CanFocus:=True;
+  TabStop:=True;
+end;
+
+destructor TGuiThumbnailList.Destroy;
+begin
+  FItems.Free;
+  inherited;
+end;
+
+function TGuiThumbnailList.GetCount: Integer;
+begin
+  Result:=FItems.Count;
+end;
+
+function TGuiThumbnailList.GetItem(AIndex: Integer): TGuiThumbnailItem;
+begin
+  Result:=FItems[AIndex];
+end;
+
+function TGuiThumbnailList.AddItem(const ACaption: String; const AImage: TGuiDrawable): TGuiThumbnailItem;
+begin
+  Result:=TGuiThumbnailItem.Create;
+  Result.Caption:=ACaption;
+  Result.Image:=AImage;
+  FItems.Add(Result);
+end;
+
+procedure TGuiThumbnailList.DeleteItem(AIndex: Integer);
+begin
+  FItems.Delete(AIndex);
+  FPressedItem:=-1;
+  SetScrollY(FScrollY);
+  if AIndex = FSelected then SetSelected(-1)
+  else if AIndex < FSelected then Dec(FSelected);
+end;
+
+procedure TGuiThumbnailList.ClearItems;
+begin
+  FItems.Clear;
+  FPressedItem:=-1;
+  FDraggingBar:=False;
+  FScrollY:=0;
+  SetSelected(-1);
+end;
+
+function TGuiThumbnailList.Grid: TGrid;
+var Pass, Rows: Integer;
+begin
+  { Reserving the scrollbar gutter can change the number of columns. }
+  for Pass:=0 to 1 do
+  begin
+    Result.FView:=ScrollContentRect(Pass = 1);
+    Result.FWidth:=Min(FThumbnailWidth, Result.FView.Width);
+    Result.FHeight:=FThumbnailHeight * Result.FWidth / FThumbnailWidth;
+    Result.FColumns:=Max(1, Floor((Result.FView.Width + TILE_GAP) / (Result.FWidth + TILE_GAP)));
+    Result.FRowStep:=Result.FHeight + CAPTION_HEIGHT + TILE_GAP;
+    Rows:=(Count + Result.FColumns - 1) DIV Result.FColumns;
+    Result.FMaxScroll:=Max(0, Rows * Result.FRowStep - TILE_GAP - Result.FView.Height);
+    if Result.FMaxScroll = 0 then Break;
+  end;
+end;
+
+function TGuiThumbnailList.TileRect(const AGrid: TGrid; AIndex: Integer): TGuiRect;
+var Margin: TGuiFloat;
+begin
+  Margin:=Floor((AGrid.FView.Width - AGrid.FColumns * (AGrid.FWidth + TILE_GAP) + TILE_GAP) / 2);
+  Result:=GuiRect(AGrid.FView.Left + Margin + (AIndex MOD AGrid.FColumns) * (AGrid.FWidth + TILE_GAP),
+    AGrid.FView.Top + (AIndex DIV AGrid.FColumns) * AGrid.FRowStep - Min(FScrollY, AGrid.FMaxScroll),
+    AGrid.FWidth, AGrid.FHeight + CAPTION_HEIGHT);
+end;
+
+function TGuiThumbnailList.HitItem(const AGrid: TGrid; const APoint: TGuiPoint): Integer;
+var First: TGuiRect;
+    Col, Row: Integer;
+begin
+  Result:=-1;
+  if NOT GuiRectContains(AGrid.FView, APoint) then Exit;
+  First:=TileRect(AGrid, 0);
+  Col:=Floor((APoint.X - First.Left) / (AGrid.FWidth + TILE_GAP));
+  Row:=Floor((APoint.Y - First.Top) / AGrid.FRowStep);
+  if (Col < 0) OR (Col >= AGrid.FColumns) OR (Row < 0) then Exit;
+  Result:=Row * AGrid.FColumns + Col;
+  if (Result >= Count) OR NOT GuiRectContains(TileRect(AGrid, Result), APoint) then Result:=-1;
+end;
+
+procedure TGuiThumbnailList.RevealSelection;
+var Layout: TGrid;
+    Top, Bottom: TGuiFloat;
+begin
+  Layout:=Grid;
+  FScrollY:=Min(FScrollY, Layout.FMaxScroll);
+  if FSelected < 0 then Exit;
+  Top:=(FSelected DIV Layout.FColumns) * Layout.FRowStep;
+  Bottom:=Top + Layout.FHeight + CAPTION_HEIGHT;
+  if Bottom > FScrollY + Layout.FView.Height then FScrollY:=Min(Layout.FMaxScroll, Bottom - Layout.FView.Height);
+  if Top < FScrollY then FScrollY:=Top;
+end;
+
+procedure TGuiThumbnailList.SetSelected(AIndex: Integer);
+var Changed: Boolean;
+begin
+  AIndex:=EnsureRange(AIndex, -1, Count - 1);
+  Changed:=AIndex <> FSelected;
+  FSelected:=AIndex;
+  RevealSelection;
+  if Changed AND Assigned(FOnSelect) then FOnSelect(Self);
+end;
+
+procedure TGuiThumbnailList.SetThumbnailWidth(AValue: TGuiFloat);
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) OR (AValue < 1) OR (AValue > 10000) then
+    raise EArgumentOutOfRangeException.Create('Thumbnail width must be between 1 and 10000');
+  FThumbnailWidth:=AValue;
+  RevealSelection;
+end;
+
+procedure TGuiThumbnailList.SetThumbnailHeight(AValue: TGuiFloat);
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) OR (AValue < 1) OR (AValue > 10000) then
+    raise EArgumentOutOfRangeException.Create('Thumbnail height must be between 1 and 10000');
+  FThumbnailHeight:=AValue;
+  RevealSelection;
+end;
+
+function TGuiThumbnailList.GetMaxScrollY: TGuiFloat;
+begin
+  Result:=Grid.FMaxScroll;
+end;
+
+procedure TGuiThumbnailList.SetScrollY(AValue: TGuiFloat);
+begin
+  FScrollY:=EnsureRange(AValue, 0, MaxScrollY);
+end;
+
+procedure TGuiThumbnailList.Arrange(const ABounds: TGuiRect);
+var Resized: Boolean;
+begin
+  Resized:=(ABounds.Width <> Bounds.Width) OR (ABounds.Height <> Bounds.Height);
+  inherited;
+  if Resized then RevealSelection else SetScrollY(FScrollY);
+end;
+
+procedure TGuiThumbnailList.PaintTile(ACanvas: TGuiCanvas; const AGrid: TGrid; AIndex: Integer);
+var Tile, Frame, Inner, ImageRect, LabelRect: TGuiRect;
+    Ink, Outline, CardColor: TGuiColor;
+    Item: TGuiThumbnailItem;
+    Hot: Boolean;
+begin
+  Item:=Items[AIndex];
+  Tile:=TileRect(AGrid, AIndex);
+  Frame:=GuiRect(Round(Tile.Left), Round(Tile.Top), Round(Tile.Left + Tile.Width) - Round(Tile.Left),
+    Round(Tile.Top + AGrid.FHeight) - Round(Tile.Top));
+  Tile.Left:=Frame.Left;
+  Tile.Top:=Frame.Top;
+  Tile.Width:=Frame.Width;
+  Tile.Height:=Frame.Height + CAPTION_HEIGHT;
+  Hot:=Enabled AND Assigned(Context) AND Hovered AND GuiRectContains(Tile, Context.MousePosition);
+  CardColor:=GuiMixColor(BackgroundColor, Style.TextColor, 0.045);
+  Outline:=GuiMixColor(BackgroundColor, Style.TextColor, 0.17);
+  Ink:=Style.TextColor;
+  if NOT Enabled then Ink:=Style.DisabledTextColor
+  else if AIndex = FSelected then
+  begin
+    CardColor:=GuiMixColor(CardColor, Style.CheckedBorderColor, 0.15);
+    Outline:=Style.CheckedBorderColor;
+  end
+  else if Hot then
+  begin
+    CardColor:=GuiMixColor(CardColor, Ink, 0.055);
+    Outline:=GuiMixColor(Outline, Ink, 0.35);
+  end;
+
+  ACanvas.FillRoundedRect(Tile, 3, CardColor);
+  Inner:=GuiInflateRect(Frame, GuiBoxLTRB(2, 2, 2, 0));
+  ACanvas.FillRect(Inner, GuiColor(16, 17, 20));
+  ACanvas.PushClipRect(Inner);
+  try
+    if Item.Image.Kind = gdkNone then
+      DrawControlText(ACanvas, '...', Inner, Style.DisabledTextColor, ghtaCenter)
+    else
+    begin
+      ImageRect:=GuiFitRect(GuiSize(Item.Image.SourceRect.Width, Item.Image.SourceRect.Height), Inner, FFit);
+      ACanvas.DrawDrawable(Item.Image, ImageRect);
+    end;
+    if NOT Enabled then ACanvas.FillRect(Inner, GuiColor(24, 24, 24, 120));
+  finally
+    ACanvas.PopClipRect;
+  end;
+  ACanvas.DrawRoundedBorder(Tile, 3, 1, Outline);
+  LabelRect:=GuiRect(Tile.Left + 8, Frame.Top + Frame.Height, Max(0, Tile.Width - 16), CAPTION_HEIGHT - 1);
+  ACanvas.PushClipRect(LabelRect);
+  try
+    DrawControlText(ACanvas, Item.Caption, LabelRect, Ink, ghtaLeft);
+  finally
+    ACanvas.PopClipRect;
+  end;
+end;
+
+procedure TGuiThumbnailList.PaintSelf(ACanvas: TGuiCanvas);
+var Layout: TGrid;
+    I, First, Last: Integer;
+    Track: TGuiRect;
+begin
+  inherited;
+  Layout:=Grid;
+  FScrollY:=Min(FScrollY, Layout.FMaxScroll);
+  if (Layout.FView.Width <= 0) OR (Layout.FView.Height <= 0) then Exit;
+  First:=Floor(FScrollY / Layout.FRowStep) * Layout.FColumns;
+  Last:=Min(Count - 1, Ceil((FScrollY + Layout.FView.Height) / Layout.FRowStep) * Layout.FColumns - 1);
+  ACanvas.PushClipRect(Layout.FView);
+  try
+    for I:=First to Last do PaintTile(ACanvas, Layout, I);
+  finally
+    ACanvas.PopClipRect;
+  end;
+  if Layout.FMaxScroll > 0 then
+  begin
+    Track:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize));
+    PaintScrollBar(ACanvas, Track, GuiVerticalScrollThumbRect(Track, Layout.FView.Height, Layout.FMaxScroll + Layout.FView.Height, FScrollY),
+      goVertical, FDraggingBar, True);
+  end;
+  if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
+end;
+
+procedure TGuiThumbnailList.HandleKey(var AEvent: TGuiEvent; const AGrid: TGrid);
+var Target, Page: Integer;
+begin
+  if Count = 0 then Exit;
+  Target:=FSelected;
+  Page:=Max(1, Floor(AGrid.FView.Height / AGrid.FRowStep)) * AGrid.FColumns;
+  case AEvent.KeyCode of
+    $40000050: Dec(Target);
+    $4000004F: Inc(Target);
+    $40000052: Dec(Target, AGrid.FColumns);
+    $40000051: Inc(Target, AGrid.FColumns);
+    $4000004B: Dec(Target, Page);
+    $4000004E: Inc(Target, Page);
+    $4000004A: Target:=0;
+    $4000004D: Target:=Count - 1;
+    13:
+    begin
+      AEvent.Handled:=True;
+      if (FSelected >= 0) AND Assigned(FOnActivate) then FOnActivate(Self);
+      Exit;
+    end;
+    else Exit;
+  end;
+  if (FSelected < 0) AND (AEvent.KeyCode <> $4000004D) then Target:=0;
+  AEvent.Handled:=True;
+  SetSelected(EnsureRange(Target, 0, Count - 1));
+end;
+
+procedure TGuiThumbnailList.HandleEvent(var AEvent: TGuiEvent);
+var Layout: TGrid;
+    Track, Thumb: TGuiRect;
+    OldScroll: TGuiFloat;
+    Index: Integer;
+begin
+  inherited;
+  if AEvent.Kind = gekCancel then
+  begin
+    FDraggingBar:=False;
+    FPressedItem:=-1;
+    Exit;
+  end;
+  if NOT Enabled OR AEvent.Handled then Exit;
+  Layout:=Grid;
+  Track:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize));
+  Thumb:=GuiVerticalScrollThumbRect(Track, Layout.FView.Height, Layout.FView.Height + Layout.FMaxScroll, FScrollY);
+  case AEvent.Kind of
+    gekMouseWheel:
+    begin
+      OldScroll:=FScrollY;
+      SetScrollY(FScrollY - AEvent.Delta.Y * Layout.FRowStep / 2);
+      AEvent.Handled:=OldScroll <> FScrollY;
+    end;
+    gekMouseDown:
+    begin
+      if AEvent.Button <> gmbLeft then Exit;
+      FPressedItem:=HitItem(Layout, AEvent.Position);
+      if (Layout.FMaxScroll > 0) AND GuiRectContains(Track, AEvent.Position) then
+      begin
+        if NOT GuiRectContains(Thumb, AEvent.Position) then
+          SetScrollY(FScrollY + GuiScrollOffsetFromThumbDelta(AEvent.Position.Y - Thumb.Top - Thumb.Height / 2,
+            Track.Height, Thumb.Height, Layout.FMaxScroll));
+        FDragStartY:=AEvent.Position.Y;
+        FDragStartScroll:=FScrollY;
+        FDraggingBar:=True;
+        AEvent.Handled:=True;
+      end
+      else if FPressedItem >= 0 then
+      begin
+        AEvent.Handled:=True;
+        SetSelected(FPressedItem);
+      end;
+    end;
+    gekMouseMove:
+      if FDraggingBar then
+      begin
+        SetScrollY(FDragStartScroll + GuiScrollOffsetFromThumbDelta(AEvent.Position.Y - FDragStartY,
+          Track.Height, Thumb.Height, Layout.FMaxScroll));
+        AEvent.Handled:=True;
+      end;
+    gekMouseUp:
+      if AEvent.Button = gmbLeft then
+      begin
+        Index:=FPressedItem;
+        FPressedItem:=-1;
+        AEvent.Handled:=FDraggingBar OR (Index >= 0);
+        FDraggingBar:=False;
+        if (AEvent.Clicks = 2) AND (Index >= 0) AND (Index = FSelected) AND (HitItem(Layout, AEvent.Position) = Index) AND
+          Assigned(FOnActivate) then FOnActivate(Self);
+      end;
+    gekKeyDown: HandleKey(AEvent, Layout);
+  end;
+end;
+
+procedure TGuiThumbnailList.DetachedFromContext;
+begin
+  FDraggingBar:=False;
+  FPressedItem:=-1;
+  inherited;
+end;
+
+end.

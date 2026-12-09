@@ -191,6 +191,17 @@ begin
       CopyModel[0].Locked AND CopyModel[0].PreventOverlap AND NOT CopyModel[0].Visible AND
       Near(CopyModel[0].Opacity, 0.42) AND (CopyModel[0].Color.A = 40) AND (CopyModel[0].FontName = 'inspector'),
       'File format preserves Unicode, flags, appearance, and geometry');
+    Check(CopyModel.GuideCount = 0, 'Legacy PASD1 loads with an empty guide set');
+    Model.AddGuide(goHorizontal, 80.5);
+    Model.AddGuide(goVertical, -25);
+    Stream.Clear;
+    Model.SaveToStream(Stream);
+    Stream.Position:=0;
+    CopyModel.LoadFromStream(Stream);
+    Check((CopyModel.GuideCount = 2) AND (CopyModel.Guides[0].Orientation = goHorizontal) AND
+      Near(CopyModel.Guides[0].Position, 80.5) AND Near(CopyModel.Guides[1].Position, -25), 'Guide orientation and fractional coordinates round-trip');
+    Model.MoveGuide(0, 100);
+    Check(Near(CopyModel.Guides[0].Position, 80.5), 'Loaded guides are independent');
     ID:=CopyModel[0].ID;
     for I:=0 to Stream.Size - 1 do
     begin
@@ -204,7 +215,7 @@ begin
       except
         on E: Exception do Rejected:=True;
       end;
-      if NOT Rejected OR (CopyModel.Count <> 2) OR (CopyModel[0].ID <> ID) then
+      if NOT Rejected OR (CopyModel.Count <> 2) OR (CopyModel[0].ID <> ID) OR (CopyModel.GuideCount <> 2) then
         raise Exception.Create('Truncated load changed the model');
     end;
     Check(True, 'Every truncated file is rejected atomically');
@@ -320,6 +331,70 @@ begin
     Check((Context.Root.ChildCount = 0) AND (Context.CapturedControl = nil), 'Selection callbacks may destroy the surface safely');
   finally
     Observer.Free;
+    Context.Free;
+  end;
+end;
+
+procedure TestRulersAndGuides;
+var Context: TGuiContext;
+    Designer: TGuiDesignerSurface;
+    Element: TGuiDesignerElement;
+    Point, Ruler, Target: TGuiPoint;
+    Canvas: TProbeCanvas;
+begin
+  Context:=TGuiContext.Create;
+  Canvas:=TProbeCanvas.Create;
+  try
+    Designer:=MakeDesigner(Context);
+    Designer.ShowRulers:=True;
+    Designer.Zoom:=2;
+    Designer.ViewOffset:=GuiPoint(-20, 10);
+    Target:=Designer.WorldToScreen(GuiPoint(120, 55));
+    Ruler:=GuiPoint(Target.X, Designer.AbsoluteBounds.Top + 8);
+    PointerEvent(Context, gekMouseDown, Ruler);
+    PointerEvent(Context, gekMouseMove, Target);
+    Check(Designer.Editing AND (Designer.Model.GuideCount = 0), 'Ruler drag previews without mutating the model');
+    PointerEvent(Context, gekMouseUp, Target);
+    Check((Designer.Model.GuideCount = 1) AND (Designer.Model.Guides[0].Orientation = goHorizontal) AND
+      Near(Designer.Model.Guides[0].Position, 55), 'Top ruler creates a horizontal guide in composition coordinates');
+    Designer.Paint(Canvas);
+    Check(Canvas.Depth = 0, 'Ruler and guide painting restores clipping');
+    Point:=GuiPoint(Designer.AbsoluteBounds.Left + 8, Target.Y);
+    Drag(Context, Point, Target);
+    Check((Designer.Model.GuideCount = 2) AND (Designer.Model.Guides[1].Orientation = goVertical) AND
+      Near(Designer.Model.Guides[1].Position, 120), 'Left ruler creates a vertical guide under pan and zoom');
+    Point:=Designer.WorldToScreen(GuiPoint(120, 80));
+    Target:=Designer.WorldToScreen(GuiPoint(146, 80));
+    Drag(Context, Point, Target);
+    Check(Near(Designer.Model.Guides[1].Position, 146), 'Dragging a guide moves it');
+    Designer.Undo;
+    Check(Near(Designer.Model.Guides[1].Position, 120), 'Guide move is one undo step');
+    Designer.Redo;
+    PointerEvent(Context, gekMouseDown, Target);
+    PointerEvent(Context, gekMouseMove, Point);
+    Key(Context, 27);
+    PointerEvent(Context, gekMouseUp, Point);
+    Check(Near(Designer.Model.Guides[1].Position, 146), 'Escape cancels guide movement');
+    Drag(Context, Target, GuiPoint(Designer.AbsoluteBounds.Left + 6, Target.Y));
+    Check(Designer.Model.GuideCount = 1, 'Return a guide to its ruler to remove it');
+    Designer.Undo;
+    Check(Designer.Model.GuideCount = 2, 'Removing a guide can be undone');
+    Designer.ReadOnly:=True;
+    Drag(Context, Ruler, Target);
+    Check(Designer.Model.GuideCount = 2, 'Read-only ruler ignores guide creation');
+    Designer.ReadOnly:=False;
+    Element:=Designer.AddElement('Clip', GuiRect(60, 100, 40, 20));
+    Designer.SnapOptions:=[gdsGuides, gdsGrid];
+    Point:=Designer.WorldToScreen(GuiPoint(70, 110));
+    Target:=Designer.WorldToScreen(GuiPoint(114, 110));
+    Drag(Context, Point, Target);
+    Check(Near(Element.Bounds.Left + Element.Bounds.Width, 146) AND Near(Element.Bounds.Top, 100),
+      'Vertical guide snaps only the horizontal coordinate of the moving edge');
+    Designer.ShowGuides:=False;
+    Drag(Context, Ruler, Target);
+    Check(Designer.Model.GuideCount = 2, 'Hidden guides cannot intercept or create ruler drags');
+  finally
+    Canvas.Free;
     Context.Free;
   end;
 end;
@@ -487,6 +562,15 @@ begin
     Designer.AddElement('C', GuiRect(400, 100, 80, 60));
     A.Selected:=True;
     B.Selected:=True;
+    Designer.SetElementVisible(Designer.Model[2], False);
+    Designer.SetElementLocked(Designer.Model[2], True);
+    Check((Designer.SelectedCount = 2) AND A.Visible AND NOT A.Locked AND B.Visible AND NOT B.Locked AND
+      NOT Designer.Model[2].Visible AND Designer.Model[2].Locked, 'Layer icon actions target one element without changing multi-selection');
+    Designer.Undo;
+    Designer.Undo;
+    A:=Designer.Model[0];
+    B:=Designer.Model[1];
+    Check(Designer.Model[2].Visible AND NOT Designer.Model[2].Locked, 'Undo restores layer icon edits separately');
     Designer.BringSelectedToFront;
     Check((Designer.Model[1] = A) AND (Designer.Model[2] = B), 'Bring to front preserves selected layer order');
     Designer.SendSelectedToBack;
@@ -590,6 +674,7 @@ begin
     TestModel;
     TestTransforms;
     TestGestures;
+    TestRulersAndGuides;
     TestHandles;
     TestGroupsAndSnapping;
     TestSelectionAndPan;

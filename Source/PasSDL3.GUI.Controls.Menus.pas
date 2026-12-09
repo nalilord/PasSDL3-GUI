@@ -106,6 +106,7 @@ type
     procedure ClosePopup; override;
   public
     constructor Create; override;
+    procedure ClearItems;
     procedure PopupAt(const APoint: TGuiPoint); override;
     function PopupOpen: Boolean; override;
     property Menu: TGuiMenuItem read FMenu;
@@ -586,6 +587,15 @@ begin
   CanFocus:=False;
 end;
 
+procedure TGuiPopupMenu.ClearItems;
+var
+  I: Integer;
+begin
+  ClosePopup;
+  for I:=0 to FMenu.Count - 1 do FMenu[I].Free;
+  FMenu.FChildren.Clear;
+end;
+
 procedure TGuiPopupMenu.PopupAt(const APoint: TGuiPoint);
 begin
   if NOT Assigned(Context) OR NOT Enabled OR NOT Visible OR NOT FMenu.Enabled OR (FMenu.Count = 0) then Exit;
@@ -981,7 +991,7 @@ begin
   for I:=0 to FItems.Count - 1 do
   begin
     States:=[gcvsNormal];
-    if I = FSelectedIndex then
+    if (I = FSelectedIndex) AND (FPath.Count > 0) then
       Include(States, gcvsChecked)
     else
     if I = FHoveredIndex then
@@ -1038,6 +1048,7 @@ begin
       Index:=PopupIndex(AEvent.Position, Level);
       if Level >= 0 then
       begin
+        FHoveredIndex:=-1;
         AEvent.Handled:=True;
         if Index < 0 then Exit;
         Item:=TGuiMenuItem(FPath[Level])[Index];
@@ -1047,13 +1058,21 @@ begin
           FHot[Level]:=-1;
           Exit;
         end;
-        if FHot[Level] <> Index then
+        FHot[Level]:=Index;
+        if Item.Count > 0 then
+        begin
+          if (FPath.Count <= Level + 1) OR (FPath[Level + 1] <> Pointer(Item)) then
+            OpenLevel(Level + 1, Item)
+          else
+          begin
+            FPath.Count:=Level + 2;
+            FHot[Level + 1]:=-1;
+          end;
+        end else
         begin
           FPath.Count:=Level + 1;
-          FHot[Level]:=Index;
-          if Item.Count > 0 then OpenLevel(Level + 1, Item);
+          if AEvent.Kind = gekMouseDown then ActivateItem(Level, Index);
         end;
-        if AEvent.Kind = gekMouseDown then ActivateItem(Level, Index);
         Exit;
       end;
       Index:=ItemIndexAtPoint(AEvent.Position);

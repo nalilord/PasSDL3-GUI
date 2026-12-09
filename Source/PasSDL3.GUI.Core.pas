@@ -17,7 +17,11 @@ type
   TGuiControl = class;
   TGuiPopupControl = class;
 
+  TGuiDesktopFloatEvent = function(AControl: TGuiControl; const AOrigin: TGuiPoint): Boolean of object;
+
   TGuiContextServices = class
+  private
+    FOnDesktopFloat: TGuiDesktopFloatEvent;
   protected
     function GetRoot: TGuiControl; virtual; abstract;
     function GetModalControl: TGuiControl; virtual; abstract;
@@ -34,6 +38,7 @@ type
     procedure CancelInput; virtual; abstract;
     function ControlContains(AParent, AControl: TGuiControl): Boolean; virtual; abstract;
     procedure ClosePopups(AExcept: TGuiControl); virtual; abstract;
+    property OnDesktopFloat: TGuiDesktopFloatEvent read FOnDesktopFloat write FOnDesktopFloat;
     property Root: TGuiControl read GetRoot;
     property ModalControl: TGuiControl read GetModalControl;
     property HoveredControl: TGuiControl read GetHoveredControl;
@@ -144,6 +149,8 @@ type
     function GetChildCount: Integer;
     function GetChildren(AIndex: Integer): TGuiControl;
   protected
+    function GetVisible: Boolean; virtual;
+    procedure SetVisible(AValue: Boolean);
     property Context: TGuiContextServices read FContext;
     procedure PaintSelf(ACanvas: TGuiCanvas); virtual;
     procedure SetParent(AParent: TGuiControl); virtual;
@@ -175,7 +182,7 @@ type
     property MinHeight: TGuiFloat read FMinHeight write FMinHeight;
     property MaxWidth: TGuiFloat read FMaxWidth write FMaxWidth;
     property MaxHeight: TGuiFloat read FMaxHeight write FMaxHeight;
-    property Visible: Boolean read FVisible write FVisible;
+    property Visible: Boolean read GetVisible write SetVisible;
     property Enabled: Boolean read FEnabled write FEnabled;
     property CanFocus: Boolean read FCanFocus write FCanFocus;
     property TabStop: Boolean read FTabStop write FTabStop;
@@ -223,6 +230,7 @@ type
     function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; virtual;
     function HasContext(AContext: TGuiContextServices): Boolean;
     procedure BringToFront;
+    procedure SendToBack;
     function IndexOfChild(AControl: TGuiControl): Integer;
     procedure UpdateInteraction(AStage: TGuiInteractionStage); virtual;
     procedure DetachedFromContext; virtual;
@@ -539,6 +547,18 @@ end;
 function TGuiControl.GetChildren(AIndex: Integer): TGuiControl;
 begin
   Result:=TGuiControl(FChildren[AIndex]);
+end;
+
+function TGuiControl.GetVisible: Boolean;
+begin
+  Result:=FVisible;
+end;
+
+procedure TGuiControl.SetVisible(AValue: Boolean);
+begin
+  if AValue = FVisible then Exit;
+  FVisible:=AValue;
+  InvalidateLayout;
 end;
 
 procedure TGuiControl.SetParent(AParent: TGuiControl);
@@ -1067,6 +1087,13 @@ begin
     Exit;
   FParent.FChildren.Remove(Self);
   FParent.FChildren.Add(Self);
+end;
+
+procedure TGuiControl.SendToBack;
+begin
+  if NOT Assigned(FParent) then Exit;
+  FParent.FChildren.Move(FParent.FChildren.IndexOf(Self), 0);
+  FParent.InvalidateLayout;
 end;
 
 function TGuiControl.IndexOfChild(AControl: TGuiControl): Integer;
