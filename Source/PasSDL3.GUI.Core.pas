@@ -32,6 +32,8 @@ type
   public
     procedure DetachControl(AControl: TGuiControl); virtual; abstract;
     function SetFocus(AControl: TGuiControl): Boolean; virtual; abstract;
+    function FocusNext: Boolean; virtual;
+    function FocusIndicatorsEnabled: Boolean; virtual;
     procedure RestoreFocus; virtual; abstract;
     function RestoreFocusWithin(ARoot, AExcept: TGuiControl): Boolean; virtual; abstract;
     procedure CloseModal(AControl: TGuiControl = nil); virtual; abstract;
@@ -78,6 +80,22 @@ type
   TGuiMouseEvent = procedure(Sender: TGuiControl; const Event: TGuiEvent) of object;
   TGuiFocusChangedEvent = procedure(Sender: TObject; OldControl, NewControl: TGuiControl) of object;
 
+  { A value snapshot of the pressed item. No object ownership crosses the drag. }
+  TGuiDragData = record
+  private
+    FKey, FCaption: String;
+    FTag: NativeInt;
+  public
+    property Key: String read FKey write FKey;
+    property Caption: String read FCaption write FCaption;
+    property Tag: NativeInt read FTag write FTag;
+  end;
+
+  TGuiPrepareDragEvent = function(Sender: TGuiControl; const APress: TGuiEvent; var AData: TGuiDragData): Boolean of object;
+  TGuiDragOverEvent = function(Sender, ASource: TGuiControl; const AData: TGuiDragData; const APosition: TGuiPoint): Boolean of object;
+  TGuiDragDropEvent = procedure(Sender, ASource: TGuiControl; const AData: TGuiDragData; const APosition: TGuiPoint) of object;
+  TGuiDragEndEvent = procedure(Sender: TGuiControl; const AData: TGuiDragData; ADropped: Boolean) of object;
+
   TGuiInteractionStage = (
     gisRepeat,
     gisHold,
@@ -86,14 +104,17 @@ type
   );
 
   TGuiControl = class
-  private type
-    PPaintGuard = ^TPaintGuard;
-    TPaintGuard = record
-      FPrevious: PPaintGuard;
+  protected type
+    PControlGuard = ^TControlGuard;
+    TControlGuard = record
+    private
+      FPrevious: PControlGuard;
       FAlive: Boolean;
+    public
+      property Alive: Boolean read FAlive;
     end;
   private
-    FPaintGuard: PPaintGuard;
+    FControlGuard: PControlGuard;
     FParent: TGuiControl;
     FContext: TGuiContextServices;
     FChildren: TList;
@@ -104,6 +125,10 @@ type
     FLayoutDirty: Boolean;
     FLayoutState: TGuiLayoutState;
     FOnClick: TGuiNotifyEvent;
+    FOnPrepareDrag: TGuiPrepareDragEvent;
+    FOnDragOver: TGuiDragOverEvent;
+    FOnDragDrop: TGuiDragDropEvent;
+    FOnDragEnd: TGuiDragEndEvent;
     FOnMouseEnter: TGuiNotifyEvent;
     FOnMouseLeave: TGuiNotifyEvent;
     FOnMouseDown: TGuiMouseEvent;
@@ -149,6 +174,8 @@ type
     function GetChildCount: Integer;
     function GetChildren(AIndex: Integer): TGuiControl;
   protected
+    procedure BeginGuard(var AGuard: TControlGuard);
+    procedure EndGuard(var AGuard: TControlGuard);
     function GetVisible: Boolean; virtual;
     procedure SetVisible(AValue: Boolean);
     property Context: TGuiContextServices read FContext;
@@ -166,6 +193,9 @@ type
       AHorizontalAlign: TGuiHorizontalTextAlign = ghtaLeft; AVerticalAlign: TGuiVerticalTextAlign = gvtaCenter); virtual;
     procedure DrawControlBorder(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AColor: TGuiColor;
       AWidth: TGuiFloat = -1); virtual;
+    procedure PaintButtonFace(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
+    procedure PaintField(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
+    procedure PaintPopupShadow(ACanvas: TGuiCanvas; const ARect: TGuiRect);
     procedure PaintItemBackground(ACanvas: TGuiCanvas; const ARect: TGuiRect; ASelected: Boolean); virtual;
     procedure PaintScrollBar(ACanvas: TGuiCanvas; const ATrack, AThumb: TGuiRect;
       AOrientation: TGuiOrientation; ADragging: Boolean; AOverlay: Boolean = False);
@@ -217,7 +247,7 @@ type
     procedure AttachContext(AContext: TGuiContextServices);
     procedure CaptureLayoutState;
     procedure InvalidateLayout; virtual;
-    function LayoutDirty: Boolean;
+    function LayoutDirty: Boolean; virtual;
     procedure Measure(const AAvailableSize: TGuiSize; out ADesiredSize: TGuiSize); virtual;
     procedure Arrange(const ABounds: TGuiRect); virtual;
     procedure Paint(ACanvas: TGuiCanvas); virtual;
@@ -234,6 +264,7 @@ type
     function IndexOfChild(AControl: TGuiControl): Integer;
     procedure UpdateInteraction(AStage: TGuiInteractionStage); virtual;
     procedure DetachedFromContext; virtual;
+    function WantsMenuKeys: Boolean; virtual;
     function DispatchShortcut(var AEvent: TGuiEvent): Boolean; virtual;
     function HandleFocusNavigation(AReverse: Boolean): Boolean; virtual;
     procedure PrepareFocusNavigation(AReverse: Boolean); virtual;
@@ -249,6 +280,10 @@ type
     property ChildCount: Integer read GetChildCount;
     property Children[AIndex: Integer]: TGuiControl read GetChildren;
     property OnClick: TGuiNotifyEvent read FOnClick write FOnClick;
+    property OnPrepareDrag: TGuiPrepareDragEvent read FOnPrepareDrag write FOnPrepareDrag;
+    property OnDragOver: TGuiDragOverEvent read FOnDragOver write FOnDragOver;
+    property OnDragDrop: TGuiDragDropEvent read FOnDragDrop write FOnDragDrop;
+    property OnDragEnd: TGuiDragEndEvent read FOnDragEnd write FOnDragEnd;
     property OnMouseEnter: TGuiNotifyEvent read FOnMouseEnter write FOnMouseEnter;
     property OnMouseLeave: TGuiNotifyEvent read FOnMouseLeave write FOnMouseLeave;
     property OnMouseDown: TGuiMouseEvent read FOnMouseDown write FOnMouseDown;
@@ -401,6 +436,57 @@ begin
   Result:=GuiRect(AbsoluteBounds.Left + 1, ARect.Top, Max(0, AbsoluteBounds.Width - 2), ARect.Height);
 end;
 
+procedure TGuiControl.PaintButtonFace(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
+var
+  Face: TGuiDrawable;
+  Inset: TGuiFloat;
+  Line: TGuiColor;
+begin
+  Face:=GuiResolveBackgroundDrawable(Style, AStates);
+  ACanvas.DrawSurface(Face, ARect, Style.CornerRadius);
+  DrawControlBorder(ACanvas, ARect, GuiResolveBorderColor(Style, AStates));
+  { Keep the light inside the silhouette. Texture and nine-slice skins
+    provide their own edges, as do flat or transparent buttons. }
+  if (Face.Kind <> gdkLinearGradient) OR (gcvsDisabled IN AStates) OR (ARect.Height < 8) then Exit;
+  Line:=Style.SurfaceHighlight;
+  if Line.A = 0 then Exit;
+  if gcvsPressed IN AStates then Line:=GuiColor(0, 0, 0, Line.A);
+  Inset:=Max(2, Min(Style.CornerRadius, ARect.Height / 2));
+  if ARect.Width > 2 * Inset then
+    ACanvas.FillRect(GuiRect(ARect.Left + Inset, ARect.Top + 1, ARect.Width - 2 * Inset, 1), Line);
+end;
+
+procedure TGuiControl.PaintField(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
+var
+  Edge: TGuiColor;
+begin
+  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, AStates), ARect, Style.CornerRadius);
+  Edge:=GuiResolveBorderColor(Style, AStates);
+  if (gcvsFocused IN AStates) AND NOT (gcvsDisabled IN AStates) AND NOT FocusVisible AND ShowFocus AND
+    (Style.FocusWidth > 0) AND (Edge.A > 0) AND (NOT Assigned(Context) OR Context.FocusIndicatorsEnabled) then
+    Edge:=GuiMixColor(Edge, Style.FocusedBorderColor, 0.72);
+  DrawControlBorder(ACanvas, ARect, Edge);
+end;
+
+procedure TGuiControl.PaintPopupShadow(ACanvas: TGuiCanvas; const ARect: TGuiRect);
+var
+  I: Integer;
+  C: TGuiColor;
+  R: TGuiRect;
+begin
+  C:=Style.PopupShadow;
+  if (C.A = 0) OR (ARect.Width <= 0) OR (ARect.Height <= 0) then Exit;
+  { Concentric strokes fall off across eight units without a render target. }
+  R:=ARect;
+  R.Top:=R.Top + 2;
+  R.Height:=Max(0, R.Height - 2);
+  for I:=8 downto 1 do
+  begin
+    C.A:=Round(Style.PopupShadow.A * Sqr((9 - I) / 8));
+    ACanvas.DrawRoundedBorder(GuiInflateRect(R, GuiBox(-I)), Style.CornerRadius + I, 1, C);
+  end;
+end;
+
 procedure TGuiControl.PaintItemBackground(ACanvas: TGuiCanvas; const ARect: TGuiRect; ASelected: Boolean);
 var Rect: TGuiRect;
 begin
@@ -494,6 +580,16 @@ begin
     Result:=Cursor;
 end;
 
+function TGuiContextServices.FocusIndicatorsEnabled: Boolean;
+begin
+  Result:=True;
+end;
+
+function TGuiContextServices.FocusNext: Boolean;
+begin
+  Result:=False;
+end;
+
 constructor TGuiControl.Create;
 begin
   inherited Create;
@@ -522,9 +618,9 @@ begin
 end;
 
 destructor TGuiControl.Destroy;
-var Guard: PPaintGuard;
+var Guard: PControlGuard;
 begin
-  Guard:=FPaintGuard;
+  Guard:=FControlGuard;
   while Guard <> nil do
   begin
     Guard^.FAlive:=False;
@@ -710,6 +806,7 @@ var
   Child: TGuiControl;
   ClientRect: TGuiRect;
   ChildBounds: TGuiRect;
+  DesiredSize: TGuiSize;
   DeltaWidth: TGuiFloat;
   DeltaHeight: TGuiFloat;
   procedure EnsureNonNegativeRect(var ARect: TGuiRect);
@@ -741,6 +838,11 @@ begin
     if NOT Child.Visible then
       Continue;
     ChildBounds:=Child.Bounds;
+    if Child.AutoSize AND (Child.Align IN [gaNone, gaTop, gaBottom]) then
+    begin
+      Child.Measure(GuiSize(ClientRect.Width, ClientRect.Height), DesiredSize);
+      ChildBounds.Height:=DesiredSize.Height;
+    end;
 
     case Child.Align of
       gaTop:
@@ -830,19 +932,29 @@ ACanvas.DrawSurface(GuiColorDrawable(BackgroundColor), AbsoluteBounds, Style.Cor
     DrawControlBorder(ACanvas, AbsoluteBounds, BorderColor);
 end;
 
+procedure TGuiControl.BeginGuard(var AGuard: TControlGuard);
+begin
+  AGuard.FPrevious:=FControlGuard;
+  AGuard.FAlive:=True;
+  FControlGuard:=@AGuard;
+end;
+
+procedure TGuiControl.EndGuard(var AGuard: TControlGuard);
+begin
+  FControlGuard:=AGuard.FPrevious;
+end;
+
 procedure TGuiControl.Paint(ACanvas: TGuiCanvas);
 var
   I: Integer;
   PreviousFont: String;
-  Guard: TPaintGuard;
+  Guard: TControlGuard;
   Child: TGuiControl;
   Clipped: Boolean;
 begin
   if NOT Visible then
     Exit;
-  Guard.FPrevious:=FPaintGuard;
-  Guard.FAlive:=True;
-  FPaintGuard:=@Guard;
+  BeginGuard(Guard);
   PreviousFont:=ACanvas.FontName;
   try
     ACanvas.FontName:=FontName;
@@ -868,7 +980,7 @@ begin
       if Clipped then ACanvas.PopClipRect;
     end;
   finally
-    if Guard.FAlive then FPaintGuard:=Guard.FPrevious;
+    if Guard.Alive then EndGuard(Guard);
   end;
 end;
 
@@ -1107,6 +1219,11 @@ end;
 
 procedure TGuiControl.DetachedFromContext;
 begin
+end;
+
+function TGuiControl.WantsMenuKeys: Boolean;
+begin
+  Result:=False;
 end;
 
 function TGuiControl.DispatchShortcut(var AEvent: TGuiEvent): Boolean;

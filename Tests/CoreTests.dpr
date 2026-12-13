@@ -7,7 +7,7 @@ program CoreTests;
 {$ENDIF}
 
 uses
-  SysUtils, Classes, IniFiles, Math, PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Text,
+  SysUtils, Classes, IniFiles, Math, PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Text, PasSDL3.GUI.Grapheme,
   PasSDL3.GUI.StateStrings,
   PasSDL3.GUI.Controls, PasSDL3.GUI.Controls.Buttons, PasSDL3.GUI.Controls.Menus,
   PasSDL3.GUI.Controls.Bars,
@@ -158,6 +158,22 @@ type
     property Upper: TGuiFloat read FUpper write FUpper;
     procedure Changed(Sender: TGuiControl);
     procedure Moved(Sender: TGuiControl; AThumb: TGuiRangeThumb);
+  end;
+  TSearchProbe = class(TGuiSearchEdit)
+  private
+    FTicks: UInt64;
+  protected
+    function SearchTime: UInt64; override;
+  public
+    property Ticks: UInt64 read FTicks write FTicks;
+  end;
+  TExpanderProbe = class(TGuiExpander)
+  private
+    FTicks: UInt64;
+  protected
+    function AnimationTime: UInt64; override;
+  public
+    property Ticks: UInt64 read FTicks write FTicks;
   end;
   TDelayProbe = class(TGuiDelayButton)
   private
@@ -362,6 +378,8 @@ type
 
   TTestCanvas = class(TGuiCanvas)
   private
+    FLastHorizontal: TGuiHorizontalTextAlign;
+    FBorderCount: Integer;
     FLastText: String;
   public
     property LastText: String read FLastText write FLastText;
@@ -1000,6 +1018,140 @@ begin
   Result:=Copy(AText,1,6)='Level ';
   AValue:=0;
   if Result then Result:=TryStrToInt(Copy(AText,7,MaxInt),AValue);
+end;
+
+procedure TestNumericEditing;
+var
+  Context: TGuiContext;
+  Field: TGuiNumericEdit;
+  Probe: TControlEventProbe;
+  Canvas: TTestCanvas;
+  Event: TGuiEvent;
+  Rejected: Boolean;
+
+  procedure Mouse(AKind: TGuiEventKind; X: Integer; AClicks: Integer = 1; AModifiers: TGuiEventModifiers = []);
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=AKind;
+    Event.Button:=gmbLeft;
+    Event.Position:=GuiPoint(X, 16);
+    Event.Clicks:=AClicks;
+    Event.Modifiers:=AModifiers;
+    Context.ProcessEvent(Event);
+  end;
+
+  procedure Key(ACode: Integer; AModifiers: TGuiEventModifiers = []);
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekKeyDown;
+    Event.KeyCode:=ACode;
+    Event.Modifiers:=AModifiers;
+    Context.ProcessEvent(Event);
+  end;
+
+  procedure Input(const S: String);
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekTextInput;
+    Event.Text:=UTF8String(S);
+    Context.ProcessEvent(Event);
+  end;
+
+begin
+  Context:=TGuiContext.Create;
+  Probe:=TControlEventProbe.Create;
+  Canvas:=TTestCanvas.Create;
+  try
+    Context.Resize(300, 180);
+    Field:=TGuiNumericEdit.Create;
+    Context.Root.Add(Field);
+    Field.Bounds:=GuiRect(0, 0, 140, 32);
+    Field.SetRange(-60, 12);
+    Field.Increment:=0.5;
+    Field.DefaultValue:=-6;
+    Field.Suffix:=' dB';
+    Field.Value:=-3.125;
+    Field.OnChange:=Probe.Changed;
+    Field.OnClick:=Probe.Clicked;
+    Field.Paint(Canvas);
+    Check((Canvas.LastText = Field.Text + ' dB') AND (Field.Value = -3.125), 'Numeric suffix is separate from the editable value');
+    Mouse(gekMouseDown, 25, 2);
+    Mouse(gekMouseUp, 25, 2);
+    Check(Field.Editing AND (Field.SelectedText = Field.Text), 'Double-click selects the entire numeric value');
+    Key(13);
+    Check((Field.Value = -3.125) AND (Probe.Changes = 0), 'Opening a rounded numeric value preserves precision');
+    Input('-4,25');
+    Check(Field.InputValid AND (Field.Value = -3.125), 'Decimal comma is accepted in the pending numeric buffer');
+    Key(13);
+    Check((Field.Value = -4.25) AND (Field.Text = '-4.25') AND (Probe.Changes = 1), 'Numeric Enter commits once');
+    Input('bad');
+    Check(NOT Field.InputValid AND NOT Field.CommitEdit AND (Field.Text = '-4.25'), 'Invalid numeric input restores the last value');
+    Input('1e9999');
+    Check(NOT Field.CommitEdit AND (Field.Value = -4.25), 'Numeric exponent overflow is rejected safely');
+    Input('NaN');
+    Check(NOT Field.CommitEdit AND (Field.Value = -4.25), 'Numeric editor rejects non-finite text');
+    Input('0.12.3');
+    Check(NOT Field.CommitEdit AND (Field.Value = -4.25), 'Numeric editor rejects multiple decimal separators');
+    Input('7.1');
+    Field.Undo;
+    Check((Field.Text = '-4.25') AND (Field.Value = -4.25), 'Undo during typing restores the last committed buffer');
+    Field.CancelEdit;
+    Input('99.5');
+    Context.ClearFocus;
+    Check((Field.Value = 12) AND NOT Field.Editing, 'Numeric blur clamps the pending value');
+    Mouse(gekMouseDown, 20, 1, [gemCtrl]);
+    Mouse(gekMouseUp, 20);
+    Check(Field.Value = -6, 'Ctrl-click restores the configured default');
+    Probe.Clicks:=0;
+    Mouse(gekMouseDown, 20);
+    Mouse(gekMouseMove, 21);
+    Check(NOT Field.Dragging AND (Field.Value = -6), 'Numeric drag ignores pointer jitter');
+    Mouse(gekMouseMove, 30);
+    Mouse(gekMouseMove, 40, 1, [gemShift]);
+    Check(Field.Dragging AND (Field.Value = -0.5), 'Shift changes sensitivity mid-drag without a jump');
+    Mouse(gekMouseMove, 190);
+    Check((Field.Value = 12) AND NOT Field.Hovered, 'Numeric drag captures outside bounds and clamps');
+    Mouse(gekMouseMove, 120);
+    Mouse(gekMouseUp, 120);
+    Check((Field.Value = -23) AND NOT Field.Dragging AND (Probe.Clicks = 0), 'Reversing a clamped drag responds immediately without a click');
+    Mouse(gekMouseDown, 40);
+    Mouse(gekMouseMove, 50);
+    Key(27);
+    Mouse(gekMouseUp, 50);
+    Check((Field.Value = -23) AND NOT Field.Dragging, 'Escape restores the numeric drag origin');
+    Mouse(gekMouseDown, 40);
+    Mouse(gekMouseMove, 50);
+    Context.CancelInput;
+    Check((Field.Value = -23) AND NOT Field.Pressed, 'Capture cancellation rolls back numeric scrubbing');
+    Context.SetFocus(Field);
+    Key($40000052, [gemShift]);
+    Check(Abs(Field.Value + 22.95) < 1E-8, 'Shift and Up fine-step the numeric field');
+    Key(13);
+    Input('1.125');
+    Key(27);
+    Check((Field.Text = '-22.95') AND NOT Field.Editing, 'Escape discards the numeric edit buffer');
+    Field.ReadOnly:=True;
+    Mouse(gekMouseDown, 45);
+    Mouse(gekMouseMove, 75);
+    Mouse(gekMouseUp, 75);
+    Key($40000051);
+    Check(Abs(Field.Value + 22.95) < 1E-8, 'Read-only numeric fields resist drag and keyboard changes');
+    Rejected:=False;
+    try
+      Field.SetRange(6, -6);
+    except
+      on EArgumentException do Rejected:=True;
+    end;
+    Check(Rejected AND (Field.MinValue = -60) AND (Field.MaxValue = 12), 'Invalid numeric range leaves the previous bounds intact');
+    Field.ReadOnly:=False;
+    Field.SetRange(5, 5);
+    Field.ResetToDefault;
+    Check((Field.Value = 5) AND (Field.Text = '5.00'), 'Numeric reset respects a collapsed range');
+  finally
+    Context.Free;
+    Canvas.Free;
+    Probe.Free;
+  end;
 end;
 
 procedure TestSpinEditing;
@@ -1803,6 +1955,16 @@ begin
     P.Free;
     C.Free;
   end;
+end;
+
+function TSearchProbe.SearchTime: UInt64;
+begin
+  Result:=FTicks;
+end;
+
+function TExpanderProbe.AnimationTime: UInt64;
+begin
+  Result:=FTicks;
 end;
 
 function TDelayProbe.AnimationTime: UInt64;
@@ -3444,6 +3606,731 @@ begin
   end;
 end;
 
+procedure TestEmojiPicker;
+var
+  C: TGuiContext;
+  Canvas: TTestCanvas;
+  Picker: TGuiEmojiPicker;
+  Editor: TGuiEdit;
+  Memo: TGuiMemo;
+  Probe: TControlEventProbe;
+  Lifetime: TDelayLifetimeProbe;
+  Category: TGuiEmojiCategory;
+  I, Total: Integer;
+  Complete: Boolean;
+  First, Joined, Flag, Tone: String;
+  R: TGuiRect;
+  E: TGuiEvent;
+
+  procedure Key(ACode: Integer);
+  var
+    Event: TGuiEvent;
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekKeyDown;
+    Event.KeyCode:=ACode;
+    C.ProcessEvent(Event);
+  end;
+
+  procedure Click(const Rect: TGuiRect);
+  var
+    Event: TGuiEvent;
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekMouseDown;
+    Event.Button:=gmbLeft;
+    Event.Clicks:=1;
+    Event.Position:=GuiPoint(Rect.Left + Rect.Width / 2, Rect.Top + Rect.Height / 2);
+    C.ProcessEvent(Event);
+    Event.Kind:=gekMouseUp;
+    Event.Handled:=False;
+    C.ProcessEvent(Event);
+  end;
+
+begin
+  C:=TGuiContext.Create;
+  Canvas:=TTestCanvas.Create;
+  Probe:=TControlEventProbe.Create;
+  Lifetime:=TDelayLifetimeProbe.Create;
+  try
+    C.Resize(500, 500);
+    Picker:=TGuiEmojiPicker.Create;
+    C.Root.Add(Picker);
+    Picker.OnPick:=Probe.Clicked;
+    Editor:=TGuiEdit.Create;
+    C.Root.Add(Editor);
+    Editor.Bounds:=GuiRect(10, 450, 200, 30);
+    Editor.OnChange:=Probe.Changed;
+    Memo:=TGuiMemo.Create;
+    C.Root.Add(Memo);
+    Memo.Bounds:=GuiRect(240, 450, 200, 40);
+    C.UpdateLayout;
+    Total:=0;
+    Complete:=True;
+    First:=Picker.SelectedEmoji;
+    for Category:=gecSmileys to gecFlags do
+    begin
+      Picker.Category:=Category;
+      Inc(Total, Picker.Count);
+      Complete:=Complete AND (Picker.Count > 0);
+      for I:=0 to Picker.Count - 1 do
+        if (Length(GuiGraphemeBoundaries(Picker.EmojiAt(I))) <> 2) OR (Picker.NameAt(I) = '') then Complete:=False;
+    end;
+    Check(Complete AND (Total = 3944), 'All nine emoji groups contain complete named Unicode 17 sequences');
+    Picker.Search.Text:='WOMAN TECHNOLOGIST';
+    Joined:=String(UTF8Encode(UnicodeString(#$D83D#$DC69#$200D#$D83D#$DCBB)));
+    Check((Picker.Count = 6) AND (Picker.SelectedEmoji = Joined), 'Search spans categories and finds joined emoji');
+    Editor.LoadText('AxyzB');
+    Editor.SetSelection(4, 1);
+    Editor.MaxLength:=Length(Joined) + 1;
+    Check(NOT Picker.InsertSelected(Editor) AND (Editor.SelectedText = 'xyz') AND (Editor.Text = 'AxyzB') AND (Probe.Changes = 0),
+      'An oversized emoji never truncates the sequence or deletes the selection');
+    Editor.MaxLength:=Length(Joined) + 2;
+    Check(Picker.InsertSelected(Editor) AND (Editor.Text = 'A' + Joined + 'B') AND (Probe.Changes = 1) AND
+      (Editor.CaretIndex = Length(Joined) + 1), 'Inserting replaces a reversed selection in one change');
+    Editor.Undo;
+    Check((Editor.Text = 'AxyzB') AND (Editor.SelectedText = 'xyz'), 'Undo restores the replaced text and its selection');
+    Editor.ReadOnly:=True;
+    Check(NOT Picker.InsertSelected(Editor) AND (Editor.Text = 'AxyzB'), 'Read-only fields reject emoji');
+    Editor.ReadOnly:=False;
+    Editor.Enabled:=False;
+    Check(NOT Picker.InsertSelected(Editor) AND NOT Picker.InsertSelected(nil), 'Disabled or absent editors reject emoji');
+    Picker.SetFavourite(Joined, True);
+    Picker.SetFavourite(Joined, True);
+    Picker.RecentLimit:=2;
+    Picker.PickSelected;
+    Picker.Search.Text:='thumbs up: medium skin tone';
+    Tone:=Picker.SelectedEmoji;
+    Picker.PickSelected;
+    Picker.Search.Text:='flag: Germany';
+    Flag:=String(UTF8Encode(UnicodeString(#$D83C#$DDE9#$D83C#$DDEA)));
+    Check(Picker.SelectedEmoji = Flag, 'Flag search returns the paired regional indicators');
+    Memo.Text:='X' + #10 + 'Y';
+    Memo.SetSelection(1, 2);
+    Check(Picker.InsertSelected(Memo) AND (Memo.Text = 'X' + Flag + 'Y') AND (Memo.Lines.Count = 1),
+      'Emoji inserted across a hard break update memo lines');
+    Memo.Undo;
+    Check((Memo.Text = 'X' + #10 + 'Y') AND (Memo.Lines.Count = 2), 'Memo undo restores hard line breaks');
+    Picker.PickSelected;
+    Picker.Category:=gecRecent;
+    Check((Picker.Count = 2) AND (Picker.EmojiAt(0) = Flag) AND (Picker.EmojiAt(1) = Tone), 'Recent emoji are bounded and newest first');
+    Picker.SelectedIndex:=1;
+    Picker.PickSelected;
+    Check((Picker.Count = 2) AND (Picker.SelectedEmoji = Tone) AND (Picker.EmojiAt(1) = Flag), 'Reusing an emoji promotes it without duplication');
+    Picker.ClearRecent;
+    Check((Picker.Count = 0) AND (Picker.SelectedIndex = -1) AND (Picker.SelectedName = ''), 'Clearing recents resets selection');
+    Picker.RecentLimit:=0;
+    Picker.Category:=gecFavourites;
+    Check((Picker.Count = 1) AND (Picker.SelectedEmoji = Joined), 'Favourites are unique and independent from history');
+    Picker.PickSelected;
+    Picker.Category:=gecRecent;
+    Check(Picker.Count = 0, 'A zero recent limit disables history');
+    Picker.Search.Text:=Joined;
+    Check((Picker.Count = 1) AND (Picker.SelectedEmoji = Joined), 'Pasting an exact emoji finds its entry');
+    Picker.Search.Text:='no such name in catalogue';
+    Picker.PickSelected;
+    Check((Picker.Count = 0) AND (Probe.Clicks = 5) AND NOT Picker.InsertSelected(Memo), 'No results leaves no stale pick');
+    Picker.Search.ClearSearch;
+    Check(Picker.Count = 0, 'Clearing a global search returns to the preceding category');
+    Picker.Category:=gecSmileys;
+    C.UpdateLayout;
+    Click(TGuiSegmentedButton(Picker.Children[1]).SegmentRect(1));
+    Check((Picker.Category = gecFavourites) AND (Picker.SelectedEmoji = Joined), 'Favourites tab opens the saved collection');
+    Click(TGuiSegmentedButton(Picker.Children[1]).SegmentRect(0));
+    Click(Picker.Children[2].AbsoluteBounds);
+    Key($40000051);
+    Key(13);
+    Check(Picker.Category = gecPeople, 'Choosing the next category from the dropdown updates the grid');
+    Picker.Category:=gecSmileys;
+    C.UpdateLayout;
+    R:=Picker.ItemRect(0);
+    Click(R);
+    Check((Picker.SelectedEmoji = First) AND (Probe.Clicks = 6), 'A single pointer click picks the correct emoji');
+    Key($4000004F);
+    Key(32);
+    Check((Picker.SelectedIndex = 1) AND Picker.IsFavourite(Picker.SelectedEmoji) AND (Probe.Clicks = 6), 'Space stars without picking');
+    Key($4000004D);
+    C.Paint(Canvas);
+    Check((Picker.SelectedIndex = Picker.Count - 1) AND (Picker.ItemRect(Picker.SelectedIndex).Top < Picker.Bounds.Height),
+      'Keyboard navigation reveals the last emoji');
+    Key(13);
+    Check(Probe.Clicks = 7, 'Enter picks a focused grid entry');
+    Picker.Category:=gecFavourites;
+    Picker.SetFavourite(Joined, False);
+    Picker.SetFavourite(Picker.SelectedEmoji, False);
+    Check((Picker.Count = 0) AND (Picker.SelectedEmoji = ''), 'Removing the final favourite clears the grid');
+    Picker.Category:=gecSmileys;
+    E:=Default(TGuiEvent);
+    E.Kind:=gekMouseDown;
+    E.Button:=gmbLeft;
+    E.Position:=GuiPoint(R.Left + 8, R.Top + 8);
+    C.ProcessEvent(E);
+    E.Kind:=gekMouseUp;
+    E.Handled:=False;
+    E.Position:=GuiPoint(R.Left + 50, R.Top + 8);
+    C.ProcessEvent(E);
+    Check(Probe.Clicks = 7, 'Release over another glyph cancels the pick');
+    Picker.OnPick:=Lifetime.Activated;
+    Click(R);
+    Check(Lifetime.Calls = 1, 'The pick callback can close and free the picker');
+  finally
+    C.Free;
+    Canvas.Free;
+    Probe.Free;
+    Lifetime.Free;
+  end;
+end;
+
+procedure TestSearchEdit;
+var
+  C: TGuiContext;
+  Field: TSearchProbe;
+  Other: TGuiButton;
+  Changes, Searches: TControlEventProbe;
+  Lifetime: TDelayLifetimeProbe;
+  Canvas: TTestCanvas;
+  R: TGuiRect;
+  Count: Integer;
+
+  procedure Key(ACode: Integer);
+  var
+    E: TGuiEvent;
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=gekKeyDown;
+    E.KeyCode:=ACode;
+    C.ProcessEvent(E);
+  end;
+
+  procedure Input(const AText: UTF8String; AKind: TGuiEventKind = gekTextInput);
+  var
+    E: TGuiEvent;
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=AKind;
+    E.Text:=AText;
+    C.ProcessEvent(E);
+  end;
+
+  procedure PointerAt(AKind: TGuiEventKind; X, Y: TGuiFloat);
+  var
+    E: TGuiEvent;
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=AKind;
+    E.Position:=GuiPoint(X, Y);
+    E.Button:=gmbLeft;
+    E.Delta:=GuiPoint(0, -1);
+    C.ProcessEvent(E);
+  end;
+
+begin
+  C:=TGuiContext.Create;
+  Canvas:=TTestCanvas.Create;
+  Changes:=TControlEventProbe.Create;
+  Searches:=TControlEventProbe.Create;
+  Lifetime:=TDelayLifetimeProbe.Create;
+  try
+    C.Resize(320, 220);
+    Field:=TSearchProbe.Create;
+    Field.Bounds:=GuiRect(12, 176, 200, 30);
+    C.Root.Add(Field);
+    Other:=TGuiButton.Create;
+    Other.Bounds:=GuiRect(240, 176, 60, 30);
+    C.Root.Add(Other);
+    Field.SearchDelay:=200;
+    Field.OnChange:=Changes.Changed;
+    Field.OnSearch:=Searches.Changed;
+    Field.OnSubmit:=Searches.Clicked;
+    C.SetFocus(Field);
+    Field.Ticks:=500;
+    Input('s');
+    Field.Ticks:=680;
+    Input('t');
+    Field.Ticks:=879;
+    C.Paint(Canvas);
+    Check((Changes.Changes = 2) AND (Searches.Changes = 0) AND Field.SearchPending AND NOT Field.DroppedDown,
+      'Plain search coalesces typing while preserving immediate edit events');
+    Field.Ticks:=880;
+    C.Paint(Canvas);
+    C.Paint(Canvas);
+    Check((Searches.Changes = 1) AND NOT Field.SearchPending, 'One search fires at the deadline measured from the last edit');
+    Input('a');
+    Key(13);
+    Check((Searches.Changes = 2) AND (Searches.Clicks = 1) AND NOT Field.SearchPending, 'Enter flushes a pending query and submits');
+    Input('r');
+    C.SetFocus(Other);
+    Check((Searches.Changes = 3) AND NOT Field.SearchPending, 'Blur commits a pending search');
+    Field.Text:='next';
+    Check(Searches.Changes = 4, 'Unfocused programmatic searches are applied immediately');
+    C.SetFocus(Field);
+    Field.Text:='stale';
+    Field.LoadText('');
+    Field.Ticks:=1300;
+    C.Paint(Canvas);
+    Check((Searches.Changes = 4) AND NOT Field.SearchPending, 'Silent loading cancels pending searches');
+    Field.DropDownCount:=2;
+    Field.Suggestions.Add('Coast');
+    Field.Suggestions.Add('Lighthouse');
+    Field.Suggestions.Add('Last light');
+    Field.Suggestions.Add('City lights');
+    Field.Suggestions.Add('Twilight');
+    Input('Li');
+    R:=Field.PopupBounds;
+    Check(Field.DroppedDown AND (Field.HighlightedIndex = -1) AND (R.Top + R.Height < Field.AbsoluteBounds.Top) AND
+      (C.FocusedControl = Field), 'Suggestions open above a low field with no automatic selection');
+    PointerAt(gekMouseMove, R.Left + 20, R.Top + 8);
+    Check(Field.HighlightedIndex = 0, 'Moving over a suggestion highlights it');
+    PointerAt(gekMouseMove, Field.AbsoluteBounds.Left + 20, Field.AbsoluteBounds.Top + 10);
+    Check(Field.HighlightedIndex = -1, 'Moving back to the field removes the pointer highlight');
+    Key(13);
+    Check((Field.Text = 'Li') AND NOT Field.DroppedDown AND (Searches.Changes = 5), 'Enter keeps a partial query without a highlighted suggestion');
+    Key($40000051);
+    Key($40000051);
+    Check(Field.HighlightedIndex = 1, 'Down reopens suggestions and navigates the filtered list');
+    Key(13);
+    Check((Field.Text = 'Last light') AND (Field.CaretIndex = Length(Field.Text)) AND NOT Field.DroppedDown AND
+      NOT Field.SearchPending AND (Searches.Changes = 6), 'Enter commits the highlighted completion immediately');
+    Field.Undo;
+    Check((Field.Text = 'Li') AND Field.DroppedDown, 'Undo restores the typed query');
+    Key(27);
+    Check((Field.Text = 'Li') AND NOT Field.DroppedDown, 'First Escape closes the popup without discarding the query');
+    Key(27);
+    Check((Field.Text = '') AND NOT Field.SearchPending AND (Searches.Changes = 7), 'Second Escape clears and applies once');
+    Input('light');
+    R:=Field.PopupBounds;
+    PointerAt(gekMouseWheel, R.Left + 20, R.Top + 8);
+    PointerAt(gekMouseDown, R.Left + 20, R.Top + 8);
+    PointerAt(gekMouseUp, R.Left + 20, R.Top + 8);
+    Check((Field.Text = 'City lights') AND NOT Field.DroppedDown AND Field.Focused, 'Wheel and click accept a scrolled suggestion');
+    R:=Field.ClearBounds;
+    PointerAt(gekMouseDown, R.Left + 9, R.Top + 9);
+    PointerAt(gekMouseUp, 15, 15);
+    Check(Field.Text = 'City lights', 'Releasing outside the clear action preserves the query');
+    PointerAt(gekMouseDown, R.Left + 9, R.Top + 9);
+    PointerAt(gekMouseUp, R.Left + 9, R.Top + 9);
+    Check((Field.Text = '') AND (Field.ClearBounds.Width = 0) AND Field.Focused, 'The clear action hides after use and keeps text focus');
+    Input('li');
+    Field.Suggestions.Clear;
+    Check(NOT Field.DroppedDown, 'Removing suggestions closes the popup');
+    Input('draft', gekTextEditing);
+    Key(27);
+    Check((Field.Text = 'li') AND (Field.CompositionText = ''), 'Escape cancels composition before clearing the search');
+    Field.ReadOnly:=True;
+    Field.ClearSearch;
+    Key(27);
+    Check((Field.Text = 'li') AND (Field.ClearBounds.Width = 0), 'Read-only search ignores clear actions');
+    Field.ReadOnly:=False;
+    Field.LoadText('');
+    Field.SearchDelay:=0;
+    Count:=Searches.Changes;
+    Input('instant');
+    Check((Searches.Changes = Count + 1) AND NOT Field.SearchPending, 'A zero search delay fires immediately');
+    Field.SearchDelay:=50;
+    Input('!');
+    C.Root.Remove(Field);
+    C.Root.Add(Field);
+    C.SetFocus(Field);
+    Inc(Count);
+    Field.Ticks:=2000;
+    C.Paint(Canvas);
+    Check((Searches.Changes = Count) AND NOT Field.SearchPending, 'Detaching cancels a search without calling application code');
+    Field.OnSearch:=Lifetime.Activated;
+    Input('again');
+    Field.Ticks:=2050;
+    C.Paint(Canvas);
+    Check((Lifetime.Calls = 1) AND (C.FocusedControl = nil), 'A delayed search callback may free the editor');
+  finally
+    C.Free;
+    Canvas.Free;
+    Lifetime.Free;
+    Searches.Free;
+    Changes.Free;
+  end;
+end;
+
+procedure TestPropertyInspector;
+var
+  C: TGuiContext;
+  Canvas: TTestCanvas;
+  P: TGuiPropertyInspector;
+  First, Second: TGuiExpander;
+  Number: TGuiNumericEdit;
+  Field: TGuiEdit;
+  Mode: TGuiSegmentedButton;
+  Switch: TGuiToggleSwitch;
+  Color: TGuiColorPicker;
+  Probe: TControlEventProbe;
+  OldWidth, OldTop: TGuiFloat;
+  Rejected: Boolean;
+begin
+  C:=TGuiContext.Create;
+  Canvas:=TTestCanvas.Create;
+  Probe:=TControlEventProbe.Create;
+  try
+    C.Resize(350, 350);
+    P:=TGuiPropertyInspector.Create;
+    C.Root.Add(P);
+    P.Bounds:=GuiRect(0, 0, 300, 130);
+    P.LabelWidth:=72;
+    P.RowHeight:=28;
+    P.OnChange:=Probe.Changed;
+    First:=P.AddSection('Appearance');
+    Second:=P.AddSection('Layer');
+    Number:=P.AddNumber(First, 'opacity', 'Opacity', 80, 0, 100, 0);
+    Field:=P.AddText(First, 'title', 'Caption', 'Title');
+    Color:=P.AddColor(First, 'color', 'Text', GuiColor(20, 40, 60, 80));
+    Mode:=P.AddChoice(Second, 'mode', 'Mode', ['Fit', 'Fill'], 0);
+    Switch:=P.AddBoolean(Second, 'show', 'Visible', True);
+    C.UpdateLayout;
+    Check((Probe.Changes = 0) AND (P.FindEditor('Title') = Field) AND (P.FindEditor('absent') = nil), 'Inspector constructs typed rows silently');
+    Check((Number.AbsoluteBounds.Left = Mode.AbsoluteBounds.Left) AND (Field.AbsoluteBounds.Top = Number.AbsoluteBounds.Top + 28) AND
+      (P.MaxScrollY > 0), 'Inspector aligns labels across sections and scrolls overflowing rows');
+    C.SetFocus(Switch);
+    Switch.FocusVisible:=True;
+    C.Paint(Canvas);
+    Check((P.ScrollY > 0) AND (Switch.AbsoluteBounds.Top + Switch.Bounds.Height <= P.ViewportHeight), 'Keyboard focus reveals a row below the viewport');
+    C.SetFocus(Number);
+    Number.FocusVisible:=True;
+    C.Paint(Canvas);
+    Check(Number.AbsoluteBounds.Top >= 0, 'Keyboard focus can scroll back up');
+    P.ScrollY:=0;
+    OldWidth:=Number.Bounds.Width;
+    OldTop:=Second.AbsoluteBounds.Top;
+    P.Bounds:=GuiRect(0, 0, 340, 130);
+    P.SetPropertyVisible('title', False);
+    C.UpdateLayout;
+    Check((Number.Bounds.Width = OldWidth + 40) AND (Second.AbsoluteBounds.Top = OldTop - 28), 'Resizing and hidden rows reflow the inspector');
+    P.SetPropertyVisible('title', True);
+    First.Expanded:=False;
+    C.UpdateLayout;
+    Check((Second.AbsoluteBounds.Top = First.HeaderHeight) AND (P.MaxScrollY = 0), 'Collapsing a section updates the scroll range');
+    First.Expanded:=True;
+    P.BeginUpdate;
+    P.BeginUpdate;
+    Number.Value:=50;
+    Field.Text:='Second';
+    Color.SelectedColor:=GuiColor(11, 12, 13);
+    P.EndUpdate;
+    Mode.SelectedIndex:=1;
+    Switch.Checked:=False;
+    P.EndUpdate;
+    Check(Probe.Changes = 0, 'Nested updates suppress property notifications');
+    P.SetPropertyEnabled('opacity', False);
+    P.ResetProperty('opacity');
+    Check((Number.Value = 50) AND NOT P.ResetButton('opacity').Enabled, 'Disabled properties reject resets');
+    P.SetPropertyEnabled('opacity', True);
+    P.ResetProperty('opacity');
+    P.ResetProperty('title');
+    P.ResetProperty('color');
+    P.ResetProperty('mode');
+    P.ResetProperty('show');
+    Check((Probe.Changes = 5) AND (Number.Value = 80) AND (Field.Text = 'Title') AND (Color.SelectedColor.A = 80) AND
+      (Mode.SelectedIndex = 0) AND Switch.Checked, 'Each typed reset restores its original value and fires once');
+    Field.LoadText('New binding');
+    Field.Undo;
+    Check((Field.Text = 'New binding') AND (Probe.Changes = 5), 'A new binding clears the previous undo history silently');
+    Number.Value:=42;
+    P.CaptureDefaults;
+    Number.Value:=1;
+    P.ResetProperty('opacity');
+    Check(Number.Value = 42, 'Capturing defaults updates the reset baseline');
+    Rejected:=False;
+    try
+      P.AddText(Second, 'TITLE', 'Duplicate', '');
+    except
+      on E: EArgumentException do Rejected:=True;
+    end;
+    Check(Rejected, 'Property keys must be unique across sections');
+    Field.Free;
+    Check(P.FindEditor('title') = nil, 'Freed property editors are removed from lookup');
+    Field:=P.AddText(First, 'title', 'New title', 'Text');
+    P.Remove(First);
+    try
+      P.Free;
+      Probe.Changes:=0;
+      Field.Text:='Detached';
+      Check(Probe.Changes = 0, 'Detached sections do not call the old inspector');
+    finally
+      First.Free;
+    end;
+  finally
+    C.Free;
+    Canvas.Free;
+    Probe.Free;
+  end;
+end;
+
+procedure TestExpander;
+var
+  C: TGuiContext;
+  Scroll: TGuiScrollBox;
+  Stack: TGuiStackPanel;
+  Section: TExpanderProbe;
+  Action, Following: TGuiButton;
+  Field: TGuiComboBox;
+  Probe: TControlEventProbe;
+  Lifetime: TDelayLifetimeProbe;
+  R: TGuiRect;
+  Before: Integer;
+
+  procedure PointerAt(AKind: TGuiEventKind; X, Y: TGuiFloat);
+  var
+    E: TGuiEvent;
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=AKind;
+    E.Position:=GuiPoint(X, Y);
+    E.Button:=gmbLeft;
+    C.ProcessEvent(E);
+  end;
+
+  procedure Key(ACode: Integer; ARepeat: Boolean = False);
+  var
+    E: TGuiEvent;
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=gekKeyDown;
+    E.KeyCode:=ACode;
+    E.KeyRepeat:=ARepeat;
+    C.ProcessEvent(E);
+  end;
+
+begin
+  C:=TGuiContext.Create;
+  Probe:=TControlEventProbe.Create;
+  Lifetime:=TDelayLifetimeProbe.Create;
+  try
+    C.Resize(320, 240);
+    Scroll:=TGuiScrollBox.Create;
+    Scroll.Bounds:=GuiRect(0, 0, 320, 120);
+    C.Root.Add(Scroll);
+    Stack:=TGuiStackPanel.Create;
+    Stack.Bounds:=GuiRect(0, 0, 290, 0);
+    Stack.Spacing:=4;
+    Scroll.Add(Stack);
+    Section:=TExpanderProbe.Create;
+    Section.HeaderHeight:=30;
+    Section.OnChange:=Probe.Changed;
+    Stack.Add(Section);
+    Field:=TGuiComboBox.Create;
+    Field.AddItem('First');
+    Field.AddItem('Second');
+    Field.SelectedIndex:=1;
+    Field.Bounds:=GuiRect(10, 4, 140, 24);
+    Section.Add(Field);
+    Section.Content.Padding:=GuiBoxLTRB(0, 0, 0, 12);
+    Action:=TGuiButton.Create;
+    Action.Bounds:=GuiRect(0, 0, 42, 20);
+    Action.OnClick:=Probe.Clicked;
+    Section.HeaderActions.Add(Action);
+    Following:=TGuiButton.Create;
+    Following.Bounds:=GuiRect(0, 0, 100, 24);
+    Stack.Add(Following);
+    C.UpdateLayout;
+    Check(Section.Expanded AND NOT Section.Animated AND (Section.Bounds.Height = 70) AND
+      (Field.AbsoluteBounds.Top = 34) AND (Following.Bounds.Top = 74), 'Expander measures body children and padding in a stack');
+    R:=Action.AbsoluteBounds;
+    Check((R.Left = 240) AND (R.Top = 5), 'Header action aligns to the right and centers vertically');
+    PointerAt(gekMouseDown, R.Left + 10, 12);
+    PointerAt(gekMouseUp, R.Left + 10, 12);
+    Check(Section.Expanded AND (Probe.Clicks = 1) AND (Probe.Changes = 0), 'Header children activate without toggling their section');
+    PointerAt(gekMouseDown, 16, 12);
+    PointerAt(gekMouseUp, R.Left + 10, 12);
+    PointerAt(gekMouseDown, 160, 60);
+    PointerAt(gekMouseUp, 160, 60);
+    Check(Section.Expanded AND (Probe.Clicks = 1), 'Crossing from the header to an action or clicking body space does nothing');
+    PointerAt(gekMouseDown, 16, 12);
+    PointerAt(gekMouseUp, 16, 12);
+    C.UpdateLayout;
+    Check(Section.Focused AND NOT Section.Content.Visible AND (Following.Bounds.Top = 34) AND (Probe.Changes = 1),
+      'Header activation hides only the body and reflows the next control');
+    Check(C.FocusNext AND Action.Focused AND C.FocusNext AND Following.Focused, 'Tab keeps header actions and skips hidden body controls');
+    C.SetFocus(Section);
+    Key($40000050);
+    Key(32, True);
+    Check((Probe.Changes = 1) AND NOT Section.Expanded, 'Left and repeated toggle keys do not reopen a collapsed section');
+    Key($4000004F);
+    C.UpdateLayout;
+    Check(Section.Expanded AND (Field.SelectedIndex = 1), 'Right restores the body and preserves edited state');
+    Key(9);
+    Key(9);
+    Check(Field.Focused AND C.FocusPrevious AND Action.Focused AND C.FocusPrevious AND Section.Focused,
+      'Tab and reverse focus navigation visit the header, action and expanded field in order');
+    C.SetFocus(Field);
+    Field.DroppedDown:=True;
+    Section.Expanded:=False;
+    Check(Section.Focused AND NOT Field.DroppedDown AND NOT C.SetFocus(Field), 'Closing returns focus to the header and dismisses child popups');
+    Key(13);
+    C.UpdateLayout;
+    Check(Section.Expanded, 'Enter expands a focused header');
+    PointerAt(gekMouseDown, 16, 42);
+    Section.Expanded:=False;
+    Check((C.CapturedControl = nil) AND Section.Focused, 'Closing a section cancels captured input in its body');
+    Section.Expanded:=True;
+    Section.ContentHeight:=100;
+    C.UpdateLayout;
+    Check((Following.Bounds.Top = 134) AND (Scroll.MaxScrollY = 38), 'Explicit expander height updates the scroll extent');
+    Scroll.ScrollY:=38;
+    Section.Animated:=True;
+    Section.AnimationDuration:=200;
+    Section.Ticks:=1000;
+    Section.Toggle;
+    Before:=Probe.Changes;
+    C.UpdateLayout;
+    Check(Section.Animating AND (Section.Bounds.Height = 130) AND NOT C.SetFocus(Field),
+      'An animated collapse starts at full height and blocks interaction immediately');
+    C.SetFocus(Following);
+    Section.Ticks:=1100;
+    C.UpdateLayout;
+    Check((Section.Bounds.Height = 80) AND (Following.Bounds.Top = 84) AND (Scroll.ScrollY = 0) AND
+      (Scroll.MaxScrollY = 0) AND (Section.Content.Bounds.Height = 100), 'Animation reflows and clamps scrolling without resizing body controls');
+    Section.Expanded:=True;
+    C.UpdateLayout;
+    Check((Section.Bounds.Height = 80) AND Section.Animating, 'Reversing midway starts at the displayed height');
+    Section.Ticks:=1300;
+    C.UpdateLayout;
+    Check(NOT Section.Animating AND Section.Content.Enabled AND (Section.Bounds.Height = 130) AND
+      (Probe.Changes = Before + 1) AND NOT Stack.LayoutDirty, 'Animation finishes without focus or extra change notifications');
+    Section.Expanded:=False;
+    Section.Ticks:=1500;
+    C.UpdateLayout;
+    Check(NOT Section.Content.Visible AND (Section.Bounds.Height = 30) AND NOT Section.Animating, 'Collapse finishes at the header height');
+    Section.Toggle;
+    Scroll.Visible:=False;
+    C.UpdateLayout;
+    Check(NOT C.Root.LayoutDirty, 'A hidden page does not keep requesting animation frames');
+    Scroll.Visible:=True;
+    Section.Animated:=False;
+    C.UpdateLayout;
+    Check(Section.Content.Enabled AND NOT Section.Animating AND (Section.Bounds.Height = 130), 'Turning off motion settles the current transition');
+    Section.Clear;
+    Check((Section.Content.ChildCount = 0) AND (Section.HeaderActions.ChildCount = 0), 'Clearing the section leaves reusable containers');
+    Section.Add(TGuiPanel.Create);
+    Section.OnChange:=Lifetime.Activated;
+    Section.PerformClick;
+    Check((Lifetime.Calls = 1) AND (Stack.ChildCount = 1), 'A change callback may free the expander safely');
+  finally
+    C.Free;
+    Lifetime.Free;
+    Probe.Free;
+  end;
+end;
+
+procedure TestSegmentedButton;
+var
+  C: TGuiContext;
+  B: TGuiSegmentedButton;
+  Probe: TControlEventProbe;
+  Lifetime: TDelayLifetimeProbe;
+  Before: Integer;
+
+  procedure PointerAt(AKind: TGuiEventKind; X: Integer);
+  var
+    E: TGuiEvent;
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=AKind;
+    E.Position:=GuiPoint(X, 12);
+    E.Button:=gmbLeft;
+    C.ProcessEvent(E);
+  end;
+
+  procedure Key(ACode: Integer; ARepeat: Boolean = False);
+  var
+    E: TGuiEvent;
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=gekKeyDown;
+    E.KeyCode:=ACode;
+    E.KeyRepeat:=ARepeat;
+    C.ProcessEvent(E);
+  end;
+
+begin
+  C:=TGuiContext.Create;
+  Probe:=TControlEventProbe.Create;
+  Lifetime:=TDelayLifetimeProbe.Create;
+  try
+    C.Resize(320, 100);
+    B:=TGuiSegmentedButton.Create;
+    C.Root.Add(B);
+    B.Bounds:=GuiRect(10, 0, 290, 24);
+    Check((B.SelectedIndex = -1) AND (B.FocusedIndex = -1) AND (B.SegmentAtPoint(GuiPoint(10, 12)) = -1),
+      'Empty segment strip has no choice or hit target');
+    B.AddItem('First');
+    B.AddItem('Middle');
+    B.AddItem('Last');
+    Check(B.CanFocus AND B.TabStop AND NOT B.MultiSelect AND B.Selected[0], 'Segment strip defaults to one active choice');
+    Check((B.SegmentRect(0).Width = 97) AND (B.SegmentRect(1).Width = 96) AND (B.SegmentRect(2).Left = 203) AND
+      (B.SegmentAtPoint(GuiPoint(106, 12)) = 0) AND (B.SegmentAtPoint(GuiPoint(107, 12)) = 1) AND
+      (B.SegmentAtPoint(GuiPoint(299, 12)) = 2) AND (B.SegmentAtPoint(GuiPoint(300, 12)) = -1),
+      'Paint and hit testing share the same rounded boundaries for uneven widths');
+    B.OnChange:=Probe.Changed;
+    B.OnClick:=Probe.Clicked;
+    PointerAt(gekMouseDown, 110);
+    PointerAt(gekMouseMove, 220);
+    PointerAt(gekMouseUp, 220);
+    PointerAt(gekMouseDown, 110);
+    Key(27);
+    PointerAt(gekMouseUp, 110);
+    Check(B.Selected[0] AND (Probe.Clicks = 0), 'Dragging across segments or cancelling does not activate');
+    PointerAt(gekMouseDown, 110);
+    PointerAt(gekMouseUp, 110);
+    Key(13);
+    Check(B.Focused AND (B.FocusedIndex = 1) AND B.Selected[1] AND NOT B.Selected[0] AND
+      (Probe.Changes = 1) AND (Probe.Clicks = 2), 'Reactivating a single choice clicks without another change');
+    B.ItemEnabled[2]:=False;
+    PointerAt(gekMouseDown, 220);
+    PointerAt(gekMouseUp, 220);
+    B.SelectedIndex:=2;
+    Check((Probe.Clicks = 2) AND (Probe.Changes = 1), 'Disabled segments reject pointer and programmatic selection');
+    Key($4000004F);
+    Check(B.Selected[0] AND (Probe.Changes = 2), 'Right wraps and skips disabled segments');
+    Key($40000052);
+    Check(B.Selected[1] AND (Probe.Changes = 3), 'Up wraps backwards to the last enabled segment');
+    B.MultiSelect:=True;
+    Key($4000004A);
+    Check((B.FocusedIndex = 0) AND NOT B.Selected[0] AND B.Selected[1], 'Multi-select Home moves focus independently');
+    Key(32);
+    Key(32, True);
+    Check(B.Selected[0] AND B.Selected[1] AND (Probe.Changes = 4), 'Space toggles one segment once per key press');
+    Key($4000004D);
+    Key(13);
+    Check(B.Selected[0] AND NOT B.Selected[1], 'End skips disabled choices and Enter toggles the focused choice');
+    B.Items.Objects[0]:=Probe;
+    Before:=Probe.Changes;
+    B.Items.Move(0, 2);
+    Check(B.Selected[2] AND (B.Items.Objects[2] = Probe) AND NOT B.ItemEnabled[1] AND (Probe.Changes = Before + 1),
+      'Selection, application data and enabled state follow a moved item');
+    PointerAt(gekMouseDown, 220);
+    B.Items.Delete(1);
+    PointerAt(gekMouseUp, 220);
+    Check(B.Selected[1] AND NOT B.Selected[0], 'Changing segments during a press cancels activation');
+    B.Selected[0]:=True;
+    Key($4000004D);
+    B.MultiSelect:=False;
+    Check(B.Selected[1] AND NOT B.Selected[0], 'Returning to single selection keeps the focused selected item');
+    B.ItemEnabled[1]:=False;
+    Check(B.Selected[0] AND (B.FocusedIndex = 0), 'Disabling the active choice selects an enabled alternative');
+    B.ItemEnabled[0]:=False;
+    Key(32);
+    Check((B.SelectedIndex = -1) AND (B.FocusedIndex = -1), 'All disabled segments leave no active choice');
+    B.Items.Clear;
+    B.MultiSelect:=True;
+    B.AddItem('New');
+    Check((B.SelectedIndex = -1) AND (B.FocusedIndex = 0), 'Multi-select can start empty');
+    B.OnChange:=Lifetime.Activated;
+    Before:=Probe.Clicks;
+    Key(32);
+    Check((Lifetime.Calls = 1) AND (Probe.Clicks = Before), 'A segment change may destroy the sender before OnClick');
+  finally
+    C.Free;
+    Lifetime.Free;
+    Probe.Free;
+  end;
+end;
+
 procedure TestSpeedButtonsAndToolbar;
 var C: TGuiContext;
 Bar,Other: TGuiToolBar;
@@ -4158,6 +5045,7 @@ begin
 end;
 procedure TTestCanvas.DrawBorder(const ARect: TGuiRect; AWidth: TGuiFloat; const AColor: TGuiColor);
 begin
+  Inc(FBorderCount);
 end;
 procedure TTestCanvas.DrawImage(ATexture: TGuiTexture; const ARect: TGuiRect);
 begin
@@ -4167,6 +5055,7 @@ procedure TTestCanvas.DrawText(const AText: String; const ARect: TGuiRect; const
   AHorizontal: TGuiHorizontalTextAlign; AVertical: TGuiVerticalTextAlign);
 begin
   LastText:=AText;
+  FLastHorizontal:=AHorizontal;
   Inc(FTextDrawCount);
   LastTextRect:=ARect;
   if AText = 'Tail' then TailHeaderText:=ARect;
@@ -7677,7 +8566,7 @@ var
   Canvas: TTestCanvas;
   MenuStyle: TGuiStyle;
   Event: TGuiEvent;
-  I: Integer;
+  I, FramedFills: Integer;
   procedure Hover(X, Y: TGuiFloat);
   begin
     Event:=Default(TGuiEvent);
@@ -7712,6 +8601,7 @@ begin
     Menu.Bounds:=GuiRect(10, 10, 400, 30);
     Context.Root.Add(Menu);
     MenuStyle:=Menu.Style;
+    MenuStyle.CornerRadius:=0;
     MenuStyle.CheckedBackground:=GuiImageDrawable(Pointer(1), GuiRect(0, 0, 4, 4));
     MenuStyle.Selection:=GuiImageDrawable(Pointer(1), GuiRect(0, 0, 4, 4));
     Menu.Style:=MenuStyle;
@@ -7724,10 +8614,22 @@ begin
     SubMenu.Add('Run', Probe.MenuClick);
     Menu.Paint(Canvas);
     Check(Canvas.ImageCount = 0, 'Idle menu has no latched root highlight');
+    Check(Menu.ShowBarBorder AND (Canvas.FLastHorizontal = ghtaLeft), 'Menu defaults to a framed bar with left-aligned captions');
+    FramedFills:=Canvas.FillCount;
+    Canvas.FillCount:=0;
+    Menu.TextHorizontalAlign:=ghtaCenter;
+    Menu.ShowBarBorder:=False;
+    Menu.Paint(Canvas);
+    Check((Canvas.FLastHorizontal = ghtaCenter) AND (Canvas.FillCount = FramedFills - 4),
+      'Centered bar omits only the four border edges');
     Click(20, 20);
     Menu.Paint(Canvas);
     Check(Canvas.ImageCount = 1, 'Open root paints its active highlight');
     Check(Context.Root.HitTestOverlay(GuiPoint(20, 60)) = Menu, 'Menu popup participates in overlay hit testing');
+    Canvas.FBorderCount:=0;
+    Menu.PaintOverlay(Canvas);
+    Check((Canvas.FLastHorizontal = ghtaLeft) AND (Canvas.FBorderCount = 1),
+      'Borderless centered bar retains framed, left-aligned popup commands');
     Click(20, 55);
     Check((Probe.MenuClicks = 0) AND (Context.Root.HitTestOverlay(GuiPoint(20, 60)) = Menu),
       'Disabled menu command neither activates nor dismisses');
@@ -8401,6 +9303,168 @@ begin
   end;
 end;
 
+var
+  CopiedChatText: String;
+
+procedure CopyChatText(const AText: String);
+begin
+  CopiedChatText:=AText;
+end;
+
+procedure TestChatBox;
+var
+  Chat: TGuiChatBox;
+  Canvas: TTestCanvas;
+  R, Other: TGuiRect;
+  I, Reply: Integer;
+  Before, Height: TGuiFloat;
+  Event: TGuiEvent;
+  MessageText: String;
+  Rejected: Boolean;
+  procedure Mouse(AKind: TGuiEventKind; X, Y: TGuiFloat);
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=AKind;
+    Event.Button:=gmbLeft;
+    Event.Position:=GuiPoint(X, Y);
+    Chat.HandleEvent(Event);
+  end;
+  procedure Key(AKey: Integer; AModifiers: TGuiEventModifiers = []);
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekKeyDown;
+    Event.KeyCode:=AKey;
+    Event.Modifiers:=AModifiers;
+    Chat.HandleEvent(Event);
+  end;
+begin
+  Chat:=TGuiChatBox.Create;
+  Canvas:=TTestCanvas.Create;
+  try
+    Chat.Bounds:=GuiRect(10, 10, 400, 300);
+    GuiApplyTheme(Chat, GuiStudioTheme);
+    Check(Chat.Selectable AND Chat.ShowSelection AND (Chat.SelectionColor.A = 0), 'Chat defaults to visible theme selection');
+    Chat.AddNotice('Today');
+    Chat.AddIncoming('Hi', 'Maya', '10:24');
+    Chat.AddIncoming('Again', 'Maya', '10:25');
+    MessageText:=String(UTF8Encode(UnicodeString('Yes ' + #$D83D#$DC69#$200D#$D83D#$DCBB + #13#10 + 'Ready')));
+    Reply:=Chat.AddOutgoing(MessageText, '10:26', gcsSent);
+    Chat.Paint(Canvas);
+    R:=Chat.MessageRect(1);
+    Other:=Chat.MessageRect(2);
+    Check((R.Left = Other.Left) AND (Other.Height < R.Height) AND (Other.Top > R.Top + R.Height),
+      'Consecutive incoming bubbles share a sender header');
+    Chat.ShowAvatars:=False;
+    Chat.Paint(Canvas);
+    Check((Chat.MessageRect(1).Left < R.Left) AND (Chat.MessageRect(1).Left = Chat.MessageRect(2).Left),
+      'Hiding chat avatars reclaims the whole sender gutter');
+    Chat.ShowAvatars:=True;
+    Chat.ShowPattern:=True;
+    Chat.Paint(Canvas);
+    Check((Chat.MessageRect(1).Left = R.Left) AND (Chat.MessageAt(GuiPoint(R.Left + 5, R.Top + 6)) = 1) AND
+      (Canvas.ClipDepth = 0), 'Pattern and restored avatars retain hit testing and balanced clipping');
+    Other:=Chat.MessageRect(Reply);
+    Check((Other.Left > R.Left) AND (Other.Height > Chat.MessageRect(2).Height) AND
+      (Chat.MessageRect(0).Left > R.Left) AND (Chat.MessageRect(0).Left < Other.Left), 'Chat aligns notices, replies and multiline bubbles');
+    Check((Chat.MessageAt(GuiPoint(R.Left - 3, R.Top + 2)) = 1) AND
+      (Chat.MessageAt(GuiPoint(R.Left - 3, R.Top + 6)) = -1), 'Incoming hit area follows the sloped tail');
+    Check(Chat.MessageAt(GuiPoint(Chat.MessageRect(2).Left - 3, Chat.MessageRect(2).Top + 2)) = -1,
+      'Grouped messages have no invisible tail');
+    Mouse(gekMouseDown, Other.Left + Other.Width + 3, Other.Top + 2);
+    Mouse(gekMouseUp, Other.Left + Other.Width + 3, Other.Top + 2);
+    Check(Chat.SelectedIndex = Reply, 'Clicking an outgoing tail selects its message');
+    Chat.ShowTails:=False;
+    Check((Chat.MessageAt(GuiPoint(R.Left - 3, R.Top + 2)) = -1) AND
+      (Chat.MessageAt(GuiPoint(Other.Left + Other.Width + 3, Other.Top + 2)) = -1), 'Hidden tails leave no hit targets');
+    Chat.ShowTails:=True;
+    Chat.SetStatus(Reply, gcsRead);
+    Check((Chat.Messages[Reply].Status = gcsRead) AND (Chat.Messages[Reply].Text = MessageText), 'Receipt updates preserve message text');
+    Rejected:=False;
+    try
+      Chat.SetStatus(1, gcsSent);
+    except
+      on EArgumentException do Rejected:=True;
+    end;
+    Check(Rejected, 'Incoming messages reject outgoing delivery updates');
+    Mouse(gekMouseDown, Other.Left + 10, Other.Top + 8);
+    Mouse(gekMouseUp, Other.Left + 10, Other.Top + 8);
+    GuiRegisterClipboardProvider(nil, CopyChatText);
+    Key(67, [gemCtrl]);
+    Check((Chat.SelectedIndex = Reply) AND (CopiedChatText = MessageText), 'Copy preserves emoji, line endings and excludes metadata');
+    Chat.ShowSelection:=False;
+    Key($40000052);
+    Key(67, [gemCtrl]);
+    Check(Event.Handled AND (Chat.SelectedIndex = 2) AND (CopiedChatText = 'Again'), 'Hidden selection still navigates and copies');
+    Chat.ShowSelection:=True;
+    Key(27);
+    Check(Chat.SelectedIndex = -1, 'Escape clears the selected bubble');
+    Chat.SelectedIndex:=Reply;
+    Chat.Selectable:=False;
+    Check(Chat.SelectedIndex = -1, 'Turning off selection clears the selected bubble');
+    Chat.SelectedIndex:=1;
+    Mouse(gekMouseDown, Other.Left + Other.Width + 3, Other.Top + 2);
+    Mouse(gekMouseUp, Other.Left + Other.Width + 3, Other.Top + 2);
+    Check((Chat.SelectedIndex = -1) AND (Chat.MessageAt(GuiPoint(R.Left + 5, R.Top + 6)) = 1),
+      'Display-only chat ignores selection assignments and clicks while retaining hit testing');
+    Key($40000051);
+    Check(NOT Event.Handled AND (Chat.SelectedIndex = -1), 'Display-only chat leaves arrow keys available');
+    Key(67, [gemCtrl]);
+    Check(NOT Event.Handled AND (CopiedChatText = 'Again'), 'Display-only chat leaves the clipboard untouched');
+    Key(27);
+    Check(NOT Event.Handled, 'Display-only chat leaves Escape available');
+    for I:=1 to 80 do Chat.AddOutgoing('Line ' + IntToStr(I));
+    Chat.Paint(Canvas);
+    Check((Chat.MaxScrollY > 0) AND (Chat.ScrollY = Chat.MaxScrollY), 'Append keeps the latest message visible');
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekMouseWheel;
+    Event.Delta:=GuiPoint(0, 1);
+    Chat.HandleEvent(Event);
+    Before:=Chat.ScrollY;
+    Chat.AddIncoming('One', 'Leo');
+    Chat.AddIncoming('Two', 'Leo');
+    Chat.Paint(Canvas);
+    Check((Chat.ScrollY = Before) AND (Chat.UnreadCount = 2), 'New messages leave a scrolled reader in place');
+    Mouse(gekMouseDown, 210, 282);
+    Mouse(gekMouseUp, 210, 282);
+    Check((Chat.ScrollY = Chat.MaxScrollY) AND (Chat.UnreadCount = 0), 'Clicking unread count resumes following');
+    Key($4000004A);
+    Check(Chat.ScrollY = 0, 'Home reaches the first message');
+    Mouse(gekMouseDown, 405, 20);
+    Mouse(gekMouseMove, 405, 90);
+    Mouse(gekMouseUp, 405, 90);
+    Check(Chat.ScrollY > 0, 'Drag the chat scrollbar thumb');
+    Key($4000004D);
+    Check(Chat.ScrollY = Chat.MaxScrollY, 'Display-only chat still scrolls to the end');
+    Chat.Selectable:=True;
+    Key($40000052);
+    Check((Chat.ScrollY = Chat.MaxScrollY) AND (Chat.SelectedIndex = Chat.MessageCount - 1), 'End and Up select the latest message');
+    Chat.AddIncoming('Another message');
+    Chat.SelectedIndex:=Chat.MessageCount - 1;
+    Chat.Paint(Canvas);
+    Check(Chat.ScrollY = Chat.MaxScrollY, 'Selection can reveal an appended message before its first render');
+    Chat.Clear;
+    Check((Chat.MessageCount = 0) AND (Chat.SelectedIndex = -1) AND (Chat.MaxScrollY = 0) AND (Chat.UnreadCount = 0), 'Clear resets history');
+    Chat.AddIncoming(StringOfChar('x', 80), 'Maya');
+    Chat.Paint(Canvas);
+    Height:=Chat.MessageRect(0).Height;
+    Chat.Bounds:=GuiRect(10, 10, 188, 300);
+    Chat.Paint(Canvas);
+    Check(Chat.MessageRect(0).Left = Chat.AbsoluteBounds.Left + Chat.Padding.Left, 'Narrow chat hides the avatar gutter');
+    Check((Chat.MessageRect(0).Height > Height) AND (Chat.MessageRect(0).Width < 188), 'Long words wrap again after resizing');
+    Height:=Chat.MessageRect(0).Height;
+    Canvas.MetricScale:=2;
+    Chat.Paint(Canvas);
+    Check(Chat.MessageRect(0).Height > Height, 'Chat reflows when font metrics change');
+    Chat.Bounds:=GuiRect(0, 0, 6, 6);
+    Chat.Paint(Canvas);
+    Check(Canvas.ClipDepth = 0, 'Chat balances clips even in tiny viewports');
+  finally
+    GuiRegisterClipboardProvider(nil, nil);
+    Canvas.Free;
+    Chat.Free;
+  end;
+end;
+
 procedure TestFocusAppearance;
 var
   Context: TGuiContext;
@@ -8434,6 +9498,7 @@ begin
     Check(Button.FocusVisible, 'Gamepad navigation restores visible focus');
     Context.ShowFocus:=False;
     Check(NOT Button.FocusVisible, 'Context focus appearance opt-out is respected');
+    Check(NOT Context.FocusIndicatorsEnabled, 'Context disables field edge feedback together with outlines');
     Button.ShowFocus:=False;
     Context.ShowFocus:=True;
     Check(NOT Button.FocusVisible, 'Per-control focus appearance opt-out is respected');
@@ -8469,6 +9534,9 @@ begin
     'Studio uses quiet row selection and a visible one-unit focus outline');
   Check((Style.Selection.Kind = gdkBrush) AND (Style.HeaderBackground.Kind = gdkBrush),
     'Studio uses flat selection and header surfaces');
+  Style:=GuiThemeStyle(GuiStudioTheme, gtrButton);
+  Check((Style.Background.Kind = gdkLinearGradient) AND (Style.SurfaceHighlight.A > 0) AND
+    (Style.PopupShadow.A > 0), 'Studio supplies button highlights and popup shadows');
   Style:=GuiThemeStyle(GuiStudioTheme, gtrPrimaryButton);
   Check(GuiColorToHex(Style.FocusedBorderColor) <> GuiColorToHex(Style.BackgroundColor),
     'Primary action keeps a contrasting focus outline on the accent fill');
@@ -8487,12 +9555,16 @@ begin
   try
     SetThemeGeometry(Theme, 3.5, 9, 3);
     Theme.SurfaceGradientStrength:=0.04;
+    Theme.SurfaceHighlight:=GuiColor(126, 201, 218, 37);
+    Theme.PopupShadow:=GuiColor(7, 12, 19, 0);
     Theme.SelectionBackground:=GuiColor(61, 68, 77);
     Theme.HeaderBackground:=GuiColor(48, 49, 52);
     Theme.SelectionIndicatorWidth:=0;
     Theme.FocusHaloStrength:=0;
     GuiSaveThemeToIni(FileName, Theme);
     Loaded:=GuiLoadThemeFromIni(FileName, GuiReactorTheme);
+    Check((GuiColorToHex(Loaded.SurfaceHighlight) = GuiColorToHex(Theme.SurfaceHighlight)) AND
+      (GuiColorToHex(Loaded.PopupShadow) = GuiColorToHex(Theme.PopupShadow)), 'Theme file preserves tint and opt-out alpha');
     Check((Loaded.Metrics.ControlCornerRadius = 3.5) AND (Loaded.Metrics.PanelCornerRadius = 9), 'Theme INI preserves geometry metrics');
     Check((Loaded.Metrics.FocusWidth = 3) AND (Abs(Loaded.SurfaceGradientStrength - 0.04) < 0.0001), 'Theme INI preserves focus and gradient settings');
     Check((GuiColorToHex(Loaded.SelectionBackground) = GuiColorToHex(Theme.SelectionBackground)) AND
@@ -8505,6 +9577,9 @@ begin
       Ini.DeleteKey('Metrics', 'PanelCornerRadius');
       Ini.DeleteKey('Colors', 'SelectionBackground');
       Ini.DeleteKey('Colors', 'HeaderBackground');
+      Ini.DeleteKey('Colors', 'SurfaceHighlight');
+      Ini.DeleteKey('Colors', 'PopupShadow');
+      Ini.WriteString('Theme', 'SurfaceGradientStrength', '0,045');
       Ini.DeleteKey('Theme', 'SelectionIndicatorWidth');
       Ini.DeleteKey('Theme', 'FocusHaloStrength');
       Ini.UpdateFile;
@@ -8512,6 +9587,9 @@ begin
       Ini.Free;
     end;
     Loaded:=GuiLoadThemeFromIni(FileName, GuiDarkTheme);
+    Check((GuiColorToHex(Loaded.SurfaceHighlight) = GuiColorToHex(GuiDarkTheme.SurfaceHighlight)) AND
+      (GuiColorToHex(Loaded.PopupShadow) = GuiColorToHex(GuiDarkTheme.PopupShadow)), 'Legacy theme inherits surface effects');
+    Check(Abs(Loaded.SurfaceGradientStrength - 0.045) < 0.0001, 'Legacy comma decimal strengths remain readable');
     Check((Loaded.Metrics.ControlCornerRadius = 6) AND (Loaded.Metrics.PanelCornerRadius = 8), 'Legacy INI inherits missing geometry from base theme');
     Check((Loaded.SelectionBackground.A = 0) AND (Loaded.HeaderBackground.A = 0) AND
       (Loaded.SelectionIndicatorWidth = 2) AND (Abs(Loaded.FocusHaloStrength - 0.18) < 0.0001),
@@ -8562,6 +9640,11 @@ begin
     TestThreeStateCheckBox;
     TestPageIndicator;
     TestMarqueeProgress;
+    TestEmojiPicker;
+    TestSearchEdit;
+    TestPropertyInspector;
+    TestExpander;
+    TestSegmentedButton;
     TestSpeedButtonsAndToolbar;
     TestSeparatorBounds;
     TestToolbarAliases;
@@ -8587,6 +9670,7 @@ begin
     TestWheelMotion;
     TestWheelLifetime;
     TestSpinStepping;
+    TestNumericEditing;
     TestSpinEditing;
     TestSpinRepeat;
     TestSpinModification;
@@ -8607,6 +9691,7 @@ begin
     TestButtonRepeat;
     TestButtonHold;
     TestButtonCallbackLifetime;
+    TestChatBox;
     TestFocusAppearance;
     TestScrollRefinement;
     TestScrollGeometryConsistency;

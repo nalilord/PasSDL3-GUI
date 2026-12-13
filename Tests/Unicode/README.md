@@ -1,4 +1,4 @@
-# Unicode 17.0.0 grapheme fixtures
+# Unicode 17.0.0 grapheme fixtures and emoji data
 
 Vendored, unmodified Unicode data, downloaded from:
 
@@ -20,3 +20,13 @@ and emoji-ZWJ state. No runtime dependency or network access is required.
 
 This conformance test validates segmentation only. Native IME interaction and
 editor integration have separate tests and manual checks.
+
+
+## Emoji catalogue
+
+The unmodified [emoji-test.txt](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt)
+is covered by the same Unicode License v3. Run `node Tools/generate-emoji-data.mjs`
+from the repository root to verify the pinned SHA-256 and regenerate
+`Source/PasSDL3.GUI.Emoji.Data.inc` offline. The table keeps the fully qualified
+sequences in keyboard order with their English names. CoreTests checks that
+each entry forms one extended grapheme on both compilers.

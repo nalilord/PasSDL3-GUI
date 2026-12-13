@@ -1,10 +1,122 @@
-# GUI Test Lab
+# Test Lab
 
-An interactive test application built with the GUI framework itself. It includes
-all **70 visual control classes** exported by the aggregate API and implemented
-across `PasSDL3.GUI.Core`, `Context`, and the category units,
-including the base container/control classes and context rendering layers.
-Tree nodes, scope markers, resources, fonts, and context behavior are also exercised.
+[Overview](../../README.md) · [Screenshots](../../Docs/GALLERY.md) · [Control index](../../Docs/CONTROLS.md) · [Source](TestLab.dpr)
+
+Test Lab runs the framework inside an SDL window. Its **28 sections** exercise
+**101 public visual classes** across **Dark**, **Reactor** and **Studio**.
+Use the sidebar to switch examples and the event log to see how controls respond.
+
+[Start it](#start-it) · [Section map](#section-map) · [Interaction checks](#interaction-checks) · [Editor checks](#interactive-editor-and-notification-checks) · [Capture and test](#unattended-runs) · [Limitations](#interpreting-failures-and-limitations)
+
+![Test Lab in Studio with LED matrix controls, navigation, event log and manual checks](../../Docs/images/test-lab-overview.png)
+
+## Start it
+
+Follow the [setup instructions](../../README.md#quick-start) to install the
+SDL libraries and initialize the binding submodule. Run the following from the
+repository root for Delphi Win64 under WSL.
+
+```sh
+bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
+./Bin/Win64/TestLab.exe
+```
+
+Use these commands on Linux with FPC.
+
+```sh
+bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Linux64
+./Bin/Linux64/TestLab
+```
+
+The thumbnail gallery and Composition designer share the bundled, generated stills in [Assets/Stills.bmp](Assets/Stills.bmp).
+When distributing the executable separately, copy that file beside it. The
+gallery uses the built-in scene previews when the sample file is absent. Font discovery and
+`PASSDL3_GUI_FONT` work as in the other examples. The initial window is 1280x900;
+its minimum is 1000x760. Each gallery section scrolls to expose its lower samples,
+and scrolls horizontally when the window is narrow.
+
+## Section map
+
+The order below matches the capture numbers, from `page-00` through `page-27`.
+For a first pass, adjust the sign on **LED matrix**, then switch to
+**Composition designer** and change a layer in the inspector.
+
+| Section | Controls and cases |
+| --- | --- |
+| Buttons & states | Buttons, toggle, checkbox, radio exclusivity, four icon positions, link, enabled/disabled/hidden parent, mouse and keyboard activation, tooltip, hold-to-confirm delay buttons with checked/reset and disabled states |
+| Text & editing | Emoji picker, categories, favourites and recent picks, labels and alignment, value label, editable/read-only/password/length-limited edits, multiline memo, clipboard, undo/redo, Unicode sample, native IME |
+| Lists & selection | Drag reordering with insertion marker and optional connector, 20-item list/combo/dropdown, empty and single-item combo, tree branches, 100-row list view, standalone header, item template, radio group, scrollable checklist with checked/mixed/disabled rows, switch list with caption toggling and draggable indicators, wrapping hours/minutes wheels, nonwrapping quality wheel, empty and disabled wheels |
+| Ranges & HUD | Both slider orientations, live/deferred/vertical/disabled/coincident two-thumb range sliders, both scrollbar orientations, live/deferred numeric spin editing, single-click/custom-repeat/wrapping variants and separate user-modification logs, zero range, segmented/ticked/threshold progress, reverse vertical progress, dial, animated scope |
+| Layout & scrolling | Nested docking, padding/margins, anchors, frame header/footer, stack/grid, horizontal and vertical scrolling, splitter, group box, transparent containers, base classes |
+| Tabs & menus | Standalone tabs, page control/pages and hidden-page focus, command menus with nested submenus, separators, checked/disabled items, grouped icon tools, overflow, and workspace/desktop docking, command bar, separator, status bar |
+| Dialogs & layers | Timed notifications, retry and dismissal, embedded dialog and overlay, live modal/non-modal/nested dialogs, default/cancel results, debug layer, focus loss, gamepad navigation/hotplug checklist |
+| Rendering & themes | Image, stretch/contain/cover icons, resource atlas, nine-slice skin, line widths, nested clipping, alpha, three font roles, theme INI roundtrip, cache clear, logical presentation |
+| Lifetime & stress | Create 1–1000 controls, clear/recreate, focus then remove, resized windows, frame-submission timing |
+| Checks & reports | Automated results, XML sample (Delphi), manual notes, exported reports |
+| Studio inspector | Compact numeric fields and live sliders with reset actions, range slider, metadata edits and memo, grouped tags, scrollable audio format dropdown, nested scrolling |
+| VU meters & mixer | Stereo and four-channel dB meters, vertical/horizontal layouts, per-channel sizes and colors, peak hold and configurable clip outlines, disabled rendering, simulated levels, gain faders, mute and reset |
+| Timeline editor | Drop-frame timecode, frame numbers, millisecond conversion, video/audio/title tracks, clip drag/trim, snapping, ruler scrub, zoom/pan/scroll, lock/mute/collapse, copy/paste/delete, undo/redo, waveform/thumbnail drawing and day scale |
+| Composition designer | Property inspector with live edits and resets, image combo scene picker, image list layer actions and reordering, ruler guides, group move, eight resize handles, aspect lock, marquee/Ctrl selection, grid/magnetic snapping, pan/zoom, layer order, lock/hide/overlap, copy/paste/delete, undo/redo, save/load |
+| Segment displays | 7/9/14/16 layouts, text/glyphs, decimal points and colons, cell count and overflow, brightness, inactive bars, lamp test, disabled appearance |
+| Thumbnail gallery | Four still collections, delayed search, keyboard and pointer suggestions, clear action, adjustable preview sizes, grid navigation, thumbnail selection and a larger preview dialog |
+| Curve editor | Hold, linear and Bézier interpolation, grid snapping, preview playback, tangent editing, pan and zoom |
+| Node editor | Typed audio and automation sockets, curved connections, selection, grouping, zoom and pan |
+| Data grid | Typed editing, column resizing, sorting, filtering and virtual scrolling |
+| Commands & tags | Shortcut capture, tag completion, path overflow and keyboard command search |
+| File browser | Live directory tree, breadcrumb navigation, details and thumbnails |
+| Date, time & fonts | Calendar, date ranges, segmented time and live font preview |
+| Rich text & code | Selectable spans and images, links, Pascal syntax, indentation and folding |
+| Keyframes | Multi-track diamonds, curve interpolation and timeline scrubbing |
+| Waveform & pan | Generated samples, selection, markers, zoom and stereo balance |
+| Colour & position | HSL wheel, XY pad and two independent gradient lanes |
+| Chat & emoji | Bubble history, delivery states, unread count, emoji picker and message composer |
+| LED matrix | Text, clipping, alignment, colour, shape, column count, brightness, glow, size, speed, inactive LEDs, lamp test and scrolling |
+
+Select a section in the left sidebar. The manual checklist stays below
+the sidebar, beside the event log. The log shows activation, value changes
+and focus transitions. The status bar shows render submission
+time, event count, focused/hovered/captured control names, and font-cache hits.
+Text event logs report length, not the entered text.
+
+Use **Mark pass** or **Mark fail** to record your assessment of the current section.
+Manual sections initially read **NOT RUN** and automated checks never change that
+status. Add reproduction details in the editable notes field near the bottom of
+Checks & reports. **Export report** writes a timestamped text file beside the
+executable and records its path in the event log. The theme roundtrip button
+similarly writes a timestamped INI file there; files are retained for inspection.
+
+The embedded dialog only logs results. The live-dialog buttons exercise modal
+context behavior. Closed live dialogs are freed after event dispatch completes.
+Dynamic control creation/removal is also deferred to avoid freeing the current
+event sender from its callback.
+
+## Interaction checks
+
+### Message history
+
+In **Chat & emoji**, click the smiley in the composer to search emoji.
+Pick an emoji or type a message, then press Enter or click the round send
+button. Send one to three emoji on their own to see the larger font.
+The first message from each sender shows their name and matching initial.
+Scroll up and click **Simulate reply**. Check that the view stays put, the
+latest outgoing message gets blue checks, and the unread count increases.
+Click the count to return to the bottom. Click a bubble and press Ctrl+C
+to copy only the message. The example runs locally and keeps no history
+after closing.
+
+### Inspector and buttons
+
+In **Studio inspector**, click **Metadata** to bring **Audio configuration**
+and **Delivery** up into view. Change the audio format, collapse the section,
+and click its reset arrow. The section should stay closed. Reopen it to check
+that the format returned to stereo. With a header focused, try Left, Right,
+Space, Enter, and Tab. [Expander API](../../Docs/DEVELOPER_GUIDE.md#expanders)
+
+Try the [segmented button](../../Docs/DEVELOPER_GUIDE.md#segmented-buttons)
+in **Studio inspector → Tag**. The arrows select one tag at a time.
+In **Buttons & states**, use the arrows to move between Red, Green and Blue,
+then press Space to toggle each independently. Alpha is disabled. Try dragging
+from one segment to another and releasing. The selection should stay unchanged.
 
 The menus/pages gallery includes an interactive `TGuiPageIndicator` synchronized
 with the page control above it. Click the dots, use arrow keys or Home/End while
@@ -21,6 +133,12 @@ Tabs & menus also demonstrates `TGuiSpeedButton`: Grid/List share a positive
 `AllowAllUp` permits deselecting a grouped button. Try Space/Enter after tabbing
 to a tool, and the search edit beside the toolbar separator.
 
+In **Studio inspector**, click the **Clip colour** swatch or press F4 in its
+hex field. Drag in the colour square and adjust the Hue and Alpha strips.
+You can also type a hex value and press Enter.
+
+### Docking and tabs
+
 On Tabs & menus, narrow **Workspace width** to move commands into the overflow menu.
 With **Allow desktop floating** checked, drag the dotted grip past the workspace boundary
 to move **Editing tools** as a desktop window. Drag its title bar to another monitor
@@ -34,6 +152,8 @@ enabled peers. Use `Down`/`OnChange` to connect these tabs to application conten
 Radio buttons on Buttons & states support arrow-key selection within their
 `GroupName`, skipping hidden/disabled peers. Programmatic `Checked := True`
 now enforces the same exclusivity as clicking, and `OnChange` logs transitions.
+
+### Lists and scene selection
 
 On **Lists & selection**, drag a row in the first list. Release at the marker
 to insert it, or hold near an edge to scroll. Toggle **Show drag connector** below
@@ -56,6 +176,8 @@ Home/End/PageUp/PageDown, and verify wheel scrolling does not select another row
 Its `Items`, `ItemIndex`, and `OnChange` API also retains the list-box aliases
 `SelectedIndex` and `OnSelect`.
 
+### Range input and button shapes
+
 Ranges & HUD has a release-only slider beneath the zero-range and marquee row.
 Drag to preview, release to snap in steps of 10, or press Escape to cancel.
 Use `Live`, `StepSize`, and `SnapMode` to configure this behavior; `PreviewValue`
@@ -77,45 +199,106 @@ The lab is extensive, not an exhaustive proof of every public method or possible
 state combination. A control's presence, an automated behavior assertion, a
 successful frame submission, and a human visual check are different results.
 
-## Start it
+## Interactive editor and notification checks
 
-From the project root:
+### Notification center
 
-```sh
-bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
-./Bin/Win64/TestLab.exe
-```
+In **Dialogs & layers**, stack a timed notice above a persistent error. Click Retry to replace the error with a timed success notice. Check that the cross dismisses a card without retrying.
 
-Or on Linux with FPC and SDL3/SDL3_ttf installed:
+### Timecode editor
 
-```sh
-bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Linux64
-./Bin/Linux64/TestLab
-```
+In **Timeline editor**, step the frame field below the tracks, then scrub the ruler. Compare the timecode with the frame number and millisecond readout. Try the transition from `00:00:59;29` to `00:01:00;02` in Day scale.
 
-The thumbnail gallery and Composition designer share the bundled, generated stills in `Assets/Stills.bmp`.
-When distributing the executable separately, copy that file beside it. The
-gallery uses the built-in scene previews when the sample file is absent. Font discovery and
-`PASSDL3_GUI_FONT` work as in the other examples. The initial window is 1280x900;
-its minimum is 1000x760. Each gallery section scrolls to expose its lower samples,
-and scrolls horizontally when the window is narrow.
+### Curve editor
+
+In **Curve editor**, enable Play preview or scrub the slider. Change the selected outgoing segment between Hold, Linear and Bezier. Watch the opacity readout while moving either handle. Double-click empty space to add a key, then Delete to remove it.
+
+### Node editor
+
+In **Node editor**, drag the Microphone group, add Gain, then drag from Music bed to its input and from its output to Aux. Try the amber Automation output on an audio input. Right-click a socket to disconnect it. Use Reset graph to restore the demo.
+
+### Data grid
+
+Double-click a frame count, enter a word and press Enter. The cell should stay open for correction. Enter a number, sort by Frames and check that the same clip stays selected. Drag a header divider, click an Include box, then filter for `Coast`. Switch to **1 million rows**, click the grid and press End. The example uses a read-only callback for this dataset. Switching back preserves your edits to the clip table.
+
+### Commands & tags
+
+Click the shortcut field and press Ctrl+P. Search for `ctrl+p` in the command palette and press Enter. The Approved tag appears. Type `a` into the tag field and use Down and Enter to add a suggestion. With empty input, press Left and Delete to remove a tag. Use the breadcrumb overflow to select a hidden ancestor and check **Last action**.
+
+### File browser
+
+The page starts in `Docs/images` when available and falls back to the example directory or working directory. Browse folders with the tree, breadcrumb or Up. Sort by Bytes, select a file and switch to Tiles. Double-clicking a file reports its name in the demo. Folders open in place. The example loads BMP previews and uses PNG previews when the SDL runtime provides `SDL_LoadPNG`. Other files show an extension badge.
+
+### Date, time & fonts
+
+Pick two days in February 2028 in reverse order. Both views should show the same range.
+Try crossing the unavailable 22nd, type a valid range and press Enter, then use F4 to
+open the popup and Escape to dismiss it. Type two digits per time segment and
+change the title font, size, bold and italic settings.
+
+### Rich text & code
+
+Drag across the notes and copy the selection. The lighthouse has a text description.
+Click **Select the title cue** to jump to the script. Click an arrow in the gutter to
+fold a block. Tab indents, Shift+Tab outdents and Escape leaves the editor.
+See [TestLab.Editors.pas](TestLab.Editors.pas) for both desktop examples.
+
+### Keyframes
+
+Scrub either ruler, switch tracks, move a diamond and edit its curve point.
+Double-click a lane to add a key. Press 1, 2 or 3 for hold, linear or Bézier.
+
+### Waveform & pan
+
+Drag across the audio, right-click to add or remove a marker, scroll to zoom
+and middle-drag to pan. Click **Fit audio** to realign the ten-second view
+with the timeline. Drag the balance through centre with and without Alt.
+The sample data is generated in memory. The demo has no audio playback.
+
+### Colour & position
+
+Select a lower stop and move the wheel puck, then select an upper stop to
+change opacity. Double-click to add a stop. Compare the three interpolation
+modes. Enable **Snap** and hold Alt to move the XY crosshair freely.
+See [TestLab.Creative.pas](TestLab.Creative.pas) for all three media examples.
 
 ## Coverage
 
-The lab starts on **Segment displays**, with an editable preview and examples of
+### LED matrix and segment displays
+
+The lab starts on **LED matrix**. Change the message to `STUDIO 04 ON AIR`
+to start scrolling, then turn off **Auto scroll** and compare the three
+alignments. Try square LEDs, choose a colour, and drag the brightness, glow
+and dot size sliders. **Lamp test** lights all seven rows. The recording
+indicator, timecode and live ticker below use independent settings.
+
+**Segment displays** has an editable preview and examples of
 7-, 9-, 14-, and 16-segment layouts. Change the type, text, capacity, and brightness;
 toggle inactive bars, lamp test, and disabled rendering. Try `12:34:56` with eight
 cells or `-23.5` with four. Overflow shows dashes. The nine-segment variant adds
 two centre vertical bars to the seven-segment layout.
 
+### Composition designer
+
 **Composition designer** starts on Talk, a 1920x1080 stage with two camera
 stills, a lower third, and text layers. Select and move layers, drag the
 eight handles, marquee-select, and test grid/magnetic snapping. Shift+resize
 keeps aspect ratio; Alt bypasses snapping; Ctrl+wheel zooms and middle-drag pans.
-The layer inspector supplies ordering, locking, visibility, and overlap commands.
-Save/Load write or read the active scene using `designer-layout.pasd` beside the executable. The toolbar and
-inspector belong to the demo; the reusable control is just the design surface.
+The commands below the canvas control layer order, locking, visibility and overlap.
+Save/Load write or read the active scene using `designer-layout.pasd` beside the executable.
+
+Select **Title** and try the [property inspector](../../Docs/DEVELOPER_GUIDE.md#property-inspector)
+below **Layers**. Change the caption, pick a text colour or drag **X**. Undo
+restores the entire drag in one step. Select **Camera / wide** for image sizing,
+fill and border colours. Collapse **Appearance** to reach **Layer** and try
+the lock and visibility switches. Each reset arrow restores the value from
+when you selected that layer. Selecting several layers hides the inspector.
+The demo connects the two reusable controls, `TGuiDesignerSurface` and
+`TGuiPropertyInspector`, in `TestLab.Designer.pas`.
+
 The VCL AVDesigner sources remain untouched and are not a dependency.
+
+### Timeline editor
 
 **Timeline editor** contains video/audio/title tracks, generated
 waveforms, thumbnail placeholders, drag/trim previews, snapping, undo/redo, lock/mute,
@@ -128,6 +311,8 @@ outlines, and the fixed time display retains millisecond precision. The
 instructions below the editor explain mouse and keyboard gestures. Demo media is
 synthetic and needs no decoder. The existing AVDesigner project is not a dependency.
 
+### VU meters and mixer
+
 **VU meters & mixer** pairs segmented channel strips with a continuous stereo
 meter. Choose **Per channel** under **Bar size** and **Bar colors** to see
 individual widths and colors on the four-channel meter. Compare **Rectangle**
@@ -136,10 +321,29 @@ and **Rounded** under **Clip border**, then switch **Border color** from
 **Reset peaks / clips** to clear it. Turn off **Animate simulated levels** to
 pause the generated signal while comparing appearances.
 
-**Thumbnail gallery** shows 16 captioned stills. Select a collection, resize
-its previews, and navigate with the arrow keys. Double-click a still or press
+### Text and emoji
+
+**Text & editing** includes an [emoji picker](../../Docs/DEVELOPER_GUIDE.md#emoji-picker).
+Select a word in the title or memo and search for `woman technologist`.
+Click one of the six results or press Enter to insert it. Undo restores the
+word and its selection. Right-click a tile or press Space in the grid to
+toggle a favourite. Check **Recent** for the most recent picks. The heading
+tracks the destination while you search. Try the limited field with a long
+family emoji to check that it stays intact when the sequence cannot fit.
+
+### Thumbnail gallery
+
+**Thumbnail gallery** shows 16 captioned stills. Try typing `light` into
+[Search stills](../../Docs/DEVELOPER_GUIDE.md#search-edit). Suggestions appear
+as you type and the gallery filters after 250 ms. Use Down and Enter to pick
+a suggestion. Escape closes the list, then a second press clears the search.
+The clear button restores the active collection and its previous selection.
+Switch collections to keep the query and narrow the search to a different
+set of stills. Resize the previews and navigate the grid with the arrow keys. Double-click a still or press
 Enter to open the larger preview. The collection sidebar and size slider are
 example controls around the reusable `TGuiThumbnailList`.
+
+### Studio inspector
 
 **Studio inspector** remains available as a compact interactive example with
 charcoal surfaces, coral accents, recessed fields, 13-unit text, neutral slider
@@ -148,8 +352,10 @@ theme selector to compare Studio, Dark, and Reactor. Studio's independent header
 surface applies to tables, standalone headers, and dialog title bars; it disables
 selection stripes and focus halos while retaining keyboard focus visibility.
 
-On Studio inspector, drag a slider or edit its value and press Enter (decimal
-point is `.`). Use the reset arrow to restore it. Invalid values restore the
+On **Studio inspector**, drag a Transform number left or right and hold Shift
+for fine adjustment. Double-click to type a decimal point or comma. Press Enter
+to commit or Escape to cancel. Ctrl+click resets any Transform field. The four
+slider rows also have reset arrows. Invalid values restore the
 current value and finite values clamp to the range. Scroll the metadata pane,
 edit comments, choose a tag, and open the audio format dropdown near the bottom.
 The scrollbar keeps its width while hovered/dragged. Inspector controls retain
@@ -170,12 +376,14 @@ and selected rows now use subtle gradients; list/tree/table hover is separate
 from the selected-row accent marker. Tab/gamepad navigation shows the focus
 outline and halo by default; mouse clicks remove that keyboard treatment.
 
-For customization and compatibility details, see [Styling](../../README.md#styling).
+For customization and compatibility details, see [Styling](../../Docs/DEVELOPER_GUIDE.md#styling).
 
 For scrollbar checks, use Ranges & HUD and scroll down in Layout & scrolling.
 Grab each thumb near either end: it should stay under the grab point. Check idle,
 hover, drag, both-axis gutters/corner, and content near the far scroll limits.
 List boxes, memos, trees, and list views should use the same neutral thumb treatment.
+### Scrolling and resizing
+
 On Lists & selection, use End/Home and PageDown/PageUp in the list box, then drag
 its thumb. Selection must stay visible during keyboard navigation. Row highlights
 in the list box, tree, and table extend beneath dimmed scrollbar lanes; text stays
@@ -195,58 +403,37 @@ and list-view samples side by side. Their scrollbar widths and outer-edge insets
 should match; only the table's header shifts its track start. Thumb lengths can
 differ because line heights, padding, and headers change the visible fraction.
 
-| Section | Controls and cases |
-| --- | --- |
-| Buttons & states | Buttons; toggle; checkbox; radio exclusivity; four icon positions; link; enabled/disabled/hidden parent; mouse and keyboard activation; tooltip; hold-to-confirm delay buttons with checked/reset and disabled states |
-| Text & editing | Labels and alignment; value label; editable/read-only/password/length-limited edits; multiline memo; clipboard; undo/redo; Unicode sample; native IME |
-| Lists & selection | Drag reordering with insertion marker and optional connector; 20-item list/combo/dropdown; empty and single-item combo; tree branches; 100-row list view; standalone header; item template; radio group; scrollable checklist with checked/mixed/disabled rows; switch list with caption toggling and draggable indicators; wrapping hours/minutes wheels, nonwrapping quality wheel, empty and disabled wheels |
-| Ranges & HUD | Both slider orientations; live/deferred/vertical/disabled/coincident two-thumb range sliders; both scrollbar orientations; live/deferred numeric spin editing, single-click/custom-repeat/wrapping variants and separate user-modification logs; zero range; segmented/ticked/threshold progress; reverse vertical progress; dial; animated scope |
-| Layout & scrolling | Nested docking; padding/margins; anchors; frame header/footer; stack/grid; horizontal and vertical scrolling; splitter; group box; transparent containers; base classes |
-| Tabs & menus | Standalone tabs; page control/pages and hidden-page focus; command menus with nested submenus, separators, checked/disabled items; grouped icon tools, overflow, and workspace/desktop docking; command bar; separator; status bar |
-| Dialogs & layers | Embedded dialog and overlay; live modal/non-modal/nested dialogs; default/cancel results; debug layer; focus loss; gamepad navigation/hotplug checklist |
-| Rendering & themes | Image; stretch/contain/cover icons; resource atlas; nine-slice skin; line widths; nested clipping; alpha; three font roles; theme INI roundtrip; cache clear; logical presentation |
-| Lifetime & stress | Create 1–1000 controls; clear/recreate; focus then remove; resized windows; frame-submission timing |
-| Checks & reports | Automated results; XML sample (Delphi); manual notes; exported reports |
-| Studio inspector | Compact numeric fields and live sliders with reset actions; range slider; metadata edits and memo; grouped tags; scrollable audio format dropdown; nested scrolling |
-| VU meters & mixer | Stereo and four-channel dB meters; vertical/horizontal layouts; per-channel sizes and colors; peak hold and configurable clip outlines; disabled rendering; simulated levels, gain faders, mute and reset |
-| Timeline editor | Video/audio/title tracks, clip drag/trim, snapping, ruler scrub, zoom/pan/scroll, lock/mute/collapse, copy/paste/delete, undo/redo, waveform/thumbnail drawing and day scale |
-| Composition designer | Image combo scene picker, image list layer actions and reordering, ruler guides, group move, eight resize handles, aspect lock, marquee/Ctrl selection, grid/magnetic snapping, pan/zoom, layer order, lock/hide/overlap, copy/paste/delete, undo/redo, save/load |
-| Thumbnail gallery | Four still collections, adjustable preview sizes, grid navigation, thumbnail selection and a larger preview dialog |
-| Segment displays | 7/9/14/16 layouts, text/glyphs, decimal points and colons, cell count and overflow, brightness, inactive bars, lamp test, disabled appearance |
-
-Select a section on the left and follow its checklist. The lower pane logs
-activation, changes, and focus transitions. The status bar shows render submission
-time, event count, focused/hovered/captured control names, and font-cache hits.
-Text event logs report length, not the entered text.
-
-**Mark page PASS/FAIL** records your human assessment of the current section.
-Manual sections initially read **NOT RUN** and automated checks never change that
-status. Add reproduction details in the editable notes field near the bottom of
-Checks & reports. **Export report** writes a timestamped text file beside the
-executable and records its path in the event log. The theme roundtrip button
-similarly writes a timestamped INI file there; files are retained for inspection.
-
-The embedded dialog only logs results. The live-dialog buttons exercise modal
-context behavior. Closed live dialogs are freed after event dispatch completes.
-Dynamic control creation/removal is also deferred to avoid freeing the current
-event sender from its callback.
-
 ## Unattended runs
+
+For Linux, use the dummy video driver to run without a visible window.
 
 ```sh
 SDL_VIDEODRIVER=dummy ./Bin/Linux64/TestLab -self-test -report=/tmp/TestLab-report.txt
 SDL_VIDEODRIVER=dummy ./Bin/Linux64/TestLab -self-test -capture-dir=/tmp/TestLab-images
 ```
 
-On Windows, run `TestLab.exe -self-test -report=I:\path\report.txt` with Windows
-paths. For a dummy-driver run launched from WSL, export `SDL_VIDEODRIVER` through
-`WSLENV`, or use `bash Tests/run-tests.sh Win64`, which handles that setup.
+The Win64 executable expects Windows paths. From WSL, run the capture in
+a subshell so the dummy driver stays local to the test.
+
+```sh
+(
+  export SDL_VIDEODRIVER=dummy
+  export WSLENV="${WSLENV:+$WSLENV:}SDL_VIDEODRIVER"
+  ./Bin/Win64/TestLab.exe -self-test -capture-dir="$(wslpath -w "$PWD/Bin/Captures")"
+)
+```
+
+A complete capture produces **189 BMP files**. Each theme has 28 section
+images and 35 interaction states. For example, `page-27-theme-2.bmp` shows
+the Studio LED matrix. Look for `list-insert`, `scene-picker`, `gallery-search`,
+`custom-meters`, `chat-incoming` and `chat-outgoing` to inspect specific states.
+Keep a separate output directory for each run you want to compare.
 
 `-self-test` (also accepted as `-smoke-test`) runs:
 
-1. Gallery coverage checks against an explicit catalog of 70 visual classes.
+1. Gallery coverage checks against an explicit catalog of 101 visual classes.
 2. Isolated input/ownership/layout/editing/selection/range/data/modal scenarios.
-3. Host-routed mouse navigation through all sixteen sections under all three themes.
+3. Host-routed mouse navigation through all 28 sections under all three themes.
 4. Frame submission for each section; optional BMP captures for inspection.
 5. Creation/rendering/removal of 1,000 controls and nested modal operations.
 6. XML tree loading on Delphi, or an explicit SKIP on FPC.
@@ -271,6 +458,13 @@ page. Right-click the page for context commands, long captions, and submenus.
 Hover text, links, splitters, header dividers, and window edges/title bars to
 check native mouse cursors; keep dragging outside the control and cancel input.
 `dialog-windows-theme-N.bmp` compares active/inactive overlapping windows.
+On **Dialogs & layers**, check **Allow desktop dialogs** and open a modal or
+non-modal window. Drag its title past the host edge, move it onto another
+monitor, then drop it back in the workspace. **Toggle desktop window** inside
+the dialog also switches placement, including for fixed or titleless dialogs.
+Try **Nested modals** to verify that the newest modal receives input while the
+outer dialog is on the desktop.
+
 On Dialogs & layers, open two non-modal windows, move one, resize all edges and
 corners, click each window to raise it, and close the active one to check focus
 restoration. Test Escape during dragging and app focus loss. Fixed/movable-only
@@ -317,8 +511,12 @@ testing on the target machine. Headless rendering success is not a visual PASS.
 
 The gallery deliberately exposes the framework's current behavior, including
 incomplete features. In particular, inspect cover-fit
-image clipping, and caret alignment after changing the default font. Unicode grapheme segmentation is tested automatically. Bidirectional layout
-and advanced script/font fallback support are intentionally out of scope. Do not mark a manual section passed merely
+image clipping, and caret alignment after changing the default font. The **Text & editing** page starts with 🎮 Sub Count in the edit and memo. Check that
+the controller is visible and a single arrow press moves the caret across it.
+On **Buttons & states**, compare the gear on the Settings button with its tooltip. On
+**Lists & selection**, open the Gamepad combo. The **Tabs & menus** examples include a folder
+in File → Recent files and a clipboard on the Overview tab.
+The [font setup](../../Docs/DEVELOPER_GUIDE.md#emoji-font-fallback) describes how to select an emoji font. Do not mark a manual section passed merely
 because its corresponding automated checks passed.
 
 On Text & editing, resize the wrapped memo and toggle wrapping. Test Home/End,

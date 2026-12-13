@@ -46,6 +46,8 @@ begin
     SDL_EVENT_MOUSE_MOTION:
     begin
       AEvent.Kind:=gekMouseMove;
+      if (SDL_GetModState AND SDL_KMOD_SHIFT) <> 0 then
+        AEvent.Modifiers:=[gemShift];
       AEvent.Position:=GuiPoint(ASdlEvent.motion.x, ASdlEvent.motion.y);
       AEvent.Delta:=GuiPoint(ASdlEvent.motion.xrel, ASdlEvent.motion.yrel);
     end;

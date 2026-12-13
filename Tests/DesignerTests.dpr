@@ -605,6 +605,59 @@ begin
   end;
 end;
 
+procedure TestPropertyEdits;
+var
+  Designer: TGuiDesignerSurface;
+  Layer, Values, Other: TGuiDesignerElement;
+  ID: Int64;
+begin
+  Designer:=TGuiDesignerSurface.Create;
+  try
+    Layer:=Designer.AddElement('Title', GuiRect(20, 20, 100, 40));
+    ID:=Layer.ID;
+    Other:=Designer.AddElement('Guard', GuiRect(160, 20, 100, 40));
+    Other.PreventOverlap:=True;
+    Values:=Layer.Clone;
+    try
+      Check(NOT Designer.TryApplyElementProperties(Layer, Values), 'Unchanged properties do not create history');
+      Values.Opacity:=0.75;
+      Values.Bounds:=GuiRect(120, 20, 100, 40);
+      Check(NOT Designer.TryApplyElementProperties(Layer, Values) AND (Layer.Opacity = 1), 'Overlap rejection is atomic');
+      Values.Bounds:=GuiRect(40, 20, 100, 40);
+      Layer.Locked:=True;
+      Check(NOT Designer.TryApplyElementProperties(Layer, Values), 'Locked layers reject property edits');
+      Layer.Locked:=False;
+      Designer.ReadOnly:=True;
+      Check(NOT Designer.TryApplyElementProperties(Layer, Values), 'Read-only surfaces reject property edits');
+      Designer.ReadOnly:=False;
+      Check(NOT Designer.TryApplyElementProperties(Other, Values) AND NOT Designer.CanUndo, 'Mismatched identities leave history untouched');
+      Check(Designer.TryApplyElementProperties(Layer, Values, 1), 'First edit records a snapshot');
+      Values.Opacity:=0.25;
+      Values.TextColor:=GuiColor(10, 20, 30, 40);
+      Values.Caption:='Updated';
+      Values.ImageMode:=gdiTile;
+      Check(Designer.TryApplyElementProperties(Layer, Values, 1), 'Further changes continue the same operation');
+      Designer.Undo;
+      Layer:=Designer.Model.FindElement(ID);
+      Check((Layer.Bounds.Left = 20) AND (Layer.Opacity = 1) AND (Layer.Caption = '') AND NOT Designer.CanUndo,
+        'Undo restores all values from before a grouped edit');
+      Designer.Redo;
+      Layer:=Designer.Model.FindElement(ID);
+      Check((Layer.TextColor.A = 40) AND (Layer.Caption = 'Updated') AND (Layer.ImageMode = gdiTile), 'Redo restores the edited appearance');
+      Values.Opacity:=0.5;
+      Designer.TryApplyElementProperties(Layer, Values, 1);
+      Values.Opacity:=0.25;
+      Designer.TryApplyElementProperties(Layer, Values, 1);
+      Designer.Undo;
+      Check((Designer.Model.FindElement(ID).Opacity = 1) AND NOT Designer.CanUndo, 'Returning to the starting value removes a redundant drag');
+    finally
+      Values.Free;
+    end;
+  finally
+    Designer.Free;
+  end;
+end;
+
 procedure TestPaintingAndLifetime;
 var Context: TGuiContext;
     Designer: TGuiDesignerSurface;
@@ -679,6 +732,7 @@ begin
     TestGroupsAndSnapping;
     TestSelectionAndPan;
     TestCommands;
+    TestPropertyEdits;
     TestPaintingAndLifetime;
     WriteLn('Designer tests passed.');
   except

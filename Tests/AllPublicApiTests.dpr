@@ -18,7 +18,7 @@ type
   end;
 
 const
-  CONTROL_CLASSES: array[0..69] of TGuiControlClass = (
+  CONTROL_CLASSES: array[0..100] of TGuiControlClass = (
     TGuiControl,
     TGuiContainer,
     TGuiPanel,
@@ -32,6 +32,32 @@ const
     TGuiIcon,
     TGuiValueLabel,
     TGuiEdit,
+    TGuiSearchEdit,
+    TGuiNotificationCenter,
+    TGuiTimecodeEdit,
+    TGuiCurveEditor,
+    TGuiNodeEditor,
+    TGuiDataGrid,
+    TGuiHotkeyEdit,
+    TGuiTagEdit,
+    TGuiBreadcrumb,
+    TGuiCommandPalette,
+    TGuiCalendar,
+    TGuiDatePicker,
+    TGuiTimePicker,
+    TGuiFontPicker,
+    TGuiCodeEditor,
+    TGuiRichText,
+    TGuiChatBox,
+    TGuiKeyframeEditor,
+    TGuiWaveform,
+    TGuiXYPad,
+    TGuiPanControl,
+    TGuiColorWheel,
+    TGuiGradientEditor,
+    TGuiFileBrowser,
+    TGuiEmojiPicker,
+    TGuiColorPicker,
     TGuiListBox,
     TGuiImageListBox,
     TGuiThumbnailList,
@@ -46,6 +72,7 @@ const
     TGuiDelayButton,
     TGuiRoundButton,
     TGuiSpeedButton,
+    TGuiSegmentedButton,
     TGuiTabButton,
     TGuiCheckBox,
     TGuiCheckListBox,
@@ -53,6 +80,7 @@ const
     TGuiRadioButton,
     TGuiToggleSwitch,
     TGuiGroupBox,
+    TGuiExpander,
     TGuiSeparator,
     TGuiStatusBar,
     TGuiTransparentPanel,
@@ -73,11 +101,14 @@ const
     TGuiProgressBar,
     TGuiDialGauge,
     TGuiVUMeter,
+    TGuiLEDMatrix,
     TGuiSegmentDisplay,
     TGuiTimeline,
     TGuiDesignerSurface,
     TGuiScope,
     TGuiSpinEdit,
+    TGuiNumericEdit,
+    TGuiPropertyInspector,
     TGuiComboBox,
     TGuiImageComboBox,
     TGuiDropDownButton,
@@ -156,6 +187,7 @@ begin
       Context.Root.Add(Control);
     end;
     Check(Context.Root.ChildCount = Length(CONTROL_CLASSES), 'all public controls construct');
+    Check((Ord(glsRound) = 0) AND (Ord(glsSquare) = 1), 'LED shape export');
     Check(Ord(gifCover) = 2, 'image enum export');
     Check(Ord(gwwDisabled) = 2, 'wheel enum export');
     Check(Ord(gsdDescending) = 1, 'sort enum export');

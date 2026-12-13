@@ -15,7 +15,12 @@ type
   TStudioInspector = class(TGuiPanel)
   private
     FSliders: array[0..3] of TGuiSlider;
-    FValues: array[0..3] of TGuiEdit;
+    FValues: array[0..3] of TGuiNumericEdit;
+    FMetadata, FAudio: TGuiExpander;
+    FAudioFormat: TGuiComboBox;
+    FLeftChannel, FRightChannel: TGuiEdit;
+    FTagChoice: TGuiSegmentedButton;
+    FClipColor: TGuiColorPicker;
     function AddControl(AClass: TInspectorControlClass; AParent: TGuiControl;
       const ACaption: String; AX, AY, AWidth, AHeight: TGuiFloat): TGuiControl;
     procedure AddLabel(AParent: TGuiControl; const ACaption: String;
@@ -23,10 +28,18 @@ type
     procedure AddSection(AParent: TGuiControl; const ACaption: String; AY, AWidth: TGuiFloat);
     function AddField(AParent: TGuiControl; const ACaption, AValue: String; AY: TGuiFloat): TGuiEdit;
     procedure SliderChanged(Sender: TGuiControl);
-    procedure ValueSubmitted(Sender: TGuiControl);
+    procedure ValueChanged(Sender: TGuiControl);
     procedure ResetClicked(Sender: TGuiControl);
+    procedure ResetAudio(Sender: TGuiControl);
   public
     constructor Create; override;
+    property Metadata: TGuiExpander read FMetadata;
+    property Audio: TGuiExpander read FAudio;
+    property AudioFormat: TGuiComboBox read FAudioFormat;
+    property TagChoice: TGuiSegmentedButton read FTagChoice;
+    property ClipColor: TGuiColorPicker read FClipColor;
+    function RotationEdit: TGuiNumericEdit;
+    function RotationSlider: TGuiSlider;
   end;
 
 implementation
@@ -40,33 +53,14 @@ type
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   end;
 
-function InspectorFormat: TFormatSettings;
-begin
-  Result:=FormatSettings;
-  Result.DecimalSeparator:='.';
-end;
-
 procedure TInspectorResetButton.PaintSelf(ACanvas: TGuiCanvas);
 var
-  Center, Previous, Next: TGuiPoint;
-  Color: TGuiColor;
-  I: Integer;
-  Angle: Double;
+  Ink: TGuiColor;
 begin
   inherited PaintSelf(ACanvas);
-  Center:=GuiPoint(AbsoluteBounds.Left + Bounds.Width / 2, AbsoluteBounds.Top + Bounds.Height / 2);
-  Color:=Style.DisabledTextColor;
-  if Enabled AND Hovered then Color:=Style.TextColor;
-  Previous:=GuiPoint(Center.X - 5, Center.Y);
-  for I:=1 to 18 do
-  begin
-    Angle:=Pi + I * (Pi * 1.65 / 18);
-    Next:=GuiPoint(Center.X + Cos(Angle) * 5, Center.Y + Sin(Angle) * 5);
-    ACanvas.DrawLine(Previous, Next, 1, Color);
-    Previous:=Next;
-  end;
-  ACanvas.DrawLine(GuiPoint(Center.X - 5, Center.Y - 4), GuiPoint(Center.X - 5, Center.Y), 1, Color);
-  ACanvas.DrawLine(GuiPoint(Center.X - 5, Center.Y), GuiPoint(Center.X - 1, Center.Y), 1, Color);
+  Ink:=Style.DisabledTextColor;
+  if Enabled AND Hovered then Ink:=Style.TextColor;
+  ACanvas.DrawResetArrow(AbsoluteBounds, Ink);
 end;
 
 function TStudioInspector.AddControl(AClass: TInspectorControlClass; AParent: TGuiControl;
@@ -105,15 +99,45 @@ const
   FIELD_NAMES: array[0..7] of String = ('Timecode', 'Date Created', 'Camera', 'Reel', 'Scene', 'Shot', 'Take', 'Name');
 var
   Left, Right, Content: TGuiControl;
+  Sections: TGuiTransparentStackPanel;
   Scroll: TGuiScrollBox;
   Edit: TGuiEdit;
-  Button: TGuiSpeedButton;
   Reset: TGuiButton;
   Combo: TGuiComboBox;
   Memo: TGuiMemo;
   Range: TGuiRangeSlider;
   I: Integer;
   Y: TGuiFloat;
+
+  function AddExpander(const ACaption: String): TGuiExpander;
+  begin
+    Result:=TGuiExpander(AddControl(TGuiExpander, Sections, ACaption, 0, 0, 488, 32));
+    Result.FontName:='inspector-heading';
+    Result.Animated:=True;
+    Result.Content.Padding:=GuiBoxLTRB(0, 0, 0, 18);
+  end;
+
+  procedure AddAxis(const AName: String; AX: TGuiFloat; AZoom: Boolean);
+  var
+    Field: TGuiNumericEdit;
+  begin
+    Field:=TGuiNumericEdit(AddControl(TGuiNumericEdit, Left, AName, AX, Y, 80, 20));
+    Field.Decimals:=3;
+    if AZoom then
+    begin
+      Field.SetRange(0, 100);
+      Field.Increment:=0.01;
+      Field.DefaultValue:=1;
+    end
+    else
+    begin
+      Field.SetRange(-10000, 10000);
+      Field.Decimals:=1;
+      Field.Increment:=1;
+    end;
+    Field.ResetToDefault;
+    Field.Hint:='Drag to adjust, Shift for fine steps, double-click to type, Ctrl+click to reset.';
+  end;
 begin
   inherited Create;
   Name:='Studio inspector';
@@ -126,12 +150,9 @@ begin
   begin
     AddLabel(Left, 'X', 130, 36 + I * 26, 18);
     AddLabel(Left, 'Y', 266, 36 + I * 26, 18);
-    Edit:=TGuiEdit(AddControl(TGuiEdit, Left, 'X', 150, 36 + I * 26, 66, 20));
-    Edit.Text:=FormatFloat('0.000', 1 - I, InspectorFormat);
-    Edit.TextHorizontalAlign:=ghtaCenter;
-    Edit:=TGuiEdit(AddControl(TGuiEdit, Left, 'Y', 286, 36 + I * 26, 66, 20));
-    Edit.Text:=FormatFloat('0.000', 1 - I, InspectorFormat);
-    Edit.TextHorizontalAlign:=ghtaCenter;
+    Y:=36 + I * 26;
+    AddAxis('X', 150, I = 0);
+    AddAxis('Y', 286, I = 0);
   end;
   for I:=0 to 3 do
   begin
@@ -148,10 +169,14 @@ begin
       FSliders[I].Value:=100;
     end;
     FSliders[I].Tag:=I;
-    FValues[I]:=TGuiEdit(AddControl(TGuiEdit, Left, PARAMETER_NAMES[I] + ' value', 286, Y, 66, 20));
-    FValues[I].TextHorizontalAlign:=ghtaCenter;
+    FValues[I]:=TGuiNumericEdit(AddControl(TGuiNumericEdit, Left, PARAMETER_NAMES[I] + ' value', 286, Y, 80, 20));
+    FValues[I].SetRange(FSliders[I].MinValue, FSliders[I].MaxValue);
+    FValues[I].DefaultValue:=FSliders[I].Value;
+    FValues[I].Increment:=0.1;
+    if I = 3 then FValues[I].Suffix:='%'
+    else FValues[I].Suffix:=String(UTF8Encode(UnicodeString(#$00B0)));
     FValues[I].Tag:=I;
-    FValues[I].OnSubmit:=ValueSubmitted;
+    FValues[I].OnChange:=ValueChanged;
     FSliders[I].OnChange:=SliderChanged;
     SliderChanged(FSliders[I]);
     Reset:=TGuiButton(AddControl(TInspectorResetButton, Left, '', 396, Y, 24, 20));
@@ -177,19 +202,24 @@ begin
   Edit.ReadOnly:=True;
   Edit:=AddField(Left, 'Disabled', 'Unavailable', 406);
   Edit.Enabled:=False;
-  AddLabel(Left, 'Drag a dot, edit its value + Enter, or reset.', 16, 450, 406);
-  AddLabel(Left, 'Tab shows focus. The full slider row accepts clicks.', 16, 472, 406);
+  AddLabel(Left, 'Clip colour', 16, 440, 104, ghtaRight);
+  FClipColor:=TGuiColorPicker(AddControl(TGuiColorPicker, Left, 'Clip colour', 132, 440, 220, 24));
+  FClipColor.SelectedColor:=GuiColor(64, 162, 193);
+  AddLabel(Left, 'Click the swatch or type a hex colour and press Enter.', 16, 472, 406);
 
   Right:=AddControl(TGuiPanel, Self, 'File inspector', 454, 0, 508, 510);
   AddSection(Right, 'File / Inspector', 0, 508);
   Scroll:=TGuiScrollBox(AddControl(TGuiScrollBox, Right, 'Inspector scrolling', 0, 32, 508, 478));
-  Content:=AddControl(TGuiPanel, Scroll, 'Metadata content', 0, 0, 488, 820);
+  Sections:=TGuiTransparentStackPanel(AddControl(TGuiTransparentStackPanel, Scroll, 'Sections', 0, 0, 488, 0));
+  Sections.Spacing:=0;
+  Content:=AddControl(TGuiTransparentPanel, Sections, 'Clip summary', 0, 0, 488, 66);
   AddLabel(Content, 'Morning light - Camera A', 16, 8, 400);
   AddControl(TGuiLabel, Content, 'H.264 High L4.2     60 fps     1920 x 1080', 16, 32, 420, 20).StyleClass:='Muted';
-  AddSection(Content, 'Metadata', 66, 488);
+  FMetadata:=AddExpander('Metadata');
+  Content:=FMetadata.Content;
   for I:=0 to 7 do
   begin
-    Edit:=AddField(Content, FIELD_NAMES[I], '', 106 + I * 26);
+    Edit:=AddField(Content, FIELD_NAMES[I], '', 8 + I * 26);
     case I of
       0: Edit.Text:='00:00:11:25';
       1: Edit.Text:='2026-10-25';
@@ -197,57 +227,75 @@ begin
       7: Edit.Text:='Morning light';
     end;
   end;
-  AddLabel(Content, 'Tag', 16, 320, 104, ghtaRight);
-  for I:=0 to 2 do
-  begin
-    Button:=TGuiSpeedButton(AddControl(TGuiSpeedButton, Content, '', 132 + I * 97, 320, 97, 20));
-    Button.GroupIndex:=20;
-    case I of
-      0: Button.Caption:='Good take';
-      1: Button.Caption:='Untagged';
-      2: Button.Caption:='Rejected';
-    end;
-    Button.Down:=I = 1;
-  end;
-  AddLabel(Content, 'Comments', 16, 356, 104, ghtaRight);
-  Memo:=TGuiMemo(AddControl(TGuiMemo, Content, 'Clip comments', 132, 356, 290, 66));
+  AddLabel(Content, 'Tag', 16, 222, 104, ghtaRight);
+  FTagChoice:=TGuiSegmentedButton(AddControl(TGuiSegmentedButton, Content, 'Tag', 132, 222, 290, 20));
+  FTagChoice.AddItem('Good take');
+  FTagChoice.AddItem('Untagged');
+  FTagChoice.AddItem('Rejected');
+  FTagChoice.SelectedIndex:=1;
+  AddLabel(Content, 'Comments', 16, 258, 104, ghtaRight);
+  Memo:=TGuiMemo(AddControl(TGuiMemo, Content, 'Clip comments', 132, 258, 290, 66));
   Memo.WordWrap:=True;
   Memo.Text:='A compact inspector made entirely from framework controls.';
-  AddSection(Content, 'Audio configuration', 452, 488);
-  AddLabel(Content, 'Format', 16, 492, 104, ghtaRight);
-  Combo:=TGuiComboBox(AddControl(TGuiComboBox, Content, 'Channel format', 132, 492, 230, 22));
-  Combo.AddItem('2 ch. - Stereo');
-  Combo.AddItem('1 ch. - Mono');
-  for I:=3 to 20 do Combo.AddItem(IntToStr(I) + ' ch. - Discrete');
-  Combo.SelectedIndex:=0;
-  AddField(Content, 'Left', 'Channel 1', 526);
-  AddField(Content, 'Right', 'Channel 2', 552);
-  AddSection(Content, 'Delivery', 608, 488);
-  AddField(Content, 'Codec', 'H.264', 648);
-  AddField(Content, 'Bit rate', '12000 kb/s', 674);
-  AddField(Content, 'Frame rate', '60.000', 700);
-  AddField(Content, 'Duration', '00:01:23:43', 726);
+  FAudio:=AddExpander('Audio configuration');
+  Reset:=TGuiButton(AddControl(TInspectorResetButton, FAudio.HeaderActions, '', 0, 0, 24, 22));
+  Reset.StyleClass:='Quiet';
+  Reset.Hint:='Reset audio format and channel names';
+  Reset.OnClick:=ResetAudio;
+  Content:=FAudio.Content;
+  AddLabel(Content, 'Format', 16, 8, 104, ghtaRight);
+  FAudioFormat:=TGuiComboBox(AddControl(TGuiComboBox, Content, 'Channel format', 132, 8, 230, 22));
+  FAudioFormat.AddItem('2 ch. - Stereo');
+  FAudioFormat.AddItem('1 ch. - Mono');
+  for I:=3 to 20 do FAudioFormat.AddItem(IntToStr(I) + ' ch. - Discrete');
+  FLeftChannel:=AddField(Content, 'Left', '', 42);
+  FRightChannel:=AddField(Content, 'Right', '', 68);
+  ResetAudio(nil);
+
+  Content:=AddExpander('Delivery').Content;
+  AddField(Content, 'Codec', 'H.264', 8);
+  AddField(Content, 'Bit rate', '12000 kb/s', 34);
+  AddField(Content, 'Frame rate', '60.000', 60);
+  AddField(Content, 'Duration', '00:01:23:43', 86);
+end;
+
+procedure TStudioInspector.ResetAudio(Sender: TGuiControl);
+begin
+  FAudioFormat.SelectedIndex:=0;
+  FLeftChannel.Text:='Channel 1';
+  FRightChannel.Text:='Channel 2';
+end;
+
+function TStudioInspector.RotationEdit: TGuiNumericEdit;
+begin
+  Result:=FValues[0];
+end;
+
+function TStudioInspector.RotationSlider: TGuiSlider;
+begin
+  Result:=FSliders[0];
 end;
 
 procedure TStudioInspector.SliderChanged(Sender: TGuiControl);
+var
+  Value: TGuiFloat;
 begin
-  FValues[Sender.Tag].Text:=FormatFloat('0.000', FSliders[Sender.Tag].Value, InspectorFormat);
+  Value:=FValues[Sender.Tag].Value;
+  if Value <> FSliders[Sender.Tag].Value then
+    FValues[Sender.Tag].Value:=FSliders[Sender.Tag].Value;
 end;
 
-procedure TStudioInspector.ValueSubmitted(Sender: TGuiControl);
+procedure TStudioInspector.ValueChanged(Sender: TGuiControl);
 var
-  Value: Double;
+  Value: TGuiFloat;
 begin
-  if TryStrToFloat(FValues[Sender.Tag].Text, Value, InspectorFormat) AND NOT IsNan(Value) AND NOT IsInfinite(Value) then
-    FSliders[Sender.Tag].Value:=EnsureRange(Value, FSliders[Sender.Tag].MinValue, FSliders[Sender.Tag].MaxValue);
-  SliderChanged(Sender);
+  Value:=FValues[Sender.Tag].Value;
+  if FSliders[Sender.Tag].Value <> Value then FSliders[Sender.Tag].Value:=Value;
 end;
 
 procedure TStudioInspector.ResetClicked(Sender: TGuiControl);
 begin
-  if Sender.Tag = 3 then FSliders[Sender.Tag].Value:=100
-  else FSliders[Sender.Tag].Value:=0;
-  SliderChanged(Sender);
+  FValues[Sender.Tag].ResetToDefault;
 end;
 
 end.

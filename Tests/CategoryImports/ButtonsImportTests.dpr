@@ -23,6 +23,7 @@ begin
   CheckControlClass(TGuiDelayButton);
   CheckControlClass(TGuiRoundButton);
   CheckControlClass(TGuiSpeedButton);
+  CheckControlClass(TGuiSegmentedButton);
   CheckControlClass(TGuiToggleButton);
   CheckControlClass(TGuiToggleSwitch);
   CheckControlClass(TGuiCheckBox);

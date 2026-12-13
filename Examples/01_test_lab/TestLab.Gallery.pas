@@ -14,14 +14,19 @@ type
   private
     FBins: TGuiListBox;
     FList: TGuiThumbnailList;
+    FSearch: TGuiSearchEdit;
+    FPreferred: String;
+    FEmpty: TGuiLabel;
     FSize: TGuiSlider;
     FHeading, FStatus: TGuiLabel;
     FResources: TGuiResourceCatalog;
     procedure SelectBin(Sender: TGuiControl);
+    procedure FilterStills(Sender: TGuiControl);
     procedure ResizeTiles(Sender: TGuiControl);
     procedure UpdateStatus(Sender: TGuiControl);
   public
     constructor CreateGallery(AResources: TGuiResourceCatalog);
+    property Search: TGuiSearchEdit read FSearch;
     property Collections: TGuiListBox read FBins;
     property Thumbnails: TGuiThumbnailList read FList;
   end;
@@ -29,6 +34,8 @@ type
 function LoadTestLabStills(ARenderer: PSDL_Renderer; AResources: TGuiResourceCatalog): PSDL_Texture;
 
 implementation
+
+uses StrUtils;
 
 const
   STILL_NAMES: array[0..15] of String = ('Alpenglow', 'Forest mist', 'Lake mirror', 'Falls',
@@ -87,15 +94,22 @@ begin
   Add(LabelControl);
   FHeading:=TGuiLabel.Create;
   FHeading.FontName:='inspector-heading';
-  FHeading.Bounds:=GuiRect(180, 0, 360, 32);
+  FHeading.Bounds:=GuiRect(180, 0, 188, 32);
   Add(FHeading);
+  FSearch:=TGuiSearchEdit.Create;
+  FSearch.Name:='Still search';
+  FSearch.FontName:='inspector';
+  FSearch.Bounds:=GuiRect(696, 2, 274, 26);
+  FSearch.Placeholder:='Search stills';
+  FSearch.OnSearch:=FilterStills;
+  Add(FSearch);
   LabelControl:=TGuiLabel.Create;
   LabelControl.Caption:='Preview size';
   LabelControl.FontName:='inspector';
-  LabelControl.Bounds:=GuiRect(704, 0, 90, 30);
+  LabelControl.Bounds:=GuiRect(400, 0, 90, 30);
   Add(LabelControl);
   FSize:=TGuiSlider.Create;
-  FSize.Bounds:=GuiRect(806, 0, 156, 30);
+  FSize.Bounds:=GuiRect(490, 0, 172, 30);
   FSize.MinValue:=80;
   FSize.MaxValue:=230;
   FSize.Value:=166;
@@ -116,6 +130,13 @@ begin
   FList.Bounds:=GuiRect(168, 34, 802, 432);
   FList.OnSelect:=UpdateStatus;
   Add(FList);
+  FEmpty:=TGuiLabel.Create;
+  FEmpty.FontName:='inspector';
+  FEmpty.StyleClass:='Muted';
+  FEmpty.Caption:='No matching stills. Try another name or clear the search.';
+  FEmpty.TextHorizontalAlign:=ghtaCenter;
+  FEmpty.Bounds:=GuiRect(180, 230, 776, 32);
+  Add(FEmpty);
   FStatus:=TGuiLabel.Create;
   FStatus.FontName:='inspector';
   FStatus.StyleClass:='Muted';
@@ -127,29 +148,52 @@ begin
 end;
 
 procedure TTestLabGallery.SelectBin(Sender: TGuiControl);
-var I, First, Last: Integer;
-    Image: TGuiDrawable;
+var
+  I, First, Last: Integer;
 begin
   First:=0;
-  Last:=-1;
-  if FBins.SelectedIndex = 0 then
-  begin
-    First:=0;
-    Last:=High(STILL_NAMES);
-  end
-  else if FBins.SelectedIndex > 0 then
+  Last:=High(STILL_NAMES);
+  if FBins.SelectedIndex > 0 then
   begin
     First:=(FBins.SelectedIndex - 1) * 4;
     Last:=First + 3;
   end;
-  FList.ClearItems;
-  for I:=First to Last do
-  begin
-    Image:=FResources.ImageDrawable(STILL_NAMES[I]);
-    if Image.Kind = gdkNone then Image:=FResources.ImageDrawable('scene-' + IntToStr(I MOD 4));
-    FList.AddItem(STILL_NAMES[I], Image);
+  FPreferred:='';
+  FSearch.Suggestions.BeginUpdate;
+  try
+    FSearch.Suggestions.Clear;
+    if FBins.SelectedIndex >= 0 then
+      for I:=First to Last do FSearch.Suggestions.Add(STILL_NAMES[I]);
+  finally
+    FSearch.Suggestions.EndUpdate;
   end;
-  FList.SelectedIndex:=0;
+  FilterStills(nil);
+end;
+
+procedure TTestLabGallery.FilterStills(Sender: TGuiControl);
+var
+  I, Selected: Integer;
+  Caption: String;
+  Image: TGuiDrawable;
+begin
+  Selected:=0;
+  FList.OnSelect:=nil;
+  try
+    FList.ClearItems;
+    for I:=0 to FSearch.Suggestions.Count - 1 do
+    begin
+      Caption:=FSearch.Suggestions[I];
+      if (FSearch.Text <> '') AND NOT ContainsText(Caption, FSearch.Text) then Continue;
+      Image:=FResources.ImageDrawable(Caption);
+      if Image.Kind = gdkNone then Image:=FResources.ImageDrawable('scene-' + IntToStr(I MOD 4));
+      if Caption = FPreferred then Selected:=FList.Count;
+      FList.AddItem(Caption, Image);
+    end;
+    FList.SelectedIndex:=Selected;
+  finally
+    FList.OnSelect:=UpdateStatus;
+  end;
+  FEmpty.Visible:=FList.Count = 0;
   UpdateStatus(nil);
 end;
 
@@ -161,8 +205,10 @@ end;
 
 procedure TTestLabGallery.UpdateStatus(Sender: TGuiControl);
 begin
+  if Assigned(Sender) AND (FList.SelectedIndex >= 0) then FPreferred:=FList[FList.SelectedIndex].Caption;
   FHeading.Caption:='';
   if FBins.SelectedIndex >= 0 then FHeading.Caption:=FBins.Items[FBins.SelectedIndex];
+  if FSearch.Text <> '' then FHeading.Caption:=Format('%s    %d / %d', [FHeading.Caption, FList.Count, FSearch.Suggestions.Count]);
   if FList.SelectedIndex >= 0 then
     FStatus.Caption:=Format('%s    /    %d of %d', [FList[FList.SelectedIndex].Caption, FList.SelectedIndex + 1, FList.Count])
   else FStatus.Caption:=IntToStr(FList.Count) + ' stills';

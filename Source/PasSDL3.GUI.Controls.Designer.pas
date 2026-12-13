@@ -45,6 +45,8 @@ type
   private
     FModel, FBefore, FPreview, FClipboard: TGuiDesignerModel;
     FUndo, FRedo: TObjectList<TGuiDesignerModel>;
+    FEditGroup: UInt64;
+    FGroupElement: Int64;
     FGuard: PEventGuard;
     FZoom, FGridSize, FSnapDistance: TGuiFloat;
     FViewOffset, FStartPoint, FStartOffset, FStartWorld, FCurrentWorld: TGuiPoint;
@@ -83,7 +85,7 @@ type
     function GetCanUndo: Boolean;
     function GetCanRedo: Boolean;
     procedure ClearSelectionInternal;
-    procedure Changed(ABefore: TGuiDesignerModel);
+    procedure Changed(ABefore: TGuiDesignerModel; AGroup: UInt64 = 0; AElementID: Int64 = 0);
     procedure BeginGesture(AOperation: TOperation);
     function GestureValid: Boolean;
     function Participates(AIndex: Integer): Boolean;
@@ -137,6 +139,7 @@ type
     procedure CopySelected;
     procedure CutSelected;
     procedure Paste;
+    function TryApplyElementProperties(AElement, AValues: TGuiDesignerElement; AGroup: UInt64 = 0): Boolean;
     function TrySetElementBounds(AElement: TGuiDesignerElement; const ABounds: TGuiRect): Boolean;
     procedure MoveSelected(DX, DY: TGuiFloat);
     procedure BringSelectedToFront;
@@ -567,10 +570,12 @@ begin
   if Assigned(FOnSelectionChanged) then FOnSelectionChanged(Self);
 end;
 
-procedure TGuiDesignerSurface.Changed(ABefore: TGuiDesignerModel);
+procedure TGuiDesignerSurface.Changed(ABefore: TGuiDesignerModel; AGroup: UInt64; AElementID: Int64);
 begin
+  FEditGroup:=AGroup;
+  FGroupElement:=AElementID;
   FRedo.Clear;
-  FUndo.Add(ABefore);
+  if Assigned(ABefore) then FUndo.Add(ABefore);
   if FUndo.Count > 100 then FUndo.Delete(0);
   if Assigned(FOnChange) then FOnChange(Self);
 end;
@@ -1089,6 +1094,51 @@ begin
   end;
 end;
 
+function SameProperties(A, B: TGuiDesignerElement): Boolean;
+  function SameColor(const L, R: TGuiColor): Boolean;
+  begin
+    Result:=(L.R = R.R) AND (L.G = R.G) AND (L.B = R.B) AND (L.A = R.A);
+  end;
+begin
+  Result:=SameRect(A.Bounds, B.Bounds) AND (A.Caption = B.Caption) AND (A.Opacity = B.Opacity) AND
+    (A.ImageMode = B.ImageMode) AND SameColor(A.Color, B.Color) AND SameColor(A.BorderColor, B.BorderColor) AND
+    SameColor(A.TextColor, B.TextColor);
+end;
+
+function TGuiDesignerSurface.TryApplyElementProperties(AElement, AValues: TGuiDesignerElement; AGroup: UInt64): Boolean;
+var
+  Before: TGuiDesignerModel;
+  Original: TGuiDesignerElement;
+begin
+  Result:=False;
+  if FReadOnly OR NOT Assigned(AValues) OR (FModel.IndexOf(AElement) < 0) then Exit;
+  if AElement.Locked OR (AValues.ID <> AElement.ID) OR SameProperties(AElement, AValues) then Exit;
+  if NOT SameRect(AElement.Bounds, AValues.Bounds) AND NOT CanUseBounds(AElement, AValues.Bounds, FModel) then Exit;
+  CancelEdit;
+  Before:=nil;
+  if (AGroup = 0) OR (AGroup <> FEditGroup) OR (FGroupElement <> AElement.ID) OR NOT CanUndo then
+    Before:=FModel.Clone
+  else
+  begin
+    { Reversing a drag back to its starting value needs no undo entry. }
+    Original:=FUndo.Last.FindElement(AElement.ID);
+    if Assigned(Original) AND SameProperties(Original, AValues) then
+    begin
+      FUndo.Delete(FUndo.Count - 1);
+      AGroup:=0;
+    end;
+  end;
+  AElement.Bounds:=AValues.Bounds;
+  AElement.Caption:=AValues.Caption;
+  AElement.Opacity:=AValues.Opacity;
+  AElement.ImageMode:=AValues.ImageMode;
+  AElement.Color:=AValues.Color;
+  AElement.BorderColor:=AValues.BorderColor;
+  AElement.TextColor:=AValues.TextColor;
+  Result:=True;
+  Changed(Before, AGroup, AElement.ID);
+end;
+
 function TGuiDesignerSurface.TrySetElementBounds(AElement: TGuiDesignerElement; const ABounds: TGuiRect): Boolean;
 var Before: TGuiDesignerModel;
 begin
@@ -1308,6 +1358,7 @@ end;
 
 procedure TGuiDesignerSurface.ClearHistory;
 begin
+  FEditGroup:=0;
   FUndo.Clear;
   FRedo.Clear;
 end;
@@ -1316,6 +1367,7 @@ procedure TGuiDesignerSurface.Undo;
 var Snapshot: TGuiDesignerModel;
 begin
   if FReadOnly OR NOT CanUndo then Exit;
+  FEditGroup:=0;
   CancelEdit;
   Snapshot:=FModel.Clone;
   try
@@ -1333,6 +1385,7 @@ procedure TGuiDesignerSurface.Redo;
 var Snapshot: TGuiDesignerModel;
 begin
   if FReadOnly OR NOT CanRedo then Exit;
+  FEditGroup:=0;
   CancelEdit;
   Snapshot:=FModel.Clone;
   try

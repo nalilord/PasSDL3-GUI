@@ -44,8 +44,35 @@ type
 
 function GuiFontSpec(const AName, AFileName: String; APointSize: Single): TGuiFontSpec;
 function GuiDefaultFontFile(AMonospace: Boolean = False): String;
+function GuiDefaultEmojiFontFile: String;
 
 implementation
+
+function GuiDefaultEmojiFontFile: String;
+const
+  SystemFonts: array[0..6] of String = (
+    '/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf',
+    '/usr/share/fonts/noto/NotoColorEmoji.ttf',
+    '/usr/share/fonts/google-noto-color-emoji-fonts/NotoColorEmoji.ttf',
+    '/usr/share/fonts/noto-emoji/NotoColorEmoji.ttf',
+    '/usr/share/fonts/noto/Noto-COLRv1.ttf',
+    '/System/Library/Fonts/Apple Color Emoji.ttc',
+    '/system/fonts/NotoColorEmoji.ttf');
+var
+  I: Integer;
+begin
+  Result:=GetEnvironmentVariable('PASSDL3_GUI_EMOJI_FONT');
+  if (Result <> '') AND FileExists(Result) then Exit;
+  Result:=ExtractFilePath(ParamStr(0)) + 'emoji.ttf';
+  if FileExists(Result) then Exit;
+  {$IFDEF MSWINDOWS}
+  Result:=GetEnvironmentVariable('WINDIR') + '\Fonts\seguiemj.ttf';
+  if FileExists(Result) then Exit;
+  {$ENDIF}
+  for I:=Low(SystemFonts) to High(SystemFonts) do
+    if FileExists(SystemFonts[I]) then Exit(SystemFonts[I]);
+  Result:='';
+end;
 
 function GuiDefaultFontFile(AMonospace: Boolean): String;
 var

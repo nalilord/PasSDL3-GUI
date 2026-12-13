@@ -36,12 +36,18 @@ type
     FRoot: TGuiControl;
     FLayers: array[TGuiLayerKind] of TGuiControl;
     FModalStack: TList;
+    { Original identity for modal windows represented by a desktop anchor. }
+    FModalAliases: TList;
     FFocusHistory: TList;
     FHoveredControl: TGuiControl;
     FFocusedControl: TGuiControl;
-    FFocusRevision: UInt64;
+    FFocusRevision, FPointerPressRevision: UInt64;
     FCapturedControl: TGuiControl;
     FPressedControl: TGuiControl;
+    FDragSource, FDragTarget: TGuiControl;
+    FDragOrigin: TGuiPoint;
+    FDragData: TGuiDragData;
+    FDragging: Boolean;
     FOnFocusChanged: TGuiFocusChangedEvent;
     FGamepadAxisXState: Integer;
     FGamepadAxisYState: Integer;
@@ -52,6 +58,12 @@ type
     FTooltipDelay: Cardinal;
     FTooltipMaxWidth: TGuiFloat;
     FTooltipsEnabled: Boolean;
+    function CanReceiveInput(AControl: TGuiControl): Boolean;
+    function ProcessDrag(var AEvent: TGuiEvent): Boolean;
+    procedure UpdateDragTarget(const APosition: TGuiPoint);
+    procedure FinishDrag(ADrop: Boolean);
+    procedure ClearDrag;
+    procedure PaintDrag(ACanvas: TGuiCanvas);
     function DispatchMenuKey(AControl: TGuiControl; var AEvent: TGuiEvent): Boolean;
     procedure SetShowFocus(AValue: Boolean);
     procedure SetKeyboardFocus(AValue: Boolean);
@@ -63,6 +75,7 @@ type
     function CanFocusControl(AControl: TGuiControl): Boolean;
     function HitTest(const APoint: TGuiPoint): TGuiControl;
     function ActiveFocusRoot: TGuiControl;
+    function ModalInputRoot: TGuiControl;
     function GetLayer(AKind: TGuiLayerKind): TGuiControl;
     function NextFocusableControl(AFrom: TGuiControl; AReverse: Boolean): TGuiControl;
     function FindFocusableAfter(AControl, AFrom: TGuiControl; AReverse: Boolean; var AFoundFrom: Boolean): TGuiControl;
@@ -82,6 +95,8 @@ type
     procedure Paint(ACanvas: TGuiCanvas);
     procedure ProcessEvent(var AEvent: TGuiEvent);
     procedure ShowModal(AControl: TGuiControl);
+    function AllowsModalInput(AControl: TGuiControl): Boolean;
+    procedure ReplaceModal(AOld, ANew: TGuiControl; AAlias: TGuiControl = nil);
     procedure DetachControl(AControl: TGuiControl); override;
     procedure CloseModal(AControl: TGuiControl = nil); override;
     procedure RestoreFocus; override;
@@ -89,7 +104,8 @@ type
     function MouseCursor: TGuiMouseCursor;
     function SetFocus(AControl: TGuiControl): Boolean; override;
     function FocusFirst: Boolean;
-    function FocusNext: Boolean;
+    function FocusNext: Boolean; override;
+    function FocusIndicatorsEnabled: Boolean; override;
     function FocusPrevious: Boolean;
     procedure ClearFocus;
     procedure ClearHover;
@@ -102,6 +118,9 @@ type
     property HoveredControl: TGuiControl read FHoveredControl;
     property FocusedControl: TGuiControl read FFocusedControl;
     property FocusRevision: UInt64 read FFocusRevision;
+    property PointerPressRevision: UInt64 read FPointerPressRevision;
+    property Dragging: Boolean read FDragging;
+    property DragTarget: TGuiControl read FDragTarget;
     property CapturedControl: TGuiControl read FCapturedControl;
     property PressedControl: TGuiControl read FPressedControl;
     property ShowFocus: Boolean read FShowFocus write SetShowFocus;
@@ -117,6 +136,11 @@ function TGuiContext.MouseCursor: TGuiMouseCursor;
 var Control, Ancestor: TGuiControl;
 begin
   Result:=gmcArrow;
+  if FDragging then
+  begin
+    if Assigned(FDragTarget) then Result:=gmcMove;
+    Exit;
+  end;
   Control:=FCapturedControl;
   if NOT Assigned(Control) then Control:=FHoveredControl;
   if NOT Assigned(Control) then Exit;
@@ -211,6 +235,7 @@ begin
   FRoot.Name:='Root';
   FRoot.BackgroundColor:=GuiColor(22, 25, 29);
   FModalStack:=TList.Create;
+  FModalAliases:=TList.Create;
   FFocusHistory:=TList.Create;
   FGamepadAxisXState:=0;
   FGamepadAxisYState:=0;
@@ -230,6 +255,7 @@ begin
     FLayers[LayerKind]:=nil;
   end;
   FModalStack.Free;
+  FModalAliases.Free;
   FFocusHistory.Free;
 
   inherited Destroy;
@@ -278,6 +304,8 @@ begin
     FHoveredControl.Hovered:=False;
     FHoveredControl:=nil;
   end;
+  if ControlContains(AControl, FDragSource) then ClearDrag;
+  if ControlContains(AControl, FDragTarget) then FDragTarget:=nil;
   if ControlContains(AControl, FCapturedControl) then
   begin
     FCapturedControl.Pressed:=False;
@@ -288,7 +316,10 @@ begin
   if Assigned(FModalStack) then
     for I:=FModalStack.Count - 1 downto 0 do
       if ControlContains(AControl, TGuiControl(FModalStack[I])) then
+      begin
         FModalStack.Delete(I);
+        FModalAliases.Delete(I);
+      end;
 end;
 
 procedure TGuiContext.Resize(AWidth, AHeight: TGuiFloat);
@@ -320,7 +351,7 @@ procedure TGuiContext.Paint(ACanvas: TGuiCanvas);
 var
   LayerKind: TGuiLayerKind;
   InteractionStage: TGuiInteractionStage;
-  Control: TGuiControl;
+  Control, Ancestor: TGuiControl;
   Size: TGuiSize;
   Rect: TGuiRect;
   PreviousFont: String;
@@ -344,9 +375,16 @@ begin
 
   for LayerKind:=Low(TGuiLayerKind) to High(TGuiLayerKind) do
     FLayers[LayerKind].PaintOverlay(ACanvas);
+  if FDragging then PaintDrag(ACanvas);
   if FTooltipsEnabled AND (NOT Assigned(FCapturedControl)) AND (TThread.GetTickCount64 - FHoverSince >= FTooltipDelay) then
   begin
     Control:=FHoveredControl;
+    Ancestor:=Control;
+    while Assigned(Ancestor) do
+    begin
+      if NOT Ancestor.Visible OR NOT Ancestor.Enabled then Exit;
+      Ancestor:=Ancestor.Parent;
+    end;
     while Assigned(Control) AND (Control.Hint = '') do Control:=Control.Parent;
     if Assigned(Control) AND Control.Visible then
     begin
@@ -452,6 +490,11 @@ begin
     FOnFocusChanged(Self, OldControl, FFocusedControl);
 end;
 
+function TGuiContext.FocusIndicatorsEnabled: Boolean;
+begin
+  Result:=FShowFocus;
+end;
+
 procedure TGuiContext.SetShowFocus(AValue: Boolean);
 begin
   FShowFocus:=AValue;
@@ -522,13 +565,10 @@ begin
     end;
   end;
 
+  { Forward traversal still has to visit the focused container's children. }
   if AControl = AFrom then
-  begin
-    AFoundFrom:=True;
-    Exit;
-  end;
-
-  if AFoundFrom AND CanFocusControl(AControl) then
+    AFoundFrom:=True
+  else if AFoundFrom AND CanFocusControl(AControl) then
   begin
     Result:=AControl;
     Exit;
@@ -604,6 +644,7 @@ var
 begin
   Event:=Default(TGuiEvent);
   Event.Kind:=gekCancel;
+  if FDragging then FinishDrag(False) else ClearDrag;
   if Assigned(FCapturedControl) then FCapturedControl.HandleEvent(Event);
   FCapturedControl:=nil;
   FPressedControl:=nil;
@@ -650,15 +691,20 @@ begin
 end;
 
 function TGuiContext.CanFocusControl(AControl: TGuiControl): Boolean;
+begin
+  Result:=CanReceiveInput(AControl) AND AControl.CanFocus AND AControl.TabStop;
+end;
+
+function TGuiContext.CanReceiveInput(AControl: TGuiControl): Boolean;
 var
   Ancestor: TGuiControl;
 begin
   Result:=False;
   if NOT Assigned(AControl) then
     Exit;
-  if (NOT AControl.HasContext(Self)) OR (NOT AControl.CanFocus) OR (NOT AControl.TabStop) then
+  if NOT AControl.HasContext(Self) then
     Exit;
-  if Assigned(ModalControl) AND (NOT ControlContains(ModalControl, AControl)) then
+  if NOT AllowsModalInput(AControl) then
     Exit;
   Ancestor:=AControl;
   while Assigned(Ancestor) do
@@ -673,7 +719,7 @@ end;
 function TGuiContext.ActiveFocusRoot: TGuiControl;
 var Ancestor: TGuiControl;
 begin
-  Result:=ModalControl;
+  Result:=ModalInputRoot;
   if NOT Assigned(Result) then
   begin
     Ancestor:=FFocusedControl;
@@ -721,6 +767,20 @@ end;
 
 function TGuiContext.GetModalControl: TGuiControl;
 begin
+  Result:=ModalInputRoot;
+  if Assigned(Result) AND (FModalAliases.Last <> nil) then Result:=TGuiControl(FModalAliases.Last);
+end;
+
+function TGuiContext.AllowsModalInput(AControl: TGuiControl): Boolean;
+var
+  Modal: TGuiControl;
+begin
+  Modal:=ModalInputRoot;
+  Result:=(Modal = nil) OR ControlContains(Modal, AControl);
+end;
+
+function TGuiContext.ModalInputRoot: TGuiControl;
+begin
   Result:=nil;
   if FModalStack.Count > 0 then
     Result:=TGuiControl(FModalStack[FModalStack.Count - 1]);
@@ -731,7 +791,7 @@ var
   LayerKind: TGuiLayerKind;
   Modal: TGuiControl;
 begin
-  Modal:=ModalControl;
+  Modal:=ModalInputRoot;
   if Assigned(Modal) then
   begin
     Result:=Modal.HitTestOverlay(APoint);
@@ -758,12 +818,25 @@ begin
   Result:=nil;
 end;
 
+procedure TGuiContext.ReplaceModal(AOld, ANew: TGuiControl; AAlias: TGuiControl);
+var
+  I: Integer;
+begin
+  if NOT Assigned(ANew) OR NOT ANew.HasContext(Self) then Exit;
+  I:=FModalStack.IndexOf(AOld);
+  if I >= 0 then
+  begin
+    FModalStack[I]:=ANew;
+    FModalAliases[I]:=AAlias;
+  end;
+end;
+
 procedure TGuiContext.ShowModal(AControl: TGuiControl);
 begin
   if NOT Assigned(AControl) then
     Exit;
 
-  if FModalStack.IndexOf(AControl) >= 0 then
+  if (FModalStack.IndexOf(AControl) >= 0) OR (FModalAliases.IndexOf(AControl) >= 0) then
     Exit;
   CancelInput;
 
@@ -773,6 +846,7 @@ begin
   FLayers[glkDialog].Add(AControl);
   AControl.Visible:=True;
   FModalStack.Add(AControl);
+  FModalAliases.Add(nil);
   ClearFocus;
 end;
 
@@ -828,14 +902,18 @@ begin
     Exit;
 
   if Assigned(AControl) then
-    Index:=FModalStack.IndexOf(AControl)
-  else
+  begin
+    Index:=FModalStack.IndexOf(AControl);
+    if Index < 0 then Index:=FModalAliases.IndexOf(AControl);
+  end else
     Index:=FModalStack.Count - 1;
 
   if Index < 0 then
     Exit;
 
   Control:=TGuiControl(FModalStack[Index]);
+  if Assigned(FModalAliases[Index]) then TGuiControl(FModalAliases[Index]).Visible:=False;
+  FModalAliases.Delete(Index);
   FModalStack.Delete(Index);
 
   if ControlContains(Control, FFocusedControl) then
@@ -843,6 +921,146 @@ begin
 
   Control.Visible:=False;
   if NOT Assigned(FFocusedControl) then RestoreFocus;
+end;
+
+procedure TGuiContext.ClearDrag;
+begin
+  FDragSource:=nil;
+  FDragTarget:=nil;
+  FDragging:=False;
+  FDragData:=Default(TGuiDragData);
+end;
+
+procedure TGuiContext.FinishDrag(ADrop: Boolean);
+var Source, Target: TGuiControl;
+    Data: TGuiDragData;
+    Dropped: Boolean;
+begin
+  Source:=FDragSource;
+  Target:=FDragTarget;
+  Data:=FDragData;
+  FDragging:=False;
+  FDragTarget:=nil;
+  FCapturedControl:=nil;
+  FPressedControl:=nil;
+  Dropped:=False;
+  try
+    if ADrop AND CanReceiveInput(Source) AND CanReceiveInput(Target) AND Assigned(Target.OnDragDrop) then
+    begin
+      Target.OnDragDrop(Target, Source, Data, FMousePosition);
+      Dropped:=True;
+    end;
+  finally
+    { DetachControl clears the source if the drop removed it. }
+    if FDragSource = Source then
+    begin
+      ClearDrag;
+      if Assigned(Source.OnDragEnd) then Source.OnDragEnd(Source, Data, Dropped);
+    end;
+  end;
+end;
+
+procedure TGuiContext.UpdateDragTarget(const APosition: TGuiPoint);
+var Target: TGuiControl;
+    Data: TGuiDragData;
+begin
+  FMousePosition:=APosition;
+  FDragTarget:=nil;
+  Target:=HitTest(APosition);
+  while Assigned(Target) AND NOT Assigned(Target.OnDragDrop) do Target:=Target.Parent;
+  if NOT CanReceiveInput(Target) OR NOT GuiRectContains(Target.AbsoluteBounds, APosition) then Exit;
+  FDragTarget:=Target;
+  if Assigned(Target.OnDragOver) then
+  begin
+    Data:=FDragData;
+    if NOT Target.OnDragOver(Target, FDragSource, Data, APosition) then FDragTarget:=nil;
+  end;
+end;
+
+function TGuiContext.ProcessDrag(var AEvent: TGuiEvent): Boolean;
+const
+  DRAG_DISTANCE = 8;
+var Cancel: TGuiEvent;
+    AbortDrag: Boolean;
+begin
+  Result:=False;
+  if NOT Assigned(FDragSource) then Exit;
+  AbortDrag:=(AEvent.Kind IN [gekMouseDown, gekCancel]) OR NOT CanReceiveInput(FDragSource) OR
+    ((AEvent.Kind = gekKeyDown) AND (AEvent.KeyCode = 27));
+  if NOT AbortDrag AND NOT (AEvent.Kind IN [gekMouseMove, gekMouseUp, gekMouseWheel]) then Exit;
+  if NOT FDragging then
+  begin
+    if NOT AbortDrag then
+    begin
+      if AEvent.Kind = gekMouseUp then
+      begin
+        if AEvent.Button = gmbLeft then ClearDrag else AEvent.Handled:=True;
+        Exit(AEvent.Button <> gmbLeft);
+      end;
+      if (AEvent.Kind <> gekMouseMove) OR
+        (Hypot(AEvent.Position.X - FDragOrigin.X, AEvent.Position.Y - FDragOrigin.Y) < DRAG_DISTANCE) then Exit;
+    end;
+
+    { Cancel the ordinary click, scroll or item activation before taking over capture. }
+    FPressedControl:=nil;
+    Cancel:=Default(TGuiEvent);
+    Cancel.Kind:=gekCancel;
+    FDragSource.HandleEvent(Cancel);
+    SetHoveredControl(nil, FMousePosition);
+    if AbortDrag then
+    begin
+      FCapturedControl:=nil;
+      ClearDrag;
+    end;
+    FDragging:=Assigned(FDragSource);
+  end;
+  Result:=True;
+  AEvent.Handled:=True;
+  if NOT FDragging then Exit;
+  if AbortDrag then
+    FinishDrag(False)
+  else if (AEvent.Kind = gekMouseMove) OR ((AEvent.Kind = gekMouseUp) AND (AEvent.Button = gmbLeft)) then
+  begin
+    try
+      UpdateDragTarget(AEvent.Position);
+    except
+      if FDragging then FinishDrag(False);
+      raise;
+    end;
+    if FDragging AND (AEvent.Kind = gekMouseUp) then FinishDrag(True);
+  end;
+end;
+
+procedure TGuiContext.PaintDrag(ACanvas: TGuiCanvas);
+var R: TGuiRect;
+    Size: TGuiSize;
+    Style: TGuiStyle;
+    OldFont: String;
+begin
+  if (FDragData.Caption = '') OR NOT CanReceiveInput(FDragSource) then Exit;
+  Style:=FDragSource.Style;
+  OldFont:=ACanvas.FontName;
+  ACanvas.FontName:=FDragSource.FontName;
+  try
+    Size:=ACanvas.MeasureText(FDragData.Caption);
+    R:=GuiRect(FMousePosition.X + 14, FMousePosition.Y + 10, Min(320, Size.Width + 20), Size.Height + 10);
+    R.Left:=Max(0, Min(R.Left, FRoot.Bounds.Width - R.Width));
+    R.Top:=Max(0, Min(R.Top, FRoot.Bounds.Height - R.Height));
+    if Assigned(FDragTarget) then
+      ACanvas.FillRoundedRect(R, 4, Style.CheckedBackgroundColor)
+    else
+      ACanvas.FillRoundedRect(R, 4, Style.BackgroundColor);
+    ACanvas.DrawRoundedBorder(R, 4, 1, Style.BorderColor);
+    R:=GuiInflateRect(R, GuiBoxLTRB(10, 0, 10, 0));
+    ACanvas.PushClipRect(R);
+    try
+      ACanvas.DrawText(FDragData.Caption, R, Style.TextColor);
+    finally
+      ACanvas.PopClipRect;
+    end;
+  finally
+    ACanvas.FontName:=OldFont;
+  end;
 end;
 
 procedure TGuiContext.ProcessEvent(var AEvent: TGuiEvent);
@@ -853,13 +1071,14 @@ var
   AxisState: Integer;
   Modal: TGuiControl;
   MenuOwner: TGuiControl;
+  DragData: TGuiDragData;
   Layer: TGuiLayerKind;
   function DispatchAvailableMenuKey: Boolean;
   var Kind: TGuiLayerKind;
   begin
-    if Assigned(ModalControl) then
+    if ModalInputRoot <> nil then
     begin
-      Result:=DispatchMenuKey(ModalControl, AEvent);
+      Result:=DispatchMenuKey(ModalInputRoot, AEvent);
       Exit;
     end;
     Result:=DispatchMenuKey(ActiveFocusRoot, AEvent);
@@ -873,6 +1092,7 @@ var
   end;
 begin
   UpdateLayout;
+  if ProcessDrag(AEvent) then Exit;
   if AEvent.Kind = gekMouseDown then SetKeyboardFocus(False)
   else if (AEvent.Kind IN [gekKeyDown, gekGamepadButtonDown]) OR
     ((AEvent.Kind = gekGamepadAxis) AND (Abs(AEvent.Delta.X) >= 0.5)) then
@@ -891,6 +1111,7 @@ begin
 
     gekMouseDown:
     begin
+      Inc(FPointerPressRevision);
       Target:=HitTest(AEvent.Position);
       WindowControl:=Target;
       while Assigned(WindowControl) do
@@ -913,7 +1134,7 @@ begin
           end;
         end;
       end;
-      Modal:=ModalControl;
+      Modal:=ModalInputRoot;
       if Assigned(Modal) then
         Modal.ClosePopups(Target)
       else
@@ -927,6 +1148,18 @@ begin
       if Assigned(FFocusedControl) AND NOT CanFocusControl(FFocusedControl) then RestoreFocus;
       FCapturedControl:=Target;
       FPressedControl:=Target;
+      { Snapshot before selection can reveal a partially visible row and scroll the view. }
+      if Assigned(Target) AND (AEvent.Button = gmbLeft) AND (AEvent.Clicks <= 1) AND Assigned(Target.OnPrepareDrag) then
+      begin
+        DragData:=Default(TGuiDragData);
+        if Target.OnPrepareDrag(Target, AEvent, DragData) AND (FCapturedControl = Target) then
+        begin
+          FDragSource:=Target;
+          FDragOrigin:=AEvent.Position;
+          FDragData:=DragData;
+        end;
+        if FCapturedControl <> Target then Exit;
+      end;
     end;
 
     gekMouseUp:
@@ -965,7 +1198,8 @@ begin
 
   if AEvent.Kind = gekKeyDown then
   begin
-    if (AEvent.Modifiers = [gemAlt]) OR (AEvent.KeyCode = $40000043) then
+    if ((AEvent.Modifiers = [gemAlt]) OR (AEvent.KeyCode = $40000043)) AND
+      (NOT Assigned(Target) OR NOT Target.WantsMenuKeys) then
       if DispatchAvailableMenuKey then Exit;
     case AEvent.KeyCode of
       9:

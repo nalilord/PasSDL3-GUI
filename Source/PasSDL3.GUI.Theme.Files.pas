@@ -55,12 +55,33 @@ begin
   Result:=GuiColorFromHex(AIni.ReadString('Colors', AName, GuiColorToHex(ADefault)), ADefault);
 end;
 
+{ Files are portable between locales. Older themes used the local separator. }
+function ReadMetric(AIni: TCustomIniFile; const ASection, AName: String; ADefault: TGuiFloat): TGuiFloat;
+var
+  Settings: TFormatSettings;
+  Value: String;
+begin
+  Settings:=FormatSettings;
+  Settings.DecimalSeparator:='.';
+  Value:=StringReplace(AIni.ReadString(ASection, AName, ''), ',', '.', []);
+  Result:=StrToFloatDef(Value, ADefault, Settings);
+end;
+
+procedure WriteMetric(AIni: TCustomIniFile; const ASection, AName: String; AValue: TGuiFloat);
+var
+  Settings: TFormatSettings;
+begin
+  Settings:=FormatSettings;
+  Settings.DecimalSeparator:='.';
+  AIni.WriteString(ASection, AName, FloatToStrF(AValue, ffGeneral, 9, 0, Settings));
+end;
+
 function ReadBox(AIni: TCustomIniFile; const ASection, AName: String; const ADefault: TGuiBox): TGuiBox;
 begin
-  Result.Left:=AIni.ReadFloat(ASection, AName + 'Left', ADefault.Left);
-  Result.Top:=AIni.ReadFloat(ASection, AName + 'Top', ADefault.Top);
-  Result.Right:=AIni.ReadFloat(ASection, AName + 'Right', ADefault.Right);
-  Result.Bottom:=AIni.ReadFloat(ASection, AName + 'Bottom', ADefault.Bottom);
+  Result.Left:=ReadMetric(AIni, ASection, AName + 'Left', ADefault.Left);
+  Result.Top:=ReadMetric(AIni, ASection, AName + 'Top', ADefault.Top);
+  Result.Right:=ReadMetric(AIni, ASection, AName + 'Right', ADefault.Right);
+  Result.Bottom:=ReadMetric(AIni, ASection, AName + 'Bottom', ADefault.Bottom);
 end;
 
 procedure WriteColor(AIni: TCustomIniFile; const AName: String; const AColor: TGuiColor);
@@ -70,10 +91,10 @@ end;
 
 procedure WriteBox(AIni: TCustomIniFile; const ASection, AName: String; const ABox: TGuiBox);
 begin
-  AIni.WriteFloat(ASection, AName + 'Left', ABox.Left);
-  AIni.WriteFloat(ASection, AName + 'Top', ABox.Top);
-  AIni.WriteFloat(ASection, AName + 'Right', ABox.Right);
-  AIni.WriteFloat(ASection, AName + 'Bottom', ABox.Bottom);
+  WriteMetric(AIni, ASection, AName + 'Left', ABox.Left);
+  WriteMetric(AIni, ASection, AName + 'Top', ABox.Top);
+  WriteMetric(AIni, ASection, AName + 'Right', ABox.Right);
+  WriteMetric(AIni, ASection, AName + 'Bottom', ABox.Bottom);
 end;
 
 function GuiLoadThemeFromIni(const AFileName: String; const ABaseTheme: TGuiTheme): TGuiTheme;
@@ -103,6 +124,8 @@ begin
     Result.PriceText:=ReadColor(Ini, 'PriceText', Result.PriceText);
     Result.SuccessText:=ReadColor(Ini, 'SuccessText', Result.SuccessText);
     Result.SelectionBackground:=ReadColor(Ini, 'SelectionBackground', Result.SelectionBackground);
+    Result.SurfaceHighlight:=ReadColor(Ini, 'SurfaceHighlight', Result.SurfaceHighlight);
+    Result.PopupShadow:=ReadColor(Ini, 'PopupShadow', Result.PopupShadow);
     Result.HeaderBackground:=ReadColor(Ini, 'HeaderBackground', Result.HeaderBackground);
     Result.InputBorder:=ReadColor(Ini, 'InputBorder', Result.InputBorder);
     Result.SliderThumbColor:=ReadColor(Ini, 'SliderThumbColor', Result.SliderThumbColor);
@@ -111,33 +134,33 @@ begin
     Result.ScrollThumbBorderColor:=ReadColor(Ini, 'ScrollThumbBorderColor', Result.ScrollThumbBorderColor);
     Result.ScrollThumbHighlightColor:=ReadColor(Ini, 'ScrollThumbHighlightColor', Result.ScrollThumbHighlightColor);
 
-    TextOffset.X:=Ini.ReadFloat('Theme', 'ControlTextOffsetX', TextOffset.X);
-    TextOffset.Y:=Ini.ReadFloat('Theme', 'ControlTextOffsetY', TextOffset.Y);
+    TextOffset.X:=ReadMetric(Ini, 'Theme', 'ControlTextOffsetX', TextOffset.X);
+    TextOffset.Y:=ReadMetric(Ini, 'Theme', 'ControlTextOffsetY', TextOffset.Y);
     Result.ControlTextOffset:=TextOffset;
-    Result.ControlBorderWidth:=Ini.ReadFloat('Theme', 'ControlBorderWidth', Result.ControlBorderWidth);
-    Result.SurfaceGradientStrength:=Ini.ReadFloat('Theme', 'SurfaceGradientStrength', Result.SurfaceGradientStrength);
-    Result.SelectionIndicatorWidth:=Ini.ReadFloat('Theme', 'SelectionIndicatorWidth', Result.SelectionIndicatorWidth);
-    Result.FocusHaloStrength:=Ini.ReadFloat('Theme', 'FocusHaloStrength', Result.FocusHaloStrength);
+    Result.ControlBorderWidth:=ReadMetric(Ini, 'Theme', 'ControlBorderWidth', Result.ControlBorderWidth);
+    Result.SurfaceGradientStrength:=ReadMetric(Ini, 'Theme', 'SurfaceGradientStrength', Result.SurfaceGradientStrength);
+    Result.SelectionIndicatorWidth:=ReadMetric(Ini, 'Theme', 'SelectionIndicatorWidth', Result.SelectionIndicatorWidth);
+    Result.FocusHaloStrength:=ReadMetric(Ini, 'Theme', 'FocusHaloStrength', Result.FocusHaloStrength);
     Result.SliderShowFill:=Ini.ReadBool('Theme', 'SliderShowFill', Result.SliderShowFill);
 
-    Metrics.Spacing:=Ini.ReadFloat('Metrics', 'Spacing', Metrics.Spacing);
-    Metrics.SmallSpacing:=Ini.ReadFloat('Metrics', 'SmallSpacing', Metrics.SmallSpacing);
-    Metrics.LargeSpacing:=Ini.ReadFloat('Metrics', 'LargeSpacing', Metrics.LargeSpacing);
-    Metrics.ControlHeight:=Ini.ReadFloat('Metrics', 'ControlHeight', Metrics.ControlHeight);
-    Metrics.CompactControlHeight:=Ini.ReadFloat('Metrics', 'CompactControlHeight', Metrics.CompactControlHeight);
-    Metrics.ItemHeight:=Ini.ReadFloat('Metrics', 'ItemHeight', Metrics.ItemHeight);
-    Metrics.RowHeight:=Ini.ReadFloat('Metrics', 'RowHeight', Metrics.RowHeight);
-    Metrics.HeaderHeight:=Ini.ReadFloat('Metrics', 'HeaderHeight', Metrics.HeaderHeight);
-    Metrics.LineHeight:=Ini.ReadFloat('Metrics', 'LineHeight', Metrics.LineHeight);
-    Metrics.ScrollBarSize:=Ini.ReadFloat('Metrics', 'ScrollBarSize', Metrics.ScrollBarSize);
-    Metrics.ControlCornerRadius:=Ini.ReadFloat('Metrics', 'ControlCornerRadius', Metrics.ControlCornerRadius);
-    Metrics.PanelCornerRadius:=Ini.ReadFloat('Metrics', 'PanelCornerRadius', Metrics.PanelCornerRadius);
-    Metrics.FocusWidth:=Ini.ReadFloat('Metrics', 'FocusWidth', Metrics.FocusWidth);
-    Metrics.FontSize:=Ini.ReadFloat('Metrics', 'FontSize', Metrics.FontSize);
-    Metrics.SliderTrackSize:=Ini.ReadFloat('Metrics', 'SliderTrackSize', Metrics.SliderTrackSize);
-    Metrics.SliderThumbSize:=Ini.ReadFloat('Metrics', 'SliderThumbSize', Metrics.SliderThumbSize);
-    Metrics.ScrollThumbSize:=Ini.ReadFloat('Metrics', 'ScrollThumbSize', Metrics.ScrollThumbSize);
-    Metrics.ScrollThumbRadius:=Ini.ReadFloat('Metrics', 'ScrollThumbRadius', Metrics.ScrollThumbRadius);
+    Metrics.Spacing:=ReadMetric(Ini, 'Metrics', 'Spacing', Metrics.Spacing);
+    Metrics.SmallSpacing:=ReadMetric(Ini, 'Metrics', 'SmallSpacing', Metrics.SmallSpacing);
+    Metrics.LargeSpacing:=ReadMetric(Ini, 'Metrics', 'LargeSpacing', Metrics.LargeSpacing);
+    Metrics.ControlHeight:=ReadMetric(Ini, 'Metrics', 'ControlHeight', Metrics.ControlHeight);
+    Metrics.CompactControlHeight:=ReadMetric(Ini, 'Metrics', 'CompactControlHeight', Metrics.CompactControlHeight);
+    Metrics.ItemHeight:=ReadMetric(Ini, 'Metrics', 'ItemHeight', Metrics.ItemHeight);
+    Metrics.RowHeight:=ReadMetric(Ini, 'Metrics', 'RowHeight', Metrics.RowHeight);
+    Metrics.HeaderHeight:=ReadMetric(Ini, 'Metrics', 'HeaderHeight', Metrics.HeaderHeight);
+    Metrics.LineHeight:=ReadMetric(Ini, 'Metrics', 'LineHeight', Metrics.LineHeight);
+    Metrics.ScrollBarSize:=ReadMetric(Ini, 'Metrics', 'ScrollBarSize', Metrics.ScrollBarSize);
+    Metrics.ControlCornerRadius:=ReadMetric(Ini, 'Metrics', 'ControlCornerRadius', Metrics.ControlCornerRadius);
+    Metrics.PanelCornerRadius:=ReadMetric(Ini, 'Metrics', 'PanelCornerRadius', Metrics.PanelCornerRadius);
+    Metrics.FocusWidth:=ReadMetric(Ini, 'Metrics', 'FocusWidth', Metrics.FocusWidth);
+    Metrics.FontSize:=ReadMetric(Ini, 'Metrics', 'FontSize', Metrics.FontSize);
+    Metrics.SliderTrackSize:=ReadMetric(Ini, 'Metrics', 'SliderTrackSize', Metrics.SliderTrackSize);
+    Metrics.SliderThumbSize:=ReadMetric(Ini, 'Metrics', 'SliderThumbSize', Metrics.SliderThumbSize);
+    Metrics.ScrollThumbSize:=ReadMetric(Ini, 'Metrics', 'ScrollThumbSize', Metrics.ScrollThumbSize);
+    Metrics.ScrollThumbRadius:=ReadMetric(Ini, 'Metrics', 'ScrollThumbRadius', Metrics.ScrollThumbRadius);
     Metrics.ControlPadding:=ReadBox(Ini, 'Metrics', 'ControlPadding', Metrics.ControlPadding);
     Metrics.TextPadding:=ReadBox(Ini, 'Metrics', 'TextPadding', Metrics.TextPadding);
     Metrics.ButtonPadding:=ReadBox(Ini, 'Metrics', 'ButtonPadding', Metrics.ButtonPadding);
@@ -170,6 +193,8 @@ begin
     WriteColor(Ini, 'PriceText', ATheme.PriceText);
     WriteColor(Ini, 'SuccessText', ATheme.SuccessText);
     WriteColor(Ini, 'SelectionBackground', ATheme.SelectionBackground);
+    WriteColor(Ini, 'SurfaceHighlight', ATheme.SurfaceHighlight);
+    WriteColor(Ini, 'PopupShadow', ATheme.PopupShadow);
     WriteColor(Ini, 'HeaderBackground', ATheme.HeaderBackground);
     WriteColor(Ini, 'InputBorder', ATheme.InputBorder);
     WriteColor(Ini, 'SliderThumbColor', ATheme.SliderThumbColor);
@@ -178,32 +203,32 @@ begin
     WriteColor(Ini, 'ScrollThumbBorderColor', ATheme.ScrollThumbBorderColor);
     WriteColor(Ini, 'ScrollThumbHighlightColor', ATheme.ScrollThumbHighlightColor);
 
-    Ini.WriteFloat('Theme', 'ControlTextOffsetX', ATheme.ControlTextOffset.X);
-    Ini.WriteFloat('Theme', 'ControlTextOffsetY', ATheme.ControlTextOffset.Y);
-    Ini.WriteFloat('Theme', 'ControlBorderWidth', ATheme.ControlBorderWidth);
-    Ini.WriteFloat('Theme', 'SurfaceGradientStrength', ATheme.SurfaceGradientStrength);
-    Ini.WriteFloat('Theme', 'SelectionIndicatorWidth', ATheme.SelectionIndicatorWidth);
-    Ini.WriteFloat('Theme', 'FocusHaloStrength', ATheme.FocusHaloStrength);
+    WriteMetric(Ini, 'Theme', 'ControlTextOffsetX', ATheme.ControlTextOffset.X);
+    WriteMetric(Ini, 'Theme', 'ControlTextOffsetY', ATheme.ControlTextOffset.Y);
+    WriteMetric(Ini, 'Theme', 'ControlBorderWidth', ATheme.ControlBorderWidth);
+    WriteMetric(Ini, 'Theme', 'SurfaceGradientStrength', ATheme.SurfaceGradientStrength);
+    WriteMetric(Ini, 'Theme', 'SelectionIndicatorWidth', ATheme.SelectionIndicatorWidth);
+    WriteMetric(Ini, 'Theme', 'FocusHaloStrength', ATheme.FocusHaloStrength);
     Ini.WriteBool('Theme', 'SliderShowFill', ATheme.SliderShowFill);
 
-    Ini.WriteFloat('Metrics', 'Spacing', ATheme.Metrics.Spacing);
-    Ini.WriteFloat('Metrics', 'SmallSpacing', ATheme.Metrics.SmallSpacing);
-    Ini.WriteFloat('Metrics', 'LargeSpacing', ATheme.Metrics.LargeSpacing);
-    Ini.WriteFloat('Metrics', 'ControlHeight', ATheme.Metrics.ControlHeight);
-    Ini.WriteFloat('Metrics', 'CompactControlHeight', ATheme.Metrics.CompactControlHeight);
-    Ini.WriteFloat('Metrics', 'ItemHeight', ATheme.Metrics.ItemHeight);
-    Ini.WriteFloat('Metrics', 'RowHeight', ATheme.Metrics.RowHeight);
-    Ini.WriteFloat('Metrics', 'HeaderHeight', ATheme.Metrics.HeaderHeight);
-    Ini.WriteFloat('Metrics', 'LineHeight', ATheme.Metrics.LineHeight);
-    Ini.WriteFloat('Metrics', 'ScrollBarSize', ATheme.Metrics.ScrollBarSize);
-    Ini.WriteFloat('Metrics', 'ControlCornerRadius', ATheme.Metrics.ControlCornerRadius);
-    Ini.WriteFloat('Metrics', 'PanelCornerRadius', ATheme.Metrics.PanelCornerRadius);
-    Ini.WriteFloat('Metrics', 'FocusWidth', ATheme.Metrics.FocusWidth);
-    Ini.WriteFloat('Metrics', 'FontSize', ATheme.Metrics.FontSize);
-    Ini.WriteFloat('Metrics', 'SliderTrackSize', ATheme.Metrics.SliderTrackSize);
-    Ini.WriteFloat('Metrics', 'SliderThumbSize', ATheme.Metrics.SliderThumbSize);
-    Ini.WriteFloat('Metrics', 'ScrollThumbSize', ATheme.Metrics.ScrollThumbSize);
-    Ini.WriteFloat('Metrics', 'ScrollThumbRadius', ATheme.Metrics.ScrollThumbRadius);
+    WriteMetric(Ini, 'Metrics', 'Spacing', ATheme.Metrics.Spacing);
+    WriteMetric(Ini, 'Metrics', 'SmallSpacing', ATheme.Metrics.SmallSpacing);
+    WriteMetric(Ini, 'Metrics', 'LargeSpacing', ATheme.Metrics.LargeSpacing);
+    WriteMetric(Ini, 'Metrics', 'ControlHeight', ATheme.Metrics.ControlHeight);
+    WriteMetric(Ini, 'Metrics', 'CompactControlHeight', ATheme.Metrics.CompactControlHeight);
+    WriteMetric(Ini, 'Metrics', 'ItemHeight', ATheme.Metrics.ItemHeight);
+    WriteMetric(Ini, 'Metrics', 'RowHeight', ATheme.Metrics.RowHeight);
+    WriteMetric(Ini, 'Metrics', 'HeaderHeight', ATheme.Metrics.HeaderHeight);
+    WriteMetric(Ini, 'Metrics', 'LineHeight', ATheme.Metrics.LineHeight);
+    WriteMetric(Ini, 'Metrics', 'ScrollBarSize', ATheme.Metrics.ScrollBarSize);
+    WriteMetric(Ini, 'Metrics', 'ControlCornerRadius', ATheme.Metrics.ControlCornerRadius);
+    WriteMetric(Ini, 'Metrics', 'PanelCornerRadius', ATheme.Metrics.PanelCornerRadius);
+    WriteMetric(Ini, 'Metrics', 'FocusWidth', ATheme.Metrics.FocusWidth);
+    WriteMetric(Ini, 'Metrics', 'FontSize', ATheme.Metrics.FontSize);
+    WriteMetric(Ini, 'Metrics', 'SliderTrackSize', ATheme.Metrics.SliderTrackSize);
+    WriteMetric(Ini, 'Metrics', 'SliderThumbSize', ATheme.Metrics.SliderThumbSize);
+    WriteMetric(Ini, 'Metrics', 'ScrollThumbSize', ATheme.Metrics.ScrollThumbSize);
+    WriteMetric(Ini, 'Metrics', 'ScrollThumbRadius', ATheme.Metrics.ScrollThumbRadius);
     WriteBox(Ini, 'Metrics', 'ControlPadding', ATheme.Metrics.ControlPadding);
     WriteBox(Ini, 'Metrics', 'TextPadding', ATheme.Metrics.TextPadding);
     WriteBox(Ini, 'Metrics', 'ButtonPadding', ATheme.Metrics.ButtonPadding);

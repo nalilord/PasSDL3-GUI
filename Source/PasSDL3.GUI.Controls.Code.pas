@@ -1,0 +1,465 @@
+unit PasSDL3.GUI.Controls.Code;
+
+{$IFDEF FPC}
+  {$MODE DELPHI}
+{$ENDIF}
+
+interface
+
+uses
+  PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Renderer.Canvas, PasSDL3.GUI.Controls.Text;
+
+type
+  TGuiCodeToken = (gctPlain, gctKeyword, gctNumber, gctString, gctComment);
+
+  TGuiCodeEditor = class(TGuiMemo)
+  private type
+    TLine = record
+      FStart, FStop, FEndLine: Integer;
+      FFolded, FOpens: Boolean;
+    end;
+  private
+    FSource: String;
+    FTokens: array of TGuiCodeToken;
+    FLines: array of TLine;
+    FIndent: Integer;
+    FColors: array[TGuiCodeToken] of TGuiColor;
+    procedure Parse;
+    function LineAt(AOffset: Integer): Integer;
+    function GetLineCount: Integer;
+    procedure SetIndent(AValue: Integer);
+    function GetColor(AKind: TGuiCodeToken): TGuiColor;
+    procedure SetColor(AKind: TGuiCodeToken; const AValue: TGuiColor);
+    procedure IndentSelection(AReverse: Boolean);
+    procedure EnsureGutter;
+    procedure RevealOffset(AOffset: Integer);
+  protected
+    procedure FilterRows(var ARows: TGuiTextRows); override;
+    procedure PaintRowText(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; const AColor: TGuiColor); override;
+    procedure PaintSelf(ACanvas: TGuiCanvas); override;
+  public
+    constructor Create; override;
+    procedure Arrange(const ABounds: TGuiRect); override;
+    function TokenAt(AOffset: Integer): TGuiCodeToken;
+    function CanFold(ALine: Integer): Boolean;
+    function IsFolded(ALine: Integer): Boolean;
+    procedure ToggleFold(ALine: Integer);
+    procedure ExpandAll;
+    function HandleFocusNavigation(AReverse: Boolean): Boolean; override;
+    procedure HandleEvent(var AEvent: TGuiEvent); override;
+    property LineCount: Integer read GetLineCount;
+    property IndentSize: Integer read FIndent write SetIndent;
+    property TokenColors[AKind: TGuiCodeToken]: TGuiColor read GetColor write SetColor;
+  end;
+
+implementation
+
+uses SysUtils, Math;
+
+const
+  GUTTER = 62;
+  KEYWORDS = ' absolute abstract and array as asm begin boolean break byte case class const constructor continue destructor ' +
+    'div do double downto else end except exit false file finalization finally for forward function if implementation in ' +
+    'inherited initialization integer interface is mod nil not object of on or out overload override packed private procedure ' +
+    'program property protected public published raise record repeat result set string then to true try type unit until uses var virtual while with xor ';
+
+constructor TGuiCodeEditor.Create;
+begin
+  inherited;
+  FontName:='mono';
+  Bounds:=GuiRect(0, 0, 580, 360);
+  FIndent:=2;
+  FColors[gctKeyword]:=GuiColor(127, 185, 255);
+  FColors[gctNumber]:=GuiColor(212, 178, 255);
+  FColors[gctString]:=GuiColor(233, 179, 116);
+  FColors[gctComment]:=GuiColor(113, 183, 142);
+  EnsureGutter;
+end;
+
+procedure TGuiCodeEditor.EnsureGutter;
+begin
+  if Padding.Left <> GUTTER then Padding:=GuiBoxLTRB(GUTTER, Padding.Top, Padding.Right, Padding.Bottom);
+end;
+
+procedure TGuiCodeEditor.Arrange(const ABounds: TGuiRect);
+begin
+  EnsureGutter;
+  inherited;
+end;
+
+procedure TGuiCodeEditor.SetIndent(AValue: Integer);
+begin
+  if (AValue < 1) OR (AValue > 16) then raise EArgumentException.Create('Indentation must be 1..16 spaces');
+  FIndent:=AValue;
+end;
+
+function TGuiCodeEditor.GetColor(AKind: TGuiCodeToken): TGuiColor;
+begin
+  Result:=FColors[AKind];
+end;
+
+procedure TGuiCodeEditor.SetColor(AKind: TGuiCodeToken; const AValue: TGuiColor);
+begin
+  FColors[AKind]:=AValue;
+end;
+
+function Ident(C: Char): Boolean;
+begin
+  Result:=CharInSet(C, ['A'..'Z', 'a'..'z', '0'..'9', '_']) OR (Ord(C) > 127);
+end;
+
+procedure TGuiCodeEditor.Parse;
+var I, J, N, Start, L, Depth, OpenLine, Mode: Integer;
+    WordText: String;
+    Stack: array of Integer;
+    Kind: TGuiCodeToken;
+    C: Char;
+begin
+  if (Length(FLines) > 0) AND (FSource = Text) then Exit;
+  FSource:=Text;
+  N:=Length(FSource);
+  FTokens:=nil;
+  FLines:=nil;
+  SetLength(FTokens, N);
+  L:=1;
+  for I:=1 to N do if FSource[I] = #10 then Inc(L);
+  SetLength(FLines, L);
+  SetLength(Stack, 16);
+  L:=0;
+  Depth:=0;
+  Mode:=0;
+  I:=1;
+  while I <= N do
+  begin
+    C:=FSource[I];
+    if C = #10 then
+    begin
+      FLines[L].FStop:=I - 1;
+      Inc(L);
+      FLines[L].FStart:=I;
+      Inc(I);
+      Continue;
+    end;
+    Start:=I;
+    Kind:=gctPlain;
+    if (Mode <> 0) OR (C = '{') OR ((C = '(') AND (I < N) AND (FSource[I + 1] = '*')) then
+    begin
+      Kind:=gctComment;
+      if Mode = 0 then
+      begin
+        if C = '{' then Mode:=1 else Mode:=2;
+        Inc(I, Mode);
+      end;
+      while (I <= N) AND (FSource[I] <> #10) do
+      begin
+        if (Mode = 1) AND (FSource[I] = '}') then
+        begin
+          Inc(I);
+          Mode:=0;
+          Break;
+        end;
+        if (Mode = 2) AND (FSource[I] = '*') AND (I < N) AND (FSource[I + 1] = ')') then
+        begin
+          Inc(I, 2);
+          Mode:=0;
+          Break;
+        end;
+        Inc(I);
+      end;
+    end
+    else if (C = '/') AND (I < N) AND (FSource[I + 1] = '/') then
+    begin
+      Kind:=gctComment;
+      while (I <= N) AND (FSource[I] <> #10) do Inc(I);
+    end
+    else if C = #39 then
+    begin
+      Kind:=gctString;
+      Inc(I);
+      while (I <= N) AND (FSource[I] <> #10) do
+      begin
+        Inc(I);
+        if FSource[I - 1] = #39 then
+          if (I <= N) AND (FSource[I] = #39) then Inc(I) else Break;
+      end;
+    end
+    else if CharInSet(C, ['0'..'9', '$']) then
+    begin
+      Kind:=gctNumber;
+      Inc(I);
+      while (I <= N) AND CharInSet(FSource[I], ['0'..'9', 'a'..'f', 'A'..'F', '.']) do Inc(I);
+    end
+    else if Ident(C) then
+    begin
+      while (I <= N) AND Ident(FSource[I]) do Inc(I);
+      WordText:=LowerCase(Copy(FSource, Start, I - Start));
+      if Pos(' ' + WordText + ' ', KEYWORDS) > 0 then Kind:=gctKeyword;
+      if (WordText = 'begin') OR (WordText = 'case') OR (WordText = 'try') OR (WordText = 'repeat') OR (WordText = 'record') OR
+        (WordText = 'asm') OR ((WordText = 'class') AND (Trim(Copy(FSource, FLines[L].FStart + 1, Start - FLines[L].FStart - 1)) <> '')) then
+      begin
+        if Depth = Length(Stack) then SetLength(Stack, Depth * 2);
+        Stack[Depth]:=L;
+        Inc(Depth);
+        FLines[L].FOpens:=True;
+      end
+      else if ((WordText = 'end') OR (WordText = 'until')) AND (Depth > 0) then
+      begin
+        Dec(Depth);
+        OpenLine:=Stack[Depth];
+        if L > OpenLine then FLines[OpenLine].FEndLine:=L;
+      end;
+    end
+    else Inc(I);
+    for J:=Start to I - 1 do FTokens[J - 1]:=Kind;
+  end;
+  FLines[L].FStop:=N;
+end;
+
+function TGuiCodeEditor.LineAt(AOffset: Integer): Integer;
+var L, H, M: Integer;
+begin
+  L:=0;
+  H:=High(FLines);
+  while L < H do
+  begin
+    M:=(L + H + 1) DIV 2;
+    if FLines[M].FStart > AOffset then H:=M - 1 else L:=M;
+  end;
+  Result:=L;
+end;
+
+function TGuiCodeEditor.GetLineCount: Integer;
+begin
+  Parse;
+  Result:=Length(FLines);
+end;
+
+function TGuiCodeEditor.TokenAt(AOffset: Integer): TGuiCodeToken;
+begin
+  Parse;
+  if (AOffset < 0) OR (AOffset >= Length(FTokens)) then Exit(gctPlain);
+  Result:=FTokens[AOffset];
+end;
+
+function TGuiCodeEditor.CanFold(ALine: Integer): Boolean;
+begin
+  Parse;
+  Result:=(ALine >= 0) AND (ALine < Length(FLines)) AND (FLines[ALine].FEndLine > ALine);
+end;
+
+function TGuiCodeEditor.IsFolded(ALine: Integer): Boolean;
+begin
+  Result:=CanFold(ALine) AND FLines[ALine].FFolded;
+end;
+
+procedure TGuiCodeEditor.ToggleFold(ALine: Integer);
+var L: Integer;
+begin
+  if NOT CanFold(ALine) then Exit;
+  FLines[ALine].FFolded:=NOT FLines[ALine].FFolded;
+  L:=LineAt(CaretIndex);
+  if FLines[ALine].FFolded AND (L > ALine) AND (L <= FLines[ALine].FEndLine) then
+    SetSelection(FLines[ALine].FStop, FLines[ALine].FStop);
+  InvalidateRows;
+end;
+
+procedure TGuiCodeEditor.ExpandAll;
+var I: Integer;
+begin
+  Parse;
+  for I:=0 to High(FLines) do FLines[I].FFolded:=False;
+  InvalidateRows;
+end;
+
+procedure TGuiCodeEditor.RevealOffset(AOffset: Integer);
+var I, L: Integer;
+begin
+  Parse;
+  L:=LineAt(AOffset);
+  for I:=0 to L - 1 do
+    if FLines[I].FFolded AND (FLines[I].FEndLine >= L) then
+    begin
+      FLines[I].FFolded:=False;
+      InvalidateRows;
+    end;
+end;
+
+procedure TGuiCodeEditor.FilterRows(var ARows: TGuiTextRows);
+var I, N, L, HiddenTo: Integer;
+begin
+  Parse;
+  N:=0;
+  HiddenTo:=-1;
+  for I:=0 to High(ARows) do
+  begin
+    L:=LineAt(ARows[I].StartIndex);
+    if L <= HiddenTo then Continue;
+    if I <> N then ARows[N]:=ARows[I];
+    Inc(N);
+    if FLines[L].FFolded then HiddenTo:=FLines[L].FEndLine;
+  end;
+  SetLength(ARows, N);
+end;
+
+procedure TGuiCodeEditor.PaintRowText(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; const AColor: TGuiColor);
+var I, J, K, L: Integer;
+    Kind: TGuiCodeToken;
+    R: TGuiRect;
+    C: TGuiColor;
+begin
+  L:=LineAt(ARow.StartIndex);
+  I:=0;
+  while I < ARow.TextLength do
+  begin
+    K:=ARow.StartIndex + I;
+    Kind:=FTokens[K];
+    J:=I + 1;
+    while (J < ARow.TextLength) AND (FTokens[ARow.StartIndex + J] = Kind) do Inc(J);
+    C:=FColors[Kind];
+    if NOT Enabled OR (C.A = 0) then C:=AColor;
+    R:=ARect;
+    R.Left:=R.Left + ARow.CaretX[I];
+    R.Width:=Max(0, R.Width - ARow.CaretX[I]);
+    if R.Width > 0 then DrawControlText(ACanvas, Copy(Text, K + 1, J - I), R, C);
+    I:=J;
+  end;
+  if FLines[L].FFolded then
+    DrawControlText(ACanvas, ' ...', GuiRect(ARect.Left + ARow.Width, ARect.Top, 42, ARect.Height), Style.CheckedBorderColor);
+end;
+
+procedure TGuiCodeEditor.PaintSelf(ACanvas: TGuiCanvas);
+var I, L, Skip: Integer;
+    R, B: TGuiRect;
+    C: TGuiColor;
+begin
+  EnsureGutter;
+  Parse;
+  RevealOffset(CaretIndex);
+  inherited;
+  B:=GuiInflateRect(AbsoluteBounds, GuiBox(2));
+  ACanvas.PushClipRect(B);
+  try
+    B.Width:=GUTTER - 8;
+    ACanvas.FillRect(B, GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.045));
+    R:=GuiRect(B.Left + 2, AbsoluteBounds.Top + Padding.Top - ScrollY, GUTTER - 26, Max(1, LineHeight));
+    Skip:=-1;
+    L:=LineAt(CaretIndex);
+    for I:=0 to High(FLines) do
+    begin
+      if I <= Skip then Continue;
+      if FLines[I].FFolded then Skip:=FLines[I].FEndLine;
+      if R.Top > B.Top + B.Height then Break;
+      if R.Top + R.Height > B.Top then
+      begin
+        C:=Style.DisabledTextColor;
+        if I = L then
+        begin
+          ACanvas.DrawSurface(Style.Selection, GuiRect(B.Left, R.Top, B.Width, R.Height), 0);
+          ACanvas.FillRect(GuiRect(B.Left, R.Top, 2, R.Height), Style.FocusedBorderColor);
+          C:=Style.TextColor;
+        end;
+        DrawControlText(ACanvas, IntToStr(I + 1), R, C, ghtaRight);
+        if FLines[I].FEndLine > I then
+          ACanvas.DrawChevron(GuiRect(R.Left + R.Width + 5, R.Top + (R.Height - 4) / 2, 8, 4), C, FLines[I].FFolded);
+      end;
+      R.Top:=R.Top + R.Height;
+    end;
+  finally
+    ACanvas.PopClipRect;
+  end;
+end;
+
+procedure TGuiCodeEditor.IndentSelection(AReverse: Boolean);
+var L, H, I, J, A, B: Integer;
+    Value, S: String;
+    Guard: TControlGuard;
+begin
+  Parse;
+  if NOT AReverse AND NOT HasSelection then
+  begin
+    InsertText(StringOfChar(' ', FIndent));
+    Exit;
+  end;
+  L:=LineAt(SelectionStart);
+  H:=LineAt(Max(SelectionStart, SelectionEnd - 1));
+  A:=FLines[L].FStart;
+  B:=FLines[H].FStop;
+  Value:='';
+  for I:=L to H do
+  begin
+    S:=Copy(Text, FLines[I].FStart + 1, FLines[I].FStop - FLines[I].FStart);
+    if AReverse then
+    begin
+      J:=0;
+      while (J < FIndent) AND (J < Length(S)) AND (S[J + 1] = ' ') do Inc(J);
+      Delete(S, 1, J);
+    end
+    else S:=StringOfChar(' ', FIndent) + S;
+    if I > L then Value:=Value + #10;
+    Value:=Value + S;
+  end;
+  SetSelection(A, B);
+  if Value = '' then
+  begin
+    DeleteSelection;
+    Exit;
+  end;
+  BeginGuard(Guard);
+  try
+    if InsertText(Value) AND Guard.Alive then SetSelection(A, A + Length(Value));
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
+end;
+
+function TGuiCodeEditor.HandleFocusNavigation(AReverse: Boolean): Boolean;
+begin
+  Result:=Enabled AND NOT ReadOnly AND (CompositionText = '');
+  if Result then IndentSelection(AReverse);
+end;
+
+procedure TGuiCodeEditor.HandleEvent(var AEvent: TGuiEvent);
+var I, L, Row, Start, N: Integer;
+begin
+  if Enabled AND (AEvent.Kind = gekMouseDown) AND (AEvent.Button = gmbLeft) AND (AEvent.Position.X < AbsoluteBounds.Left + GUTTER) then
+  begin
+    AEvent.Handled:=True;
+    Parse;
+    Row:=Floor((AEvent.Position.Y - AbsoluteBounds.Top - Padding.Top + ScrollY) / Max(1, LineHeight));
+    I:=0;
+    while (Row > 0) AND (I < LineCount) do
+    begin
+      if FLines[I].FFolded then I:=FLines[I].FEndLine;
+      Inc(I);
+      Dec(Row);
+    end;
+    if (I >= LineCount) OR (Row < 0) then Exit;
+    if AEvent.Position.X >= AbsoluteBounds.Left + GUTTER - 22 then ToggleFold(I)
+    else SetSelection(FLines[I].FStart, FLines[I].FStop);
+    Exit;
+  end;
+  if Enabled AND (AEvent.Kind = gekKeyDown) AND (CompositionText = '') then
+  begin
+    if (AEvent.KeyCode = 13) AND NOT ReadOnly then
+    begin
+      AEvent.Handled:=True;
+      Parse;
+      L:=LineAt(CaretIndex);
+      Start:=FLines[L].FStart;
+      N:=0;
+      while (Start + N < CaretIndex) AND (Text[Start + N + 1] = ' ') do Inc(N);
+      if FLines[L].FOpens AND (FLines[L].FStop = CaretIndex) then Inc(N, FIndent);
+      InsertText(#10 + StringOfChar(' ', N));
+      Exit;
+    end;
+    if AEvent.KeyCode = 27 then
+    begin
+      AEvent.Handled:=True;
+      if Assigned(Context) then Context.FocusNext;
+      Exit;
+    end;
+  end;
+  inherited;
+end;
+
+end.

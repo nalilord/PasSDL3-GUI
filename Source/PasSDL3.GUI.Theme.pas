@@ -113,6 +113,8 @@ type
     FHeaderBackground: TGuiColor;
     FSelectionIndicatorWidth: TGuiFloat;
     FFocusHaloStrength: TGuiFloat;
+    FSurfaceHighlight: TGuiColor;
+    FPopupShadow: TGuiColor;
     FInputBorder: TGuiColor;
     FSliderThumbColor: TGuiColor;
     FSliderTrackColor: TGuiColor;
@@ -144,6 +146,8 @@ type
     property SelectionBackground: TGuiColor read FSelectionBackground write FSelectionBackground;
     property HeaderBackground: TGuiColor read FHeaderBackground write FHeaderBackground;
     property SelectionIndicatorWidth: TGuiFloat read FSelectionIndicatorWidth write FSelectionIndicatorWidth;
+    property SurfaceHighlight: TGuiColor read FSurfaceHighlight write FSurfaceHighlight;
+    property PopupShadow: TGuiColor read FPopupShadow write FPopupShadow;
     property FocusHaloStrength: TGuiFloat read FFocusHaloStrength write FFocusHaloStrength;
     property InputBorder: TGuiColor read FInputBorder write FInputBorder;
     property SliderThumbColor: TGuiColor read FSliderThumbColor write FSliderThumbColor;
@@ -170,6 +174,27 @@ uses
   PasSDL3.GUI.Core,
   PasSDL3.GUI.Controls.Containers,
   PasSDL3.GUI.Controls.Text,
+  PasSDL3.GUI.Controls.Notifications,
+  PasSDL3.GUI.Controls.Timecode,
+  PasSDL3.GUI.Controls.Curves,
+  PasSDL3.GUI.Controls.Nodes,
+  PasSDL3.GUI.Controls.DataGrid,
+  PasSDL3.GUI.Controls.Hotkeys,
+  PasSDL3.GUI.Controls.Tags,
+  PasSDL3.GUI.Controls.Breadcrumb,
+  PasSDL3.GUI.Controls.Commands,
+  PasSDL3.GUI.Controls.Dates,
+  PasSDL3.GUI.Controls.FontPicker,
+  PasSDL3.GUI.Controls.Code,
+  PasSDL3.GUI.Controls.Chat,
+  PasSDL3.GUI.Controls.RichText,
+  PasSDL3.GUI.Controls.Keyframes,
+  PasSDL3.GUI.Controls.Waveform,
+  PasSDL3.GUI.Controls.Pads,
+  PasSDL3.GUI.Controls.ColorWheel,
+  PasSDL3.GUI.Controls.Gradients,
+  PasSDL3.GUI.Controls.Files,
+  PasSDL3.GUI.Controls.Search,
   PasSDL3.GUI.Controls.Buttons,
   PasSDL3.GUI.Controls.Lists,
   PasSDL3.GUI.Controls.ImageList,
@@ -212,6 +237,8 @@ begin
   Result.HeaderBackground:=GuiColor(0, 0, 0, 0);
   Result.SelectionIndicatorWidth:=2;
   Result.FocusHaloStrength:=0.18;
+  Result.SurfaceHighlight:=GuiColor(255, 255, 255, 14);
+  Result.PopupShadow:=GuiColor(0, 4, 12, 108);
   Result.InputBorder:=GuiColor(0, 0, 0, 0);
   Result.SliderThumbColor:=GuiColor(0, 0, 0, 0);
   Result.SliderTrackColor:=GuiColor(0, 0, 0, 0);
@@ -236,7 +263,7 @@ begin
   Result.SuccessText:=GuiColor(136, 224, 190);
   Result.ControlTextOffset:=GuiPoint(0, 0);
   Result.ControlBorderWidth:=1;
-  Result.SurfaceGradientStrength:=0.06;
+  Result.SurfaceGradientStrength:=0.045;
   Result.Metrics:=GuiDefaultThemeMetrics;
 end;
 
@@ -261,6 +288,7 @@ begin
   Result.ControlTextOffset:=GuiPoint(0, 0);
   Result.ControlBorderWidth:=1;
   Result.SurfaceGradientStrength:=0.025;
+  Result.SurfaceHighlight:=GuiColor(95, 231, 236, 28);
   Result.Metrics:=GuiDefaultThemeMetrics;
   Result.FMetrics.ControlHeight:=30;
   Result.FMetrics.ControlCornerRadius:=0;
@@ -276,33 +304,35 @@ end;
 function GuiStudioTheme: TGuiTheme;
 begin
   Result:=GuiDarkTheme;
-  Result.WindowBackground:=GuiColor(30, 30, 33);
-  Result.PanelBackground:=GuiColor(39, 39, 45);
-  Result.PanelBorder:=GuiColor(15, 15, 17);
-  Result.SurfaceBackground:=GuiColor(31, 31, 31);
-  Result.CardBackground:=GuiColor(43, 43, 49);
-  Result.CardBorder:=GuiColor(18, 18, 20);
-  Result.ControlBackground:=GuiColor(49, 49, 54);
-  Result.ControlBorder:=GuiColor(23, 23, 25);
-  Result.PrimaryAccent:=GuiColor(225, 82, 71);
-  Result.SecondaryAccent:=GuiColor(159, 183, 199);
-  Result.FocusAccent:=GuiColor(159, 171, 185);
-  Result.Text:=GuiColor(221, 221, 225);
-  Result.MutedText:=GuiColor(140, 140, 146);
-  Result.PriceText:=GuiColor(224, 184, 116);
-  Result.SuccessText:=GuiColor(137, 184, 153);
-  Result.SelectionBackground:=GuiColor(57, 59, 66);
-  Result.HeaderBackground:=Result.PanelBackground;
+  Result.WindowBackground:=GuiColor(20, 22, 27);
+  Result.PanelBackground:=GuiColor(35, 38, 46);
+  Result.PanelBorder:=GuiColor(17, 19, 25);
+  Result.SurfaceBackground:=GuiColor(25, 28, 34);
+  Result.CardBackground:=GuiColor(41, 44, 53);
+  Result.CardBorder:=GuiColor(21, 23, 30);
+  Result.ControlBackground:=GuiColor(55, 59, 69);
+  Result.ControlBorder:=GuiColor(26, 28, 35);
+  Result.PrimaryAccent:=GuiColor(255, 120, 102);
+  Result.SecondaryAccent:=GuiColor(147, 191, 240);
+  Result.FocusAccent:=GuiColor(146, 189, 232);
+  Result.Text:=GuiColor(233, 235, 241);
+  Result.MutedText:=GuiColor(162, 170, 185);
+  Result.PriceText:=GuiColor(241, 196, 123);
+  Result.SuccessText:=GuiColor(112, 214, 177);
+  Result.SelectionBackground:=GuiColor(56, 69, 89);
+  Result.HeaderBackground:=GuiColor(48, 51, 60);
   Result.SelectionIndicatorWidth:=0;
   Result.FocusHaloStrength:=0;
   Result.InputBorder:=GuiColor(8, 8, 9);
-  Result.SliderTrackColor:=GuiColor(24, 24, 26);
-  Result.SliderThumbColor:=GuiColor(143, 143, 145);
+  Result.SliderTrackColor:=GuiColor(17, 19, 25);
+  Result.SliderThumbColor:=GuiColor(143, 155, 174);
   Result.SliderShowFill:=False;
-  Result.ScrollThumbColor:=GuiColor(88, 90, 94);
-  Result.ScrollThumbBorderColor:=GuiColor(13, 13, 15);
-  Result.ScrollThumbHighlightColor:=GuiColor(119, 121, 125);
-  Result.SurfaceGradientStrength:=0;
+  Result.ScrollThumbColor:=GuiColor(96, 106, 121);
+  Result.ScrollThumbBorderColor:=GuiColor(16, 18, 24);
+  Result.ScrollThumbHighlightColor:=GuiColor(132, 144, 162);
+  Result.SurfaceGradientStrength:=0.045;
+  Result.SurfaceHighlight:=GuiColor(255, 255, 255, 15);
+  Result.PopupShadow:=GuiColor(3, 5, 10, 124);
   Result.FMetrics.ControlHeight:=22;
   Result.FMetrics.CompactControlHeight:=20;
   Result.FMetrics.ItemHeight:=24;
@@ -315,13 +345,13 @@ begin
   Result.FMetrics.ScrollThumbSize:=8;
   Result.FMetrics.ScrollThumbRadius:=4;
   Result.FMetrics.ScrollBarSize:=12;
-  Result.FMetrics.ControlCornerRadius:=2;
+  Result.FMetrics.ControlCornerRadius:=4;
   Result.FMetrics.PanelCornerRadius:=0;
   Result.FMetrics.FocusWidth:=1;
   Result.FMetrics.ControlPadding:=GuiBoxLTRB(6, 2, 6, 2);
-  Result.FMetrics.TextPadding:=GuiBoxLTRB(6, 1, 6, 1);
+  Result.FMetrics.TextPadding:=GuiBoxLTRB(8, 1, 8, 1);
   Result.FMetrics.ButtonPadding:=GuiBoxLTRB(8, 1, 8, 1);
-  Result.FMetrics.CheckPadding:=GuiBoxLTRB(26, 1, 6, 1);
+  Result.FMetrics.CheckPadding:=GuiBoxLTRB(29, 1, 6, 1);
 end;
 
 function GuiThemeStyle(const ATheme: TGuiTheme; ARole: TGuiThemeRole): TGuiStyle;
@@ -341,6 +371,8 @@ begin
   Result:=GuiButtonStyle;
   Result.SelectionIndicatorWidth:=ATheme.SelectionIndicatorWidth;
   Result.FocusHaloStrength:=ATheme.FocusHaloStrength;
+  Result.SurfaceHighlight:=ATheme.SurfaceHighlight;
+  Result.PopupShadow:=ATheme.PopupShadow;
   Result.SliderTrackSize:=ATheme.Metrics.SliderTrackSize;
   Result.SliderThumbSize:=ATheme.Metrics.SliderThumbSize;
   Result.SliderShowFill:=ATheme.SliderShowFill;
@@ -349,7 +381,7 @@ begin
   Result.ScrollThumbBorderColor:=ATheme.ScrollThumbBorderColor;
   Result.ScrollThumbHighlightColor:=ATheme.ScrollThumbHighlightColor;
   if ATheme.HeaderBackground.A > 0 then
-    Result.HeaderBackground:=Surface(ATheme.HeaderBackground);
+    Result.HeaderBackground:=GuiColorDrawable(ATheme.HeaderBackground);
   Result.FocusWidth:=ATheme.Metrics.FocusWidth;
   Result.ScrollBarSize:=ATheme.Metrics.ScrollBarSize;
   Result.ScrollTrackColor:=GuiMixColor(ATheme.SurfaceBackground, ATheme.PanelBackground, 0.5);
@@ -545,6 +577,7 @@ begin
     Result.PressedBackground:=Surface(Result.PressedBackgroundColor, True);
     Result.CheckedBackground:=Surface(Result.CheckedBackgroundColor);
   end;
+  if ARole = gtrProgressBar then Result.Thumb:=Surface(Result.CheckedBorderColor);
   if ARole IN [gtrListBox, gtrTreeView, gtrListView, gtrComboBox] then
     Result.Selection:=Surface(Result.CheckedBackgroundColor);
   if ATheme.SelectionBackground.A > 0 then
@@ -598,7 +631,7 @@ begin
           TGuiButton(Control).Padding:=GuiBox(4)
         else if Control IS TGuiTabButton then
           TGuiButton(Control).Padding:=ATheme.Metrics.ButtonPadding
-        else if Control IS TGuiSpeedButton then
+        else if (Control IS TGuiSpeedButton) OR (Control IS TGuiSegmentedButton) then
           TGuiButton(Control).Padding:=GuiBoxLTRB(4, 1, 4, 1)
         else if (Control IS TGuiCheckBox) OR (Control IS TGuiRadioButton) then
           TGuiButton(Control).Padding:=ATheme.Metrics.CheckPadding
@@ -695,6 +728,72 @@ begin
   if Control IS TGuiButton then
     Role:=gtrButton
   else
+  if Control IS TGuiTimecodeEdit then
+    Role:=gtrEdit
+  else
+  if Control IS TGuiCurveEditor then
+    Role:=gtrListBox
+  else
+  if Control IS TGuiNodeEditor then
+    Role:=gtrListBox
+  else
+  if Control IS TGuiDataGrid then
+    Role:=gtrListView
+  else
+  if Control IS TGuiHotkeyEdit then
+    Role:=gtrEdit
+  else
+  if Control IS TGuiTagEdit then
+    Role:=gtrEdit
+  else
+  if Control IS TGuiBreadcrumb then
+    Role:=gtrEdit
+  else
+  if Control IS TGuiCommandPalette then
+    Role:=gtrCard
+  else
+  if Control IS TGuiCalendar then
+    Role:=gtrListBox
+  else
+  if Control IS TGuiDatePicker then
+    Role:=gtrEdit
+  else
+  if Control IS TGuiTimePicker then
+    Role:=gtrEdit
+  else
+  if Control IS TGuiFontPicker then
+    Role:=gtrCard
+  else
+  if Control IS TGuiCodeEditor then
+    Role:=gtrMemo
+  else
+  if (Control IS TGuiRichText) OR (Control IS TGuiChatBox) then
+    Role:=gtrListBox
+  else
+  if Control IS TGuiKeyframeEditor then
+    Role:=gtrListBox
+  else
+  if Control IS TGuiWaveform then
+    Role:=gtrListBox
+  else
+  if Control IS TGuiXYPad then
+    Role:=gtrListBox
+  else
+  if Control IS TGuiPanControl then
+    Role:=gtrSlider
+  else
+  if Control IS TGuiColorWheel then
+    Role:=gtrListBox
+  else
+  if Control IS TGuiGradientEditor then
+    Role:=gtrCard
+  else
+  if Control IS TGuiFileBrowser then
+    Role:=gtrPanel
+  else
+  if Control IS TGuiNotificationCenter then
+    Role:=gtrCard
+  else
   if Control IS TGuiLinkLabel then
     Role:=gtrLinkLabel
   else
@@ -710,7 +809,7 @@ begin
   if Control IS TGuiListView then
     Role:=gtrListView
   else
-  if Control IS TGuiHeaderControl then
+  if (Control IS TGuiHeaderControl) OR (Control IS TGuiExpander) then
     Role:=gtrHeaderControl
   else
   if Control IS TGuiTreeView then
@@ -751,15 +850,29 @@ begin
   else
     Role:=gtrPanel;
 
-  Control.Style:=GuiThemeStyle(ATheme, Role);
+  CurrentStyle:=GuiThemeStyle(ATheme, Role);
+  if Control IS TGuiGradientEditor then CurrentStyle.CheckedBorderColor:=ATheme.FocusAccent;
+  if (Control IS TGuiCheckBox) OR (Control IS TGuiRadioButton) OR (Control IS TGuiToggleSwitch) then
+  begin
+    CurrentStyle.BorderColor:=GuiMixColor(ATheme.ControlBorder, ATheme.MutedText, 0.56);
+    CurrentStyle.HoverBorderColor:=ATheme.FocusAccent;
+    CurrentStyle.Background:=GuiColorDrawable(ATheme.SurfaceBackground);
+    CurrentStyle.CheckedBackgroundColor:=GuiMixColor(ATheme.SurfaceBackground, ATheme.PrimaryAccent, 0.32);
+    CurrentStyle.CheckedBackground:=GuiColorDrawable(CurrentStyle.CheckedBackgroundColor);
+  end;
+  if (Control IS TGuiTabControl) OR (Control IS TGuiPageControl) OR (Control IS TGuiTabButton) then
+  begin
+    CurrentStyle.CheckedBackgroundColor:=GuiMixColor(ATheme.PanelBackground, ATheme.Text, 0.08);
+    CurrentStyle.CheckedBackground:=GuiColorDrawable(CurrentStyle.CheckedBackgroundColor);
+  end;
+  Control.Style:=CurrentStyle;
   Control.BackgroundColor:=Control.Style.BackgroundColor;
   Control.BorderColor:=Control.Style.BorderColor;
   Control.TextColor:=Control.Style.TextColor;
   Control.TextOffset:=GuiThemeTextOffset(ATheme, Role);
-  CurrentStyle:=Control.Style;
-  CurrentStyle.BorderWidth:=ATheme.ControlBorderWidth;
-  Control.Style:=CurrentStyle;
 
+  if Control IS TGuiSearchEdit then
+    TGuiSearchEdit(Control).SuggestionStyle:=GuiThemeStyle(ATheme, gtrListBox);
   if Control IS TGuiFrame then
   begin
     TGuiFrame(Control).HeaderColor:=ATheme.CardBackground;

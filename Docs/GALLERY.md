@@ -1,0 +1,115 @@
+# Screenshot gallery
+
+[Overview](../README.md) · [Control index](CONTROLS.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Run Test Lab](../Examples/01_test_lab/README.md#start-it)
+
+Explore all 28 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
+The captions suggest an interaction to try in the running example.
+
+[Design](#design-and-animation) · [Audio](#audio-and-displays) · [Editing](#browsing-and-editing) · [Controls](#application-controls) · [Diagnostics](#diagnostics) · [Standalone examples](#standalone-examples)
+
+## Design and animation
+
+| [Composition designer](../Examples/01_test_lab/TestLab.Designer.pas) | [Timeline editor](../Examples/01_test_lab/TestLab.Timeline.pas) |
+| :---: | :---: |
+| [![Composition stage and layer stack](images/test-lab-designer-studio.png)](images/test-lab-designer-studio.png) | [![Video and audio tracks under the time ruler](images/test-lab-timeline-studio.png)](images/test-lab-timeline-studio.png) |
+| Select a layer and change its transform in the inspector. | Trim a clip and scrub the ruler to check its timecode. |
+
+| [Keyframes](../Examples/01_test_lab/TestLab.Creative.pas) | [Curve editor](../Examples/01_test_lab/TestLab.Curves.pas) |
+| :---: | :---: |
+| [![Animation tracks above an editable curve](images/test-lab-keyframes-studio.png)](images/test-lab-keyframes-studio.png) | [![Opacity curve with tangent handles](images/test-lab-curves-studio.png)](images/test-lab-curves-studio.png) |
+| Move a keyframe and watch the linked curve. | Drag a tangent and play back the opacity change. |
+
+| [Colour & position](../Examples/01_test_lab/TestLab.Creative.pas) | [Node editor](../Examples/01_test_lab/TestLab.Nodes.pas) |
+| :---: | :---: |
+| [![Colour wheel, XY pad and gradient stops](images/test-lab-grading-studio.png)](images/test-lab-grading-studio.png) | [![Audio and automation signal paths](images/test-lab-nodes-studio.png)](images/test-lab-nodes-studio.png) |
+| Edit a colour stop separately from its opacity. | Connect two audio sockets, then try an incompatible input. |
+
+
+## Audio and displays
+
+| [VU meters & mixer](../Examples/01_test_lab/TestLab.Mixer.pas) | [Waveform & pan](../Examples/01_test_lab/TestLab.Creative.pas) |
+| :---: | :---: |
+| [![Mixer with vertical meters and gain faders](images/test-lab-vu-studio.png)](images/test-lab-vu-studio.png) | [![Waveform with sample selection and pan control](images/test-lab-waveform-studio.png)](images/test-lab-waveform-studio.png) |
+| Raise a gain fader until the clip indicator latches. | Zoom into the generated samples and set a marker. |
+
+| [Segment displays](../Examples/01_test_lab/TestLab.Displays.pas) | [LED matrix](../Examples/01_test_lab/TestLab.Displays.pas) |
+| :---: | :---: |
+| [![Seven, nine, fourteen and sixteen segment readouts](images/test-lab-segments-studio.png)](images/test-lab-segments-studio.png) | [![Dot matrix message and display controls](images/test-lab-led-matrix-studio.png)](images/test-lab-led-matrix-studio.png) |
+| Compare glyphs and adjust the inactive segments. | Choose square LEDs and scroll a long message. |
+
+
+## Browsing and editing
+
+| [Thumbnail gallery](../Examples/01_test_lab/TestLab.Gallery.pas) | [File browser](../Examples/01_test_lab/TestLab.Desktop.pas) |
+| :---: | :---: |
+| [![Stills arranged in a resizable grid](images/test-lab-thumbnails-studio.png)](images/test-lab-thumbnails-studio.png) | [![Folder tree and file thumbnails](images/test-lab-files-studio.png)](images/test-lab-files-studio.png) |
+| Search for “light” and change the thumbnail size. | Select a file and switch between details and tiles. |
+
+| [Data grid](../Examples/01_test_lab/TestLab.Desktop.pas) | [Commands & tags](../Examples/01_test_lab/TestLab.Desktop.pas) |
+| :---: | :---: |
+| [![Editable media table with typed columns](images/test-lab-grid-studio.png)](images/test-lab-grid-studio.png) | [![Shortcut capture, tags and breadcrumb](images/test-lab-commands-studio.png)](images/test-lab-commands-studio.png) |
+| Sort a column and edit a value. | Record a shortcut and look up a command by name. |
+
+| [Date, time & fonts](../Examples/01_test_lab/TestLab.Editors.pas) | [Rich text & code](../Examples/01_test_lab/TestLab.Editors.pas) |
+| :---: | :---: |
+| [![Production calendar and font preview](images/test-lab-pickers-studio.png)](images/test-lab-pickers-studio.png) | [![Rich notes and a Pascal code editor](images/test-lab-code-studio.png)](images/test-lab-code-studio.png) |
+| Choose a date range and preview a title font. | Follow a link to a cue and fold a block of code. |
+
+| [Chat & emoji](../Examples/01_test_lab/TestLab.Chat.pas) | [Text & editing](../Examples/01_test_lab/TestLab.App.pas) |
+| :---: | :---: |
+| [![Message bubbles and a draft with emoji](images/test-lab-chat-studio.png)](images/test-lab-chat-studio.png) | [![Text editors and the emoji browser](images/test-lab-emoji-studio.png)](images/test-lab-emoji-studio.png) |
+| Scroll up and simulate a reply to test unread messages. | Insert an emoji into the memo and undo the edit. |
+
+
+## Application controls
+
+| [Studio inspector](../Examples/01_test_lab/TestLab.Inspector.pas) | [Lists & selection](../Examples/01_test_lab/TestLab.App.pas) |
+| :---: | :---: |
+| [![Inspector with transform and metadata fields](images/test-lab-inspector-studio.png)](images/test-lab-inspector-studio.png) | [![List reordering with an insertion marker](images/test-lab-lists-dark.png)](images/test-lab-lists-dark.png) |
+| Drag a number, then double-click to type an exact value. | Move a row and compare the optional connector. |
+
+| [Buttons & states](../Examples/01_test_lab/TestLab.App.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
+| :---: | :---: |
+| [![Buttons, toggles, checkboxes and radio choices](images/test-lab-buttons-dark.png)](images/test-lab-buttons-dark.png) | [![Slider and progress controls in Reactor](images/test-lab-ranges-reactor.png)](images/test-lab-ranges-reactor.png) |
+| Tab through the controls and activate one with Space. | Compare live updates with changes committed on release. |
+
+| [Tabs & menus](../Examples/01_test_lab/TestLab.App.pas) | [Dialogs & layers](../Examples/01_test_lab/TestLab.App.pas) |
+| :---: | :---: |
+| [![Nested menus above the page control](images/test-lab-pages-reactor.png)](images/test-lab-pages-reactor.png) | [![Active and inactive overlapping dialogs](images/test-lab-dialogs-dark.png)](images/test-lab-dialogs-dark.png) |
+| Open Recent files and navigate by keyboard. | Move a dialog, resize it and switch focus. |
+
+| [Layout & scrolling](../Examples/01_test_lab/TestLab.App.pas) | [Rendering & themes](../Examples/01_test_lab/TestLab.App.pas) |
+| :---: | :---: |
+| [![Two-axis scroll box beside a resizable pane](images/test-lab-layout-dark.png)](images/test-lab-layout-dark.png) | [![Image fit, clipping and text samples](images/test-lab-rendering-dark.png)](images/test-lab-rendering-dark.png) |
+| Scroll in both directions and drag the divider. | Compare stretch, contain and cover with the same atlas. |
+
+
+## Diagnostics
+
+| [Lifetime & stress](../Examples/01_test_lab/TestLab.App.pas) | [Checks & reports](../Examples/01_test_lab/TestLab.Checks.pas) |
+| :---: | :---: |
+| [![Control creation and removal test](images/test-lab-lifetime-studio.png)](images/test-lab-lifetime-studio.png) | [![Test results and manual check controls](images/test-lab-checks-studio.png)](images/test-lab-checks-studio.png) |
+| Create and clear a batch of controls. | Record manual observations and export a report. |
+
+## Standalone examples
+
+| [Basic Window](../Examples/00_basic_window/BasicWindow.dpr) | [Shop Menu](../Examples/02_shop_menu/ShopMenu.dpr) |
+| :---: | :---: |
+| [![Shop preview with editable fields and difficulty options](images/basic-window.png)](images/basic-window.png) | [![Shop cards for equipment and consumables](images/shop-cards.png)](images/shop-cards.png) |
+| Start with a form and connect its events. | Arrange repeated cards in a scrollable shop. |
+
+### [Reactor HUD](../Examples/03_reactor_hud/ReactorHud.dpr)
+
+[![Reactor menu drawn over the game scene](images/reactor-menu.png)](images/reactor-menu.png)
+
+## About these captures
+
+The images show SDL renders cropped to the relevant controls. The [full Test Lab window](images/test-lab-overview.png)
+shows navigation, theme selection and the event log. Dark, Reactor and Studio use
+the same control classes. [Compare their styling](DEVELOPER_GUIDE.md#styling).
+
+The [cover](images/studio-workspace.png) combines the designer and timeline in a custom
+layout. It uses the bundled stills for the stage and clip previews. The timeline
+and file browser here also show sample media, and the chat includes a local draft.
+The standard timeline demonstrates placeholder thumbnails. See the [capture instructions](../Examples/01_test_lab/README.md#unattended-runs)
+to render the stock pages and additional interaction states.

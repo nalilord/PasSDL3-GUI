@@ -11,6 +11,31 @@ uses
   PasSDL3.GUI.Controls.Containers,
   PasSDL3.GUI.Controls.Images,
   PasSDL3.GUI.Controls.Text,
+  PasSDL3.GUI.Controls.Numeric,
+  PasSDL3.GUI.Controls.Notifications,
+  PasSDL3.GUI.Controls.Timecode,
+  PasSDL3.GUI.Controls.Curves,
+  PasSDL3.GUI.Controls.Nodes,
+  PasSDL3.GUI.Controls.DataGrid,
+  PasSDL3.GUI.Controls.Hotkeys,
+  PasSDL3.GUI.Controls.Tags,
+  PasSDL3.GUI.Controls.Breadcrumb,
+  PasSDL3.GUI.Controls.Commands,
+  PasSDL3.GUI.Controls.Dates,
+  PasSDL3.GUI.Controls.FontPicker,
+  PasSDL3.GUI.Controls.Code,
+  PasSDL3.GUI.Controls.Chat,
+  PasSDL3.GUI.Controls.RichText,
+  PasSDL3.GUI.Controls.Keyframes,
+  PasSDL3.GUI.Controls.Waveform,
+  PasSDL3.GUI.Controls.Pads,
+  PasSDL3.GUI.Controls.ColorWheel,
+  PasSDL3.GUI.Controls.Gradients,
+  PasSDL3.GUI.Controls.Files,
+  PasSDL3.GUI.Controls.Search,
+  PasSDL3.GUI.Controls.Emoji,
+  PasSDL3.GUI.Controls.Colors,
+  PasSDL3.GUI.Controls.Inspector,
   PasSDL3.GUI.Controls.Buttons,
   PasSDL3.GUI.Controls.Lists,
   PasSDL3.GUI.Controls.ImageList,
@@ -28,6 +53,9 @@ uses
   PasSDL3.GUI.Context;
 
 type
+  TGuiLEDMatrix = PasSDL3.GUI.Controls.Displays.TGuiLEDMatrix;
+  TGuiLEDShape = PasSDL3.GUI.Controls.Displays.TGuiLEDShape;
+  TGuiLEDGlyph = PasSDL3.GUI.Controls.Displays.TGuiLEDGlyph;
   TGuiSegmentDisplay = PasSDL3.GUI.Controls.Displays.TGuiSegmentDisplay;
   TGuiSegmentDisplayType = PasSDL3.GUI.Controls.Displays.TGuiSegmentDisplayType;
   TGuiDesignerSurface = PasSDL3.GUI.Controls.Designer.TGuiDesignerSurface;
@@ -64,6 +92,11 @@ type
   TGuiLayerControl = PasSDL3.GUI.Context.TGuiLayerControl;
   TGuiNotifyEvent = PasSDL3.GUI.Controls.Base.TGuiNotifyEvent;
   TGuiMouseEvent = PasSDL3.GUI.Controls.Base.TGuiMouseEvent;
+  TGuiDragData = PasSDL3.GUI.Controls.Base.TGuiDragData;
+  TGuiPrepareDragEvent = PasSDL3.GUI.Controls.Base.TGuiPrepareDragEvent;
+  TGuiDragOverEvent = PasSDL3.GUI.Controls.Base.TGuiDragOverEvent;
+  TGuiDragDropEvent = PasSDL3.GUI.Controls.Base.TGuiDragDropEvent;
+  TGuiDragEndEvent = PasSDL3.GUI.Controls.Base.TGuiDragEndEvent;
   TGuiFocusChangedEvent = PasSDL3.GUI.Controls.Base.TGuiFocusChangedEvent;
   TGuiPanel = PasSDL3.GUI.Controls.Containers.TGuiPanel;
   TGuiFrame = PasSDL3.GUI.Controls.Containers.TGuiFrame;
@@ -71,6 +104,7 @@ type
   TGuiGridPanel = PasSDL3.GUI.Controls.Containers.TGuiGridPanel;
   TGuiScrollBox = PasSDL3.GUI.Controls.Containers.TGuiScrollBox;
   TGuiGroupBox = PasSDL3.GUI.Controls.Containers.TGuiGroupBox;
+  TGuiExpander = PasSDL3.GUI.Controls.Containers.TGuiExpander;
   TGuiTransparentPanel = PasSDL3.GUI.Controls.Containers.TGuiTransparentPanel;
   TGuiTransparentStackPanel = PasSDL3.GUI.Controls.Containers.TGuiTransparentStackPanel;
   TGuiSplitter = PasSDL3.GUI.Controls.Containers.TGuiSplitter;
@@ -82,13 +116,70 @@ type
   TGuiValueLabel = PasSDL3.GUI.Controls.Text.TGuiValueLabel;
   TGuiEditState = PasSDL3.GUI.Controls.Text.TGuiEditState;
   TGuiEdit = PasSDL3.GUI.Controls.Text.TGuiEdit;
+  TGuiColorPicker = PasSDL3.GUI.Controls.Colors.TGuiColorPicker;
   TGuiMemo = PasSDL3.GUI.Controls.Text.TGuiMemo;
   TGuiSpinEdit = PasSDL3.GUI.Controls.Text.TGuiSpinEdit;
+  TGuiNumericEdit = PasSDL3.GUI.Controls.Numeric.TGuiNumericEdit;
+  TGuiSearchEdit = PasSDL3.GUI.Controls.Search.TGuiSearchEdit;
+  TGuiNotificationCenter = PasSDL3.GUI.Controls.Notifications.TGuiNotificationCenter;
+  TGuiNotificationKind = PasSDL3.GUI.Controls.Notifications.TGuiNotificationKind;
+  TGuiNotificationAction = PasSDL3.GUI.Controls.Notifications.TGuiNotificationAction;
+  TGuiTimecodeEdit = PasSDL3.GUI.Controls.Timecode.TGuiTimecodeEdit;
+  TGuiTimecodePart = PasSDL3.GUI.Controls.Timecode.TGuiTimecodePart;
+  TGuiCurveEditor = PasSDL3.GUI.Controls.Curves.TGuiCurveEditor;
+  TGuiCurvePoint = PasSDL3.GUI.Controls.Curves.TGuiCurvePoint;
+  TGuiCurveInterpolation = PasSDL3.GUI.Controls.Curves.TGuiCurveInterpolation;
+  TGuiNodeEditor = PasSDL3.GUI.Controls.Nodes.TGuiNodeEditor;
+  TGuiGraphNode = PasSDL3.GUI.Controls.Nodes.TGuiGraphNode;
+  TGuiNodeSocket = PasSDL3.GUI.Controls.Nodes.TGuiNodeSocket;
+  TGuiNodeLink = PasSDL3.GUI.Controls.Nodes.TGuiNodeLink;
+  TGuiDataGrid = PasSDL3.GUI.Controls.DataGrid.TGuiDataGrid;
+  TGuiGridDataType = PasSDL3.GUI.Controls.DataGrid.TGuiGridDataType;
+  TGuiGridReadEvent = PasSDL3.GUI.Controls.DataGrid.TGuiGridReadEvent;
+  TGuiGridWriteEvent = PasSDL3.GUI.Controls.DataGrid.TGuiGridWriteEvent;
+  TGuiGridColumn = PasSDL3.GUI.Controls.DataGrid.TGuiGridColumn;
+  TGuiHotkeyEdit = PasSDL3.GUI.Controls.Hotkeys.TGuiHotkeyEdit;
+  TGuiTagEdit = PasSDL3.GUI.Controls.Tags.TGuiTagEdit;
+  TGuiBreadcrumb = PasSDL3.GUI.Controls.Breadcrumb.TGuiBreadcrumb;
+  TGuiCommandPalette = PasSDL3.GUI.Controls.Commands.TGuiCommandPalette;
+  TGuiCommandEvent = PasSDL3.GUI.Controls.Commands.TGuiCommandEvent;
+  TGuiCalendar = PasSDL3.GUI.Controls.Dates.TGuiCalendar;
+  TGuiDatePicker = PasSDL3.GUI.Controls.Dates.TGuiDatePicker;
+  TGuiTimePicker = PasSDL3.GUI.Controls.Dates.TGuiTimePicker;
+  TGuiTimePart = PasSDL3.GUI.Controls.Dates.TGuiTimePart;
+  TGuiFontPicker = PasSDL3.GUI.Controls.FontPicker.TGuiFontPicker;
+  TGuiResolveFontEvent = PasSDL3.GUI.Controls.FontPicker.TGuiResolveFontEvent;
+  TGuiCodeEditor = PasSDL3.GUI.Controls.Code.TGuiCodeEditor;
+  TGuiCodeToken = PasSDL3.GUI.Controls.Code.TGuiCodeToken;
+  TGuiChatBox = PasSDL3.GUI.Controls.Chat.TGuiChatBox;
+  TGuiChatMessage = PasSDL3.GUI.Controls.Chat.TGuiChatMessage;
+  TGuiChatDirection = PasSDL3.GUI.Controls.Chat.TGuiChatDirection;
+  TGuiChatStatus = PasSDL3.GUI.Controls.Chat.TGuiChatStatus;
+  TGuiRichText = PasSDL3.GUI.Controls.RichText.TGuiRichText;
+  TGuiRichLinkEvent = PasSDL3.GUI.Controls.RichText.TGuiRichLinkEvent;
+  TGuiKeyframeEditor = PasSDL3.GUI.Controls.Keyframes.TGuiKeyframeEditor;
+  TGuiWaveform = PasSDL3.GUI.Controls.Waveform.TGuiWaveform;
+  TGuiWaveMarker = PasSDL3.GUI.Controls.Waveform.TGuiWaveMarker;
+  TGuiXYPad = PasSDL3.GUI.Controls.Pads.TGuiXYPad;
+  TGuiPanControl = PasSDL3.GUI.Controls.Pads.TGuiPanControl;
+  TGuiColorWheel = PasSDL3.GUI.Controls.ColorWheel.TGuiColorWheel;
+  TGuiGradientEditor = PasSDL3.GUI.Controls.Gradients.TGuiGradientEditor;
+  TGuiGradientLane = PasSDL3.GUI.Controls.Gradients.TGuiGradientLane;
+  TGuiGradientMode = PasSDL3.GUI.Controls.Gradients.TGuiGradientMode;
+  TGuiGradientStop = PasSDL3.GUI.Controls.Gradients.TGuiGradientStop;
+  TGuiFileBrowser = PasSDL3.GUI.Controls.Files.TGuiFileBrowser;
+  TGuiFileView = PasSDL3.GUI.Controls.Files.TGuiFileView;
+  TGuiFileEntry = PasSDL3.GUI.Controls.Files.TGuiFileEntry;
+  TGuiFileThumbnailEvent = PasSDL3.GUI.Controls.Files.TGuiFileThumbnailEvent;
+  TGuiEmojiPicker = PasSDL3.GUI.Controls.Emoji.TGuiEmojiPicker;
+  TGuiEmojiCategory = PasSDL3.GUI.Controls.Emoji.TGuiEmojiCategory;
+  TGuiPropertyInspector = PasSDL3.GUI.Controls.Inspector.TGuiPropertyInspector;
   TGuiIconPlacement = PasSDL3.GUI.Controls.Buttons.TGuiIconPlacement;
   TGuiButton = PasSDL3.GUI.Controls.Buttons.TGuiButton;
   TGuiDelayButton = PasSDL3.GUI.Controls.Buttons.TGuiDelayButton;
   TGuiRoundButton = PasSDL3.GUI.Controls.Buttons.TGuiRoundButton;
   TGuiSpeedButton = PasSDL3.GUI.Controls.Buttons.TGuiSpeedButton;
+  TGuiSegmentedButton = PasSDL3.GUI.Controls.Buttons.TGuiSegmentedButton;
   TGuiTabButton = PasSDL3.GUI.Controls.Pages.TGuiTabButton;
   TGuiToggleButton = PasSDL3.GUI.Controls.Buttons.TGuiToggleButton;
   TGuiToggleSwitch = PasSDL3.GUI.Controls.Buttons.TGuiToggleSwitch;
@@ -176,6 +267,56 @@ const
   vcbsNone = PasSDL3.GUI.Controls.Charts.vcbsNone;
   vcbsRectangle = PasSDL3.GUI.Controls.Charts.vcbsRectangle;
   vcbsRounded = PasSDL3.GUI.Controls.Charts.vcbsRounded;
+  gnkInfo = PasSDL3.GUI.Controls.Notifications.gnkInfo;
+  gnkSuccess = PasSDL3.GUI.Controls.Notifications.gnkSuccess;
+  gnkWarning = PasSDL3.GUI.Controls.Notifications.gnkWarning;
+  gnkError = PasSDL3.GUI.Controls.Notifications.gnkError;
+  gcdIncoming = PasSDL3.GUI.Controls.Chat.gcdIncoming;
+  gcdOutgoing = PasSDL3.GUI.Controls.Chat.gcdOutgoing;
+  gcdNotice = PasSDL3.GUI.Controls.Chat.gcdNotice;
+  gcsNone = PasSDL3.GUI.Controls.Chat.gcsNone;
+  gcsSent = PasSDL3.GUI.Controls.Chat.gcsSent;
+  gcsDelivered = PasSDL3.GUI.Controls.Chat.gcsDelivered;
+  gcsRead = PasSDL3.GUI.Controls.Chat.gcsRead;
+  gtcHours = PasSDL3.GUI.Controls.Timecode.gtcHours;
+  gtcMinutes = PasSDL3.GUI.Controls.Timecode.gtcMinutes;
+  gtcSeconds = PasSDL3.GUI.Controls.Timecode.gtcSeconds;
+  gtcFrames = PasSDL3.GUI.Controls.Timecode.gtcFrames;
+  gciHold = PasSDL3.GUI.Controls.Curves.gciHold;
+  gciLinear = PasSDL3.GUI.Controls.Curves.gciLinear;
+  gciBezier = PasSDL3.GUI.Controls.Curves.gciBezier;
+  ggdText = PasSDL3.GUI.Controls.DataGrid.ggdText;
+  ggdInteger = PasSDL3.GUI.Controls.DataGrid.ggdInteger;
+  ggdFloat = PasSDL3.GUI.Controls.DataGrid.ggdFloat;
+  ggdBoolean = PasSDL3.GUI.Controls.DataGrid.ggdBoolean;
+  gtpHour = PasSDL3.GUI.Controls.Dates.gtpHour;
+  gtpMinute = PasSDL3.GUI.Controls.Dates.gtpMinute;
+  gtpSecond = PasSDL3.GUI.Controls.Dates.gtpSecond;
+  gctPlain = PasSDL3.GUI.Controls.Code.gctPlain;
+  gctKeyword = PasSDL3.GUI.Controls.Code.gctKeyword;
+  gctNumber = PasSDL3.GUI.Controls.Code.gctNumber;
+  gctString = PasSDL3.GUI.Controls.Code.gctString;
+  gctComment = PasSDL3.GUI.Controls.Code.gctComment;
+  gglColor = PasSDL3.GUI.Controls.Gradients.gglColor;
+  gglOpacity = PasSDL3.GUI.Controls.Gradients.gglOpacity;
+  ggmLinear = PasSDL3.GUI.Controls.Gradients.ggmLinear;
+  ggmSmooth = PasSDL3.GUI.Controls.Gradients.ggmSmooth;
+  ggmHold = PasSDL3.GUI.Controls.Gradients.ggmHold;
+  gfvDetails = PasSDL3.GUI.Controls.Files.gfvDetails;
+  gfvThumbnails = PasSDL3.GUI.Controls.Files.gfvThumbnails;
+  gecSmileys = PasSDL3.GUI.Controls.Emoji.gecSmileys;
+  gecPeople = PasSDL3.GUI.Controls.Emoji.gecPeople;
+  gecNature = PasSDL3.GUI.Controls.Emoji.gecNature;
+  gecFood = PasSDL3.GUI.Controls.Emoji.gecFood;
+  gecTravel = PasSDL3.GUI.Controls.Emoji.gecTravel;
+  gecActivities = PasSDL3.GUI.Controls.Emoji.gecActivities;
+  gecObjects = PasSDL3.GUI.Controls.Emoji.gecObjects;
+  gecSymbols = PasSDL3.GUI.Controls.Emoji.gecSymbols;
+  gecFlags = PasSDL3.GUI.Controls.Emoji.gecFlags;
+  gecFavourites = PasSDL3.GUI.Controls.Emoji.gecFavourites;
+  gecRecent = PasSDL3.GUI.Controls.Emoji.gecRecent;
+  glsRound = PasSDL3.GUI.Controls.Displays.glsRound;
+  glsSquare = PasSDL3.GUI.Controls.Displays.glsSquare;
   gsdSeven = PasSDL3.GUI.Controls.Displays.gsdSeven;
   gsdNine = PasSDL3.GUI.Controls.Displays.gsdNine;
   gsdFourteen = PasSDL3.GUI.Controls.Displays.gsdFourteen;

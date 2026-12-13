@@ -16,7 +16,9 @@ type
     FStatus: TGuiLabel;
     FSnap: TGuiCheckBox;
     FZoom: TGuiSlider;
-    FSyncingZoom: Boolean;
+    FSyncingZoom, FSyncingTime: Boolean;
+    FTimecode: TGuiTimecodeEdit;
+    procedure TimeEdited(Sender: TGuiControl);
     procedure Command(Sender: TGuiControl);
     procedure Changed(Sender: TGuiControl);
     procedure ItemOpened(Sender: TGuiControl; AItem: TGuiTimelineItem);
@@ -89,8 +91,15 @@ begin
   FTimeline.OnPlayheadChanged:=Changed;
   FTimeline.OnItemDblClick:=ItemOpened;
   Add(FTimeline);
+  FTimecode:=TGuiTimecodeEdit.Create;
+  FTimecode.SetFrameRate(30000, 1001, True);
+  FTimecode.FontName:='inspector-heading';
+  FTimecode.Bounds:=GuiRect(0, 416, 162, 28);
+  FTimecode.Hint:='29.97 DF. Click a segment, type two digits or use Up / Down.';
+  FTimecode.OnChange:=TimeEdited;
+  Add(FTimecode);
   FStatus:=TGuiLabel.Create;
-  FStatus.Bounds:=GuiRect(0, 420, 960, 24);
+  FStatus.Bounds:=GuiRect(174, 418, 796, 24);
   FStatus.FontName:='inspector';
   Add(FStatus);
   Help:=TGuiLabel.Create;
@@ -201,11 +210,24 @@ begin
   Changed(FTimeline);
 end;
 
+procedure TTestLabTimeline.TimeEdited(Sender: TGuiControl);
+begin
+  if FSyncingTime then Exit;
+  FTimeline.PlayheadTime:=FTimecode.Milliseconds;
+  Changed(FTimeline);
+end;
+
 procedure TTestLabTimeline.Changed(Sender: TGuiControl);
 begin
   SyncView;
-  FStatus.Caption:=Format('Playhead %s     %d selected     Undo: %s     Redo: %s',
-    [FTimeline.FormatPosition(FTimeline.PlayheadTime), FTimeline.SelectedCount,
+  FSyncingTime:=True;
+  try
+    FTimecode.Milliseconds:=FTimeline.PlayheadTime;
+  finally
+    FSyncingTime:=False;
+  end;
+  FStatus.Caption:=Format('29.97 DF     Frame %d     %d ms     %d selected     Undo: %s     Redo: %s',
+    [FTimecode.FrameNumber, FTimeline.PlayheadTime, FTimeline.SelectedCount,
       BoolToStr(FTimeline.CanUndo, True), BoolToStr(FTimeline.CanRedo, True)]);
 end;
 

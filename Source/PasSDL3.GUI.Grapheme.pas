@@ -5,6 +5,7 @@ unit PasSDL3.GUI.Grapheme;
 interface
 
 type
+  TGuiEmojiPresentation = (gepNone, gepText, gepEmoji);
   TGuiTextOffsets = array of Integer;
   TGuiGraphemeMap = record
   private
@@ -21,6 +22,7 @@ type
   UTF-16 Delphi). Includes 0 and Length; empty text returns just [0].
   Malformed encoding consumes one code unit as U+FFFD, never skips data. }
 function GuiGraphemeBoundaries(const AText: String): TGuiTextOffsets;
+function GuiEmojiPresentation(AScalar: Cardinal): TGuiEmojiPresentation;
 
 implementation
 
@@ -72,6 +74,11 @@ begin
     end;
   end;
   Result:=0;
+end;
+
+function GuiEmojiPresentation(AScalar: Cardinal): TGuiEmojiPresentation;
+begin
+  Result:=TGuiEmojiPresentation(PropertyOf(AScalar, EmojiPresentationProperties));
 end;
 
 function GuiGraphemeBoundaries(const AText: String): TGuiTextOffsets;

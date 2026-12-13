@@ -48,14 +48,19 @@ type
     procedure SetScrollY(AValue: TGuiFloat);
     procedure SetSelected(AIndex: Integer);
     procedure RevealSelection;
-    procedure PaintTile(ACanvas: TGuiCanvas; const AGrid: TGrid; AIndex: Integer);
     procedure HandleKey(var AEvent: TGuiEvent; const AGrid: TGrid);
   protected
+    FTileGap, FCaptionHeight: TGuiFloat;
+    FSingleClick: Boolean;
+    function TileCaption(ACanvas: TGuiCanvas; AIndex: Integer; AWidth: TGuiFloat): String; virtual;
+    procedure PaintTile(ACanvas: TGuiCanvas; const ARect: TGuiRect; AIndex: Integer); virtual;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
     destructor Destroy; override;
     function AddItem(const ACaption: String; const AImage: TGuiDrawable): TGuiThumbnailItem;
+    function ItemIndexAtPoint(const APoint: TGuiPoint): Integer;
+    function ItemRect(AIndex: Integer): TGuiRect;
     procedure DeleteItem(AIndex: Integer);
     procedure ClearItems;
     procedure Arrange(const ABounds: TGuiRect); override;
@@ -75,16 +80,14 @@ type
 
 implementation
 
-const
-  TILE_GAP = 12;
-  CAPTION_HEIGHT = 26;
-
 constructor TGuiThumbnailList.Create;
 begin
   inherited;
   FItems:=TObjectList<TGuiThumbnailItem>.Create(True);
   FSelected:=-1;
   FPressedItem:=-1;
+  FTileGap:=12;
+  FCaptionHeight:=26;
   FThumbnailWidth:=144;
   FThumbnailHeight:=81;
   FFit:=gifContain;
@@ -146,10 +149,10 @@ begin
     Result.FView:=ScrollContentRect(Pass = 1);
     Result.FWidth:=Min(FThumbnailWidth, Result.FView.Width);
     Result.FHeight:=FThumbnailHeight * Result.FWidth / FThumbnailWidth;
-    Result.FColumns:=Max(1, Floor((Result.FView.Width + TILE_GAP) / (Result.FWidth + TILE_GAP)));
-    Result.FRowStep:=Result.FHeight + CAPTION_HEIGHT + TILE_GAP;
+    Result.FColumns:=Max(1, Floor((Result.FView.Width + FTileGap) / (Result.FWidth + FTileGap)));
+    Result.FRowStep:=Result.FHeight + FCaptionHeight + FTileGap;
     Rows:=(Count + Result.FColumns - 1) DIV Result.FColumns;
-    Result.FMaxScroll:=Max(0, Rows * Result.FRowStep - TILE_GAP - Result.FView.Height);
+    Result.FMaxScroll:=Max(0, Rows * Result.FRowStep - FTileGap - Result.FView.Height);
     if Result.FMaxScroll = 0 then Break;
   end;
 end;
@@ -157,10 +160,10 @@ end;
 function TGuiThumbnailList.TileRect(const AGrid: TGrid; AIndex: Integer): TGuiRect;
 var Margin: TGuiFloat;
 begin
-  Margin:=Floor((AGrid.FView.Width - AGrid.FColumns * (AGrid.FWidth + TILE_GAP) + TILE_GAP) / 2);
-  Result:=GuiRect(AGrid.FView.Left + Margin + (AIndex MOD AGrid.FColumns) * (AGrid.FWidth + TILE_GAP),
+  Margin:=Floor((AGrid.FView.Width - AGrid.FColumns * (AGrid.FWidth + FTileGap) + FTileGap) / 2);
+  Result:=GuiRect(AGrid.FView.Left + Margin + (AIndex MOD AGrid.FColumns) * (AGrid.FWidth + FTileGap),
     AGrid.FView.Top + (AIndex DIV AGrid.FColumns) * AGrid.FRowStep - Min(FScrollY, AGrid.FMaxScroll),
-    AGrid.FWidth, AGrid.FHeight + CAPTION_HEIGHT);
+    AGrid.FWidth, AGrid.FHeight + FCaptionHeight);
 end;
 
 function TGuiThumbnailList.HitItem(const AGrid: TGrid; const APoint: TGuiPoint): Integer;
@@ -170,11 +173,22 @@ begin
   Result:=-1;
   if NOT GuiRectContains(AGrid.FView, APoint) then Exit;
   First:=TileRect(AGrid, 0);
-  Col:=Floor((APoint.X - First.Left) / (AGrid.FWidth + TILE_GAP));
+  Col:=Floor((APoint.X - First.Left) / (AGrid.FWidth + FTileGap));
   Row:=Floor((APoint.Y - First.Top) / AGrid.FRowStep);
   if (Col < 0) OR (Col >= AGrid.FColumns) OR (Row < 0) then Exit;
   Result:=Row * AGrid.FColumns + Col;
   if (Result >= Count) OR NOT GuiRectContains(TileRect(AGrid, Result), APoint) then Result:=-1;
+end;
+
+function TGuiThumbnailList.ItemIndexAtPoint(const APoint: TGuiPoint): Integer;
+begin
+  Result:=HitItem(Grid, APoint);
+end;
+
+function TGuiThumbnailList.ItemRect(AIndex: Integer): TGuiRect;
+begin
+  if (AIndex < 0) OR (AIndex >= Count) then Exit(GuiRect(0, 0, 0, 0));
+  Result:=TileRect(Grid, AIndex);
 end;
 
 procedure TGuiThumbnailList.RevealSelection;
@@ -185,7 +199,7 @@ begin
   FScrollY:=Min(FScrollY, Layout.FMaxScroll);
   if FSelected < 0 then Exit;
   Top:=(FSelected DIV Layout.FColumns) * Layout.FRowStep;
-  Bottom:=Top + Layout.FHeight + CAPTION_HEIGHT;
+  Bottom:=Top + Layout.FHeight + FCaptionHeight;
   if Bottom > FScrollY + Layout.FView.Height then FScrollY:=Min(Layout.FMaxScroll, Bottom - Layout.FView.Height);
   if Top < FScrollY then FScrollY:=Top;
 end;
@@ -234,20 +248,25 @@ begin
   if Resized then RevealSelection else SetScrollY(FScrollY);
 end;
 
-procedure TGuiThumbnailList.PaintTile(ACanvas: TGuiCanvas; const AGrid: TGrid; AIndex: Integer);
+function TGuiThumbnailList.TileCaption(ACanvas: TGuiCanvas; AIndex: Integer; AWidth: TGuiFloat): String;
+begin
+  Result:=Items[AIndex].Caption;
+end;
+
+procedure TGuiThumbnailList.PaintTile(ACanvas: TGuiCanvas; const ARect: TGuiRect; AIndex: Integer);
 var Tile, Frame, Inner, ImageRect, LabelRect: TGuiRect;
     Ink, Outline, CardColor: TGuiColor;
     Item: TGuiThumbnailItem;
     Hot: Boolean;
 begin
   Item:=Items[AIndex];
-  Tile:=TileRect(AGrid, AIndex);
+  Tile:=ARect;
   Frame:=GuiRect(Round(Tile.Left), Round(Tile.Top), Round(Tile.Left + Tile.Width) - Round(Tile.Left),
-    Round(Tile.Top + AGrid.FHeight) - Round(Tile.Top));
+    Round(Tile.Top + Tile.Height - FCaptionHeight) - Round(Tile.Top));
   Tile.Left:=Frame.Left;
   Tile.Top:=Frame.Top;
   Tile.Width:=Frame.Width;
-  Tile.Height:=Frame.Height + CAPTION_HEIGHT;
+  Tile.Height:=Frame.Height + FCaptionHeight;
   Hot:=Enabled AND Assigned(Context) AND Hovered AND GuiRectContains(Tile, Context.MousePosition);
   CardColor:=GuiMixColor(BackgroundColor, Style.TextColor, 0.045);
   Outline:=GuiMixColor(BackgroundColor, Style.TextColor, 0.17);
@@ -281,10 +300,10 @@ begin
     ACanvas.PopClipRect;
   end;
   ACanvas.DrawRoundedBorder(Tile, 3, 1, Outline);
-  LabelRect:=GuiRect(Tile.Left + 8, Frame.Top + Frame.Height, Max(0, Tile.Width - 16), CAPTION_HEIGHT - 1);
+  LabelRect:=GuiRect(Tile.Left + 8, Frame.Top + Frame.Height, Max(0, Tile.Width - 16), FCaptionHeight - 1);
   ACanvas.PushClipRect(LabelRect);
   try
-    DrawControlText(ACanvas, Item.Caption, LabelRect, Ink, ghtaLeft);
+    DrawControlText(ACanvas, TileCaption(ACanvas, AIndex, LabelRect.Width), LabelRect, Ink, ghtaLeft);
   finally
     ACanvas.PopClipRect;
   end;
@@ -303,7 +322,7 @@ begin
   Last:=Min(Count - 1, Ceil((FScrollY + Layout.FView.Height) / Layout.FRowStep) * Layout.FColumns - 1);
   ACanvas.PushClipRect(Layout.FView);
   try
-    for I:=First to Last do PaintTile(ACanvas, Layout, I);
+    for I:=First to Last do PaintTile(ACanvas, TileRect(Layout, I), I);
   finally
     ACanvas.PopClipRect;
   end;
@@ -402,7 +421,8 @@ begin
         FPressedItem:=-1;
         AEvent.Handled:=FDraggingBar OR (Index >= 0);
         FDraggingBar:=False;
-        if (AEvent.Clicks = 2) AND (Index >= 0) AND (Index = FSelected) AND (HitItem(Layout, AEvent.Position) = Index) AND
+        if (FSingleClick OR (AEvent.Clicks = 2)) AND (Index >= 0) AND (Index = FSelected) AND
+          (HitItem(Layout, AEvent.Position) = Index) AND
           Assigned(FOnActivate) then FOnActivate(Self);
       end;
     gekKeyDown: HandleKey(AEvent, Layout);

@@ -117,6 +117,55 @@ begin
   inherited Destroy;
 end;
 
+procedure TestExpanderLayout;
+var
+  Panel: TGuiPanel;
+  Section: TGuiExpander;
+  Body, Following: TGuiControl;
+  Canvas: TContainerCanvas;
+begin
+  Panel:=TGuiPanel.Create;
+  Canvas:=TContainerCanvas.Create;
+  try
+    Panel.Bounds:=GuiRect(0, 0, 200, 200);
+    Section:=TGuiExpander.Create;
+    Panel.Add(Section);
+    Section.Align:=gaTop;
+    Section.HeaderHeight:=28;
+    Body:=TGuiControl.Create;
+    Body.Bounds:=GuiRect(0, 0, 100, 44);
+    Body.Align:=gaTop;
+    Section.Add(Body);
+    Following:=TGuiControl.Create;
+    Following.Align:=gaClient;
+    Panel.Add(Following);
+    Panel.Arrange(Panel.Bounds);
+    Check((Following.Bounds.Top = 72) AND (Following.Bounds.Height = 128), 'Top-aligned section reserves measured height');
+    Section.Expanded:=False;
+    Panel.Arrange(Panel.Bounds);
+    Check((Following.Bounds.Top = 28) AND (Following.Bounds.Height = 172), 'Collapsed section gives client its remaining space');
+    Section.Expanded:=True;
+    Body.Visible:=False;
+    Panel.Arrange(Panel.Bounds);
+    Check(Following.Bounds.Top = 28, 'Invisible content does not contribute to height');
+    Section.Remove(Body);
+    Check(Body.Parent = nil, 'Remove detaches a body child');
+    Body.Free;
+    Section.HeaderActions.Free;
+    Section.Content.Free;
+    Section.Add(TGuiControl.Create);
+    Section.HeaderActions.Add(TGuiControl.Create);
+    Check((Section.ChildCount = 2) AND (Section.Content.ChildCount = 1) AND (Section.HeaderActions.ChildCount = 1),
+      'Replacing an internal panel leaves the expander usable');
+    Panel.Arrange(GuiRect(0, 0, 16, 200));
+    Panel.Paint(Canvas);
+    Check(Canvas.ClipDepth = 0, 'Very narrow expander balances header and body clipping');
+  finally
+    Panel.Free;
+    Canvas.Free;
+  end;
+end;
+
 procedure TestLayout;
 var
   Stack: TGuiStackPanel;
@@ -281,6 +330,7 @@ begin
 end;
 
 begin
+  TestExpanderLayout;
   TestLayout;
   TestScrollAndTransparency;
   TestSplitterAndOwnership;

@@ -66,7 +66,6 @@ type
   protected
     FOnSelect: TGuiNotifyEvent;
     function GetContentRect: TGuiRect;
-    function ItemIndexAtPoint(const APoint: TGuiPoint): Integer;
     function HandleItemInput(var AEvent: TGuiEvent): Boolean; virtual;
     function CreateItems: TStringList; virtual;
     procedure ItemsChanged(Sender: TObject); virtual;
@@ -86,6 +85,7 @@ type
     procedure UpdateInteraction(AStage: TGuiInteractionStage); override;
     function SuppressReleaseClick: Boolean; override;
     procedure DetachedFromContext; override;
+    function ItemIndexAtPoint(const APoint: TGuiPoint): Integer;
     property ReorderEnabled: Boolean read FReorderEnabled write SetReorderEnabled;
     property ShowReorderConnector: Boolean read FShowReorderConnector write FShowReorderConnector;
     property InsertIndex: Integer read FInsertIndex;
@@ -735,6 +735,7 @@ var
   Rect: TGuiRect;
 begin
   Result:=-1;
+  if (MaxScrollY > 0) AND GuiRectContains(GetScrollBarRect, APoint) then Exit;
   Rect:=FullWidthRowRect(GetContentRect);
 
   if NOT GuiRectContains(Rect, APoint) then
@@ -938,7 +939,7 @@ var R: TGuiRect;
 Color,TextColor: TGuiColor;
 begin
   R:=GuiRect(ARect.Left+8,ARect.Top+(ARect.Height-18)/2,18,18);
-  Color:=Style.BorderColor;
+  Color:=GuiMixColor(Style.BorderColor, Style.DisabledTextColor, 0.56);
   TextColor:=Style.TextColor;
   if AIndex=SelectedIndex then Color:=Style.CheckedBorderColor;
   if NOT Enabled then
@@ -2764,9 +2765,10 @@ procedure TGuiCheckListBox.PaintCheckIndicator(ACanvas: TGuiCanvas; const ARect:
   AState: TGuiCheckBoxState; AEnabled: Boolean);
 var Color: TGuiColor;
 begin
-  Color:=Style.BorderColor;
+  Color:=GuiMixColor(Style.BorderColor, Style.DisabledTextColor, 0.56);
   if AState<>gcbUnchecked then Color:=Style.CheckedBorderColor;
   if NOT AEnabled then Color:=Style.DisabledTextColor;
+  if AEnabled AND (AState = gcbChecked) then ACanvas.FillRoundedRect(ARect, Min(4, Style.CornerRadius), Style.CheckedBackgroundColor);
   ACanvas.DrawRoundedBorder(ARect,Min(4,Style.CornerRadius),Max(1,Style.BorderWidth),Color);
   if AState=gcbChecked then ACanvas.DrawCheckMark(GuiInflateRect(ARect,GuiBox(4)),Color)
   else if AState=gcbGrayed then
@@ -3966,7 +3968,7 @@ begin
     States:=[gcvsNormal];
     if NOT Enabled then Include(States,gcvsDisabled);
     Rect:=AbsoluteBounds;
-    ACanvas.DrawChevron(GuiRect(Rect.Left+Rect.Width-20,Rect.Top+Rect.Height/2-2,8,4),GuiResolveTextColor(Style,States));
+    ACanvas.DrawChevron(GuiRect(Rect.Left+Rect.Width-20,Rect.Top+Rect.Height/2-2,8,4),GuiResolveTextColor(Style,States), DroppedDown);
     Exit;
   end;
   States:=[gcvsNormal];
@@ -3983,13 +3985,12 @@ begin
     Include(States, gcvsDisabled);
 
   Rect:=AbsoluteBounds;
-  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Rect, Style.CornerRadius);
-  DrawControlBorder(ACanvas, Rect, GuiResolveBorderColor(Style, States));
+  PaintField(ACanvas, Rect, States);
 
   Content:=GuiInflateRect(Rect, GuiBoxLTRB(Padding.Left, Padding.Top, Max(Padding.Right, 30), Padding.Bottom));
   if FSelectedIndex >= 0 then
     PaintComboContent(ACanvas, FSelectedIndex, Content, GuiResolveTextColor(Style, States), True);
-  ACanvas.DrawChevron(GuiRect(Rect.Left + Rect.Width - 20, Rect.Top + (Rect.Height / 2) - 2, 8, 4), GuiResolveTextColor(Style, States));
+  ACanvas.DrawChevron(GuiRect(Rect.Left + Rect.Width - 20, Rect.Top + (Rect.Height / 2) - 2, 8, 4), GuiResolveTextColor(Style, States), DroppedDown);
 
   if Focused AND FocusVisible then
     GuiPaintFocusIndicator(ACanvas, Rect, Style);
@@ -4124,6 +4125,7 @@ begin
   begin
     NormalizePopupScroll;
     Rows:=GetVisibleItemCount;
+    PaintPopupShadow(ACanvas, DropRect);
     ACanvas.DrawSurface(Style.Background, DropRect, Style.CornerRadius);
     DrawControlBorder(ACanvas, DropRect, Style.BorderColor);
     ItemsRect:=GuiInflateRect(RowsRect, GuiBox(1));

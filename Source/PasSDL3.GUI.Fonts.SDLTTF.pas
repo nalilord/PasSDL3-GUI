@@ -41,10 +41,17 @@ type
   end;
 
   TGuiSDLTTFFontRenderer = class
+  private type
+    TFontRun = record
+      FFont: PTTF_Font;
+      FOffset, FCount, FWidth, FHeight: Integer;
+    end;
+    TFontRuns = array of TFontRun;
   private
     class var FTTFRefCount: Integer;
   private
-    FFont: PTTF_Font;
+    FFont, FEmojiFont: PTTF_Font;
+    FBitmapEmoji: Boolean;
     FAcquiredTTF: Boolean;
     FEmbeddedFontData: TBytes;
     FCache: array[0..127] of TGuiTextCacheEntry;
@@ -55,10 +62,14 @@ type
     FSpec: TGuiFontSpec;
     FCenterYOffset: TGuiFloat;
     FMetricsRevision: UInt64;
+    procedure OpenEmojiFont;
+    function LayoutEmojiRuns(const AText: String; out ARuns: TFontRuns; out ASize: TGuiSize): Boolean;
+    function RenderTextSurface(const AText: String; const AColor: TSDL_Color): PSDL_Surface;
     class procedure AcquireTTF;
     class procedure ReleaseTTF;
     function ToSDLColor(const AColor: TGuiColor): TSDL_Color;
-    function GetTextVisualBounds(const AText: String; ASurfaceHeight: Integer; out ATop, AHeight: TGuiFloat): Boolean;
+    procedure MeasureCapHeight;
+    function EmojiTop(ASurface: PSDL_Surface; AHeight, ALineHeight: Integer; AOpacity: Byte): Integer;
   public
     constructor Create(const AFontFile: String; APointSize: Single); overload;
     constructor Create(const ASpec: TGuiFontSpec); overload;
@@ -90,13 +101,14 @@ type
     function AddFont(const ASpec: TGuiFontSpec): TGuiSDLTTFFontRenderer; overload;
     procedure AddFont(const AName: String; ARenderer: TGuiSDLTTFFontRenderer; AOwnsRenderer: Boolean = True); overload;
     function FindFont(const AName: String): TGuiSDLTTFFontRenderer;
+    function ResolveFont(const AFamily: String; ASize: Integer; ABold, AItalic: Boolean): String;
     property DefaultFont: TGuiSDLTTFFontRenderer read FDefaultFont write FDefaultFont;
     property Fonts[const AName: String]: TGuiSDLTTFFontRenderer read GetFontByName; default;
   end;
 
 implementation
 
-uses Math;
+uses Math, PasSDL3.GUI.Text, PasSDL3.GUI.Grapheme;
 
 class procedure TGuiSDLTTFFontRenderer.AcquireTTF;
 begin
@@ -128,6 +140,8 @@ end;
 constructor TGuiSDLTTFFontRenderer.Create(const ASpec: TGuiFontSpec);
 var
   FontFile: UTF8String;
+  SemiBoldFile: String;
+  Flags: TTTF_FontStyleFlags;
 begin
   inherited Create;
   FSpec:=ASpec;
@@ -135,13 +149,32 @@ begin
 
   AcquireTTF;
   FAcquiredTTF:=True;
-  FontFile:=UTF8String(ASpec.FileName);
-  FFont:=TTF_OpenFont(PAnsiChar(FontFile), ASpec.PointSize);
+  { Use the matching Segoe UI face when installed. Keep the requested file
+    for other families and let SDL_ttf supply the heavier stroke. }
+  if (ASpec.Weight = gfwSemiBold) AND SameText(ExtractFileName(ASpec.FileName), 'segoeui.ttf') then
+  begin
+    SemiBoldFile:=ExtractFilePath(ASpec.FileName) + 'seguisb.ttf';
+    if FileExists(SemiBoldFile) then
+    begin
+      FontFile:=UTF8String(SemiBoldFile);
+      FFont:=TTF_OpenFont(PAnsiChar(FontFile), ASpec.PointSize);
+    end;
+  end;
+  Flags:=TTF_STYLE_NORMAL;
+  if NOT Assigned(FFont) then
+  begin
+    FontFile:=UTF8String(ASpec.FileName);
+    FFont:=TTF_OpenFont(PAnsiChar(FontFile), ASpec.PointSize);
+    if ASpec.Weight IN [gfwSemiBold, gfwBold] then Flags:=Flags OR TTF_STYLE_BOLD;
+  end;
 
   if NOT Assigned(FFont) then
   begin
     raise Exception.CreateFmt('TTF_OpenFont failed for "%s": %s', [ASpec.FileName, String(SDL_GetError)]);
   end;
+  if ASpec.Slant = gfsItalic then Flags:=Flags OR TTF_STYLE_ITALIC;
+  if Flags <> TTF_STYLE_NORMAL then TTF_SetFontStyle(FFont, Flags);
+  OpenEmojiFont;
 end;
 
 constructor TGuiSDLTTFFontRenderer.CreateFromMemory(AData: Pointer;
@@ -166,6 +199,7 @@ begin
   FFont:=TTF_OpenFontIO(FontStream, True, APointSize);
   if NOT Assigned(FFont) then
     raise Exception.CreateFmt('TTF_OpenFontIO failed: %s', [String(SDL_GetError)]);
+  OpenEmojiFont;
 end;
 
 destructor TGuiSDLTTFFontRenderer.Destroy;
@@ -177,6 +211,7 @@ begin
     FFont:=nil;
   end;
 
+  if Assigned(FEmojiFont) then TTF_CloseFont(FEmojiFont);
   if FAcquiredTTF then
     ReleaseTTF;
 
@@ -205,96 +240,222 @@ begin
   Result.a:=AColor.A;
 end;
 
-function TGuiSDLTTFFontRenderer.GetTextVisualBounds(const AText: String; ASurfaceHeight: Integer; out ATop, AHeight: TGuiFloat): Boolean;
+procedure TGuiSDLTTFFontRenderer.MeasureCapHeight;
 var
-  I: Integer;
-  CodePoint: Cardinal;
-  HighSurrogate: Word;
-  LowSurrogate: Word;
-  MinX: Integer;
-  MaxX: Integer;
-  MinY: Integer;
-  MaxY: Integer;
-  Advance: Integer;
-  Ascent: Integer;
-  TopValue: TGuiFloat;
-  BottomValue: TGuiFloat;
-  GlyphTop: TGuiFloat;
-  GlyphBottom: TGuiFloat;
+  MinY, MaxY, Ascent, Height: Integer;
 begin
-  Result:=False;
-  ATop:=0;
-  AHeight:=ASurfaceHeight;
-
-  if (AText = '') OR (NOT Assigned(FFont)) then
-    Exit;
-
-  Ascent:=TTF_GetFontAscent(FFont);
-  TopValue:=ASurfaceHeight;
-  BottomValue:=0;
-  I:=1;
-
-  while I <= Length(AText) do
+  if FVisualMeasured then Exit;
+  FVisualMeasured:=True;
+  Height:=TTF_GetFontHeight(FFont);
+  FVisualTop:=0;
+  FVisualHeight:=Height;
+  if TTF_GetGlyphMetrics(FFont, Ord('H'), nil, nil, @MinY, @MaxY, nil) AND (MaxY > MinY) then
   begin
-    CodePoint:=Ord(AText[I]);
+    Ascent:=TTF_GetFontAscent(FFont);
+    FVisualTop:=EnsureRange(Ascent - MaxY, 0, Height);
+    FVisualHeight:=EnsureRange(Ascent - MinY, 0, Height) - FVisualTop;
+  end;
+end;
 
-    if (CodePoint >= $D800) AND (CodePoint <= $DBFF) AND (I < Length(AText)) then
-    begin
-      HighSurrogate:=Word(CodePoint);
-      LowSurrogate:=Word(Ord(AText[I + 1]));
-      if (LowSurrogate >= $DC00) AND (LowSurrogate <= $DFFF) then
-      begin
-        CodePoint:=$10000 + (((HighSurrogate - $D800) SHL 10) OR (LowSurrogate - $DC00));
-        Inc(I);
-      end;
-    end;
+function TGuiSDLTTFFontRenderer.EmojiTop(ASurface: PSDL_Surface; AHeight, ALineHeight: Integer; AOpacity: Byte): Integer;
+var
+  First, Last, Threshold: Integer;
+  Scale, Center: TGuiFloat;
 
-    MinX:=0;
-    MaxX:=0;
-    MinY:=0;
-    MaxY:=0;
-    Advance:=0;
-
-    if TTF_GetGlyphMetrics(FFont, CodePoint, @MinX, @MaxX, @MinY, @MaxY, @Advance) then
-    begin
-      GlyphTop:=Ascent - MaxY;
-      GlyphBottom:=Ascent - MinY;
-
-      if GlyphTop < TopValue then
-        TopValue:=GlyphTop;
-
-      if GlyphBottom > BottomValue then
-        BottomValue:=GlyphBottom;
-
-      Result:=True;
-    end;
-
-    Inc(I);
+  function RowHasInk(Y: Integer): Boolean;
+  var
+    X: Integer;
+    Alpha: Byte;
+  begin
+    for X:=0 to ASurface.w - 1 do
+      if SDL_ReadSurfacePixel(ASurface, X, Y, nil, nil, nil, @Alpha) AND (Alpha >= Threshold) then Exit(True);
+    Result:=False;
   end;
 
-  if Result then
+begin
+  Result:=(ALineHeight - AHeight) DIV 2;
+  if AOpacity = 0 then Exit;
+  { Colour fonts can have transparent margins inside their glyph metrics.
+    Measure the shaped artwork once when rasterizing, before scaling the strike. }
+  Threshold:=Max(1, AOpacity DIV 16);
+  First:=0;
+  while (First < ASurface.h) AND NOT RowHasInk(First) do Inc(First);
+  if First = ASurface.h then Exit;
+  Last:=ASurface.h - 1;
+  while (Last > First) AND NOT RowHasInk(Last) do Dec(Last);
+  MeasureCapHeight;
+  Center:=FVisualTop + FVisualHeight / 2;
+  Scale:=AHeight / ASurface.h;
+  Result:=Floor(Center - (First + Last + 1) * Scale / 2 + 0.5);
+  Result:=EnsureRange(Result, -Floor(First * Scale), ALineHeight - Ceil((Last + 1) * Scale));
+end;
+
+procedure TGuiSDLTTFFontRenderer.OpenEmojiFont;
+var
+  FileName: String;
+  Path: UTF8String;
+begin
+  FileName:=GuiDefaultEmojiFontFile;
+  if (FileName = '') OR (FileName = FSpec.FileName) then Exit;
+  Path:=UTF8String(FileName);
+  FEmojiFont:=TTF_OpenFont(PAnsiChar(Path), FSpec.PointSize);
+  if NOT Assigned(FEmojiFont) then Exit;
+  FBitmapEmoji:=NOT TTF_FontIsScalable(FEmojiFont);
+end;
+
+function TGuiSDLTTFFontRenderer.LayoutEmojiRuns(const AText: String; out ARuns: TFontRuns; out ASize: TGuiSize): Boolean;
+var
+  Stops: TGuiTextOffsets;
+  I, Offset, Used, W, H: Integer;
+  Scalar: Cardinal;
+  Face: PTTF_Font;
+  Bytes: UTF8String;
+  Scale: TGuiFloat;
+
+  function GraphemeFont(AStart, AEnd: Integer): PTTF_Font;
+  var
+    Base, C: Cardinal;
+    Presentation: TGuiEmojiPresentation;
+    PreferEmoji, Missing: Boolean;
   begin
-    if TopValue < 0 then
-      TopValue:=0;
-
-    if BottomValue > ASurfaceHeight then
-      BottomValue:=ASurfaceHeight;
-
-    if BottomValue <= TopValue then
+    Result:=FFont;
+    Base:=GuiReadScalar(AText, AStart);
+    if (Base < 128) AND (AStart = AEnd) then Exit;
+    Presentation:=GuiEmojiPresentation(Base);
+    PreferEmoji:=Presentation = gepEmoji;
+    Missing:=NOT TTF_FontHasGlyph(FFont, Base);
+    if NOT PreferEmoji AND NOT Missing AND (AStart = AEnd) then Exit;
+    if NOT TTF_FontHasGlyph(FEmojiFont, Base) then Exit;
+    while AStart < AEnd do
     begin
-      ATop:=0;
-      AHeight:=ASurfaceHeight;
-      Result:=False;
-    end else
-    begin
-      ATop:=TopValue;
-      AHeight:=BottomValue - TopValue;
+      C:=GuiReadScalar(AText, AStart);
+      case C of
+        $FE0E: if NOT Missing then Exit;
+        $FE0F, $200D, $20E3, $1F3FB..$1F3FF:
+          if Presentation <> gepNone then PreferEmoji:=True;
+      end;
+      { Joiners, selectors and tag characters can be consumed by shaping. }
+      if (C = $200D) OR (C = $FE0E) OR (C = $FE0F) OR ((C >= $E0020) AND (C <= $E007F)) then Continue;
+      if NOT TTF_FontHasGlyph(FEmojiFont, C) then Exit;
+      if NOT TTF_FontHasGlyph(FFont, C) then Missing:=True;
     end;
+    if PreferEmoji OR Missing then Result:=FEmojiFont;
+  end;
+
+begin
+  Result:=False;
+  ARuns:=nil;
+  if NOT Assigned(FEmojiFont) then Exit;
+  Offset:=0;
+  { Most labels need only the primary face. Avoid building a grapheme map for them. }
+  while Offset < Length(AText) do
+  begin
+    if Ord(AText[Offset + 1]) < 128 then
+    begin
+      Inc(Offset);
+      Continue;
+    end;
+    Scalar:=GuiReadScalar(AText, Offset);
+    if (Scalar = $FE0F) OR (Scalar = $200D) OR (Scalar = $20E3) OR
+      (GuiEmojiPresentation(Scalar) = gepEmoji) OR
+      (NOT TTF_FontHasGlyph(FFont, Scalar) AND TTF_FontHasGlyph(FEmojiFont, Scalar)) then
+    begin
+      Result:=True;
+      Break;
+    end;
+  end;
+  if NOT Result then Exit;
+  Result:=False;
+
+  { Keep primary text together for kerning. Each fallback grapheme is shaped
+    as a unit so joined emoji stay intact and adjacent icons can align independently. }
+  Stops:=GuiGraphemeBoundaries(AText);
+  SetLength(ARuns, Length(Stops) - 1);
+  Used:=0;
+  for I:=0 to High(Stops) - 1 do
+  begin
+    Face:=GraphemeFont(Stops[I], Stops[I + 1]);
+    if Face = FEmojiFont then Result:=True;
+    if (Used = 0) OR (Face = FEmojiFont) OR (ARuns[Used - 1].FFont <> Face) then
+    begin
+      ARuns[Used].FFont:=Face;
+      ARuns[Used].FOffset:=Stops[I];
+      Inc(Used);
+    end;
+    ARuns[Used - 1].FCount:=Stops[I + 1] - ARuns[Used - 1].FOffset;
+  end;
+  if NOT Result then Exit;
+  SetLength(ARuns, Used);
+  Scale:=FSpec.PointSize / Max(1, TTF_GetFontHeight(FEmojiFont));
+  ASize:=GuiSize(0, TTF_GetFontHeight(FFont));
+  for I:=0 to High(ARuns) do
+  begin
+    Bytes:=UTF8String(Copy(AText, ARuns[I].FOffset + 1, ARuns[I].FCount));
+    if NOT TTF_GetStringSize(ARuns[I].FFont, PAnsiChar(Bytes), Length(Bytes), @W, @H) then
+    begin
+      ASize:=GuiSize(0, 0);
+      Exit;
+    end;
+    if FBitmapEmoji AND (ARuns[I].FFont = FEmojiFont) then
+    begin
+      W:=Round(W * Scale);
+      H:=Max(1, Round(H * Scale));
+    end;
+    ARuns[I].FWidth:=W;
+    ARuns[I].FHeight:=H;
+    ASize.Width:=ASize.Width + W;
+    ASize.Height:=Max(ASize.Height, H);
+  end;
+end;
+
+function TGuiSDLTTFFontRenderer.RenderTextSurface(const AText: String; const AColor: TSDL_Color): PSDL_Surface;
+var
+  Runs: TFontRuns;
+  Size: TGuiSize;
+  I: Integer;
+  Bytes: UTF8String;
+  Glyphs, Composite: PSDL_Surface;
+  Dest: TSDL_Rect;
+begin
+  if NOT LayoutEmojiRuns(AText, Runs, Size) then
+  begin
+    Bytes:=UTF8String(AText);
+    Exit(TTF_RenderText_Blended(FFont, PAnsiChar(Bytes), Length(Bytes), AColor));
+  end;
+  Result:=nil;
+  if Size.Width <= 0 then Exit;
+  Composite:=SDL_CreateSurface(Round(Size.Width), Round(Size.Height), SDL_PIXELFORMAT_RGBA8888);
+  if NOT Assigned(Composite) then Exit;
+  try
+    Dest.x:=0;
+    for I:=0 to High(Runs) do
+    begin
+      if Runs[I].FWidth = 0 then Continue;
+      Bytes:=UTF8String(Copy(AText, Runs[I].FOffset + 1, Runs[I].FCount));
+      Glyphs:=TTF_RenderText_Blended(Runs[I].FFont, PAnsiChar(Bytes), Length(Bytes), AColor);
+      if NOT Assigned(Glyphs) then Exit;
+      try
+        Dest.y:=0;
+        if Runs[I].FFont = FEmojiFont then Dest.y:=EmojiTop(Glyphs, Runs[I].FHeight, Composite.h, AColor.a);
+        Dest.w:=Runs[I].FWidth;
+        Dest.h:=Runs[I].FHeight;
+        SDL_SetSurfaceBlendMode(Glyphs, SDL_BLENDMODE_NONE);
+        if NOT SDL_BlitSurfaceScaled(Glyphs, nil, Composite, @Dest, SDL_SCALEMODE_LINEAR) then Exit;
+        Inc(Dest.x, Dest.w);
+      finally
+        SDL_DestroySurface(Glyphs);
+      end;
+    end;
+    Result:=Composite;
+    Composite:=nil;
+  finally
+    if Assigned(Composite) then SDL_DestroySurface(Composite);
   end;
 end;
 
 function TGuiSDLTTFFontRenderer.MeasureText(const AText: String): TGuiSize;
 var
+  Runs: TFontRuns;
   Text: UTF8String;
   Width: Integer;
   Height: Integer;
@@ -304,6 +465,7 @@ begin
   if (AText = '') OR (NOT Assigned(FFont)) then
     Exit;
 
+  if LayoutEmojiRuns(AText, Runs, Result) then Exit;
   Text:=UTF8String(AText);
   Width:=0;
   Height:=0;
@@ -333,13 +495,7 @@ begin
     gvtaBottom: Result.Y:=ARect.Top + ARect.Height - ASize.Height;
     else
     begin
-      if (NOT FVisualMeasured) AND Assigned(FFont) then
-      begin
-        { A shared cap-height reference keeps labels on the same baseline,
-          without letting descenders push ordinary button captions upwards. }
-        GetTextVisualBounds('H', TTF_GetFontHeight(FFont), FVisualTop, FVisualHeight);
-        FVisualMeasured:=True;
-      end;
+      if Assigned(FFont) then MeasureCapHeight;
       if FVisualHeight > 0 then
         Result.Y:=ARect.Top + (ARect.Height - FVisualHeight) / 2 - FVisualTop + FCenterYOffset
       else Result.Y:=ARect.Top + (ARect.Height - ASize.Height) / 2 + FCenterYOffset;
@@ -354,7 +510,6 @@ end;
 procedure TGuiSDLTTFFontRenderer.DrawText(ARenderer: PSDL_Renderer; const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
   AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign);
 var
-  Text: UTF8String;
   Color: TSDL_Color;
   Surface: PSDL_Surface;
   Texture: PSDL_Texture;
@@ -375,7 +530,6 @@ begin
   if (AText = '') OR (NOT Assigned(FFont)) OR (NOT Assigned(ARenderer)) then
     Exit;
 
-  Text:=UTF8String(AText);
   Color:=ToSDLColor(AColor);
   Surface:=nil;
   Texture:=nil;
@@ -391,7 +545,7 @@ begin
       Break;
     end;
   if NOT Cached then
-    Surface:=TTF_RenderText_Blended(FFont, PAnsiChar(Text), Length(Text), Color);
+    Surface:=RenderTextSurface(AText, Color);
 
   if NOT Assigned(Surface) then
     Exit;
@@ -537,6 +691,24 @@ begin
       Result:=TGuiSDLTTFFontRenderer(FEntries[I].Renderer);
       Exit;
     end;
+end;
+
+function TGuiSDLTTFFontCollection.ResolveFont(const AFamily: String; ASize: Integer; ABold, AItalic: Boolean): String;
+var Base: TGuiSDLTTFFontRenderer;
+    Spec: TGuiFontSpec;
+begin
+  Result:=AFamily;
+  Base:=FindFont(AFamily);
+  if NOT Assigned(Base) OR (Base.FSpec.FileName = '') then Exit;
+  if (ASize < 1) OR (ASize > 512) then raise EArgumentException.Create('Invalid font size');
+  Result:=AFamily + '@' + IntToStr(ASize);
+  if ABold then Result:=Result + 'b';
+  if AItalic then Result:=Result + 'i';
+  if Assigned(FindFont(Result)) then Exit;
+  Spec:=GuiFontSpec(Result, Base.FSpec.FileName, ASize);
+  if ABold then Spec.Weight:=gfwBold;
+  if AItalic then Spec.Slant:=gfsItalic;
+  AddFont(Spec);
 end;
 
 function TGuiSDLTTFFontCollection.GetFontByName(const AName: String): TGuiSDLTTFFontRenderer;

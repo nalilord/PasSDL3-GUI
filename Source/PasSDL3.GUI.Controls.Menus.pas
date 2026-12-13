@@ -57,6 +57,7 @@ type
     FContextPopup: Boolean;
     FPopupPoint: TGuiPoint;
     procedure ItemsChanged(Sender: TObject);
+    procedure PaintOpenMenus(ACanvas: TGuiCanvas);
     function RootMenu(AIndex: Integer): TGuiMenuItem;
     function PopupRect(ALevel: Integer): TGuiRect;
     function PopupIndex(const APoint: TGuiPoint; out ALevel: Integer): Integer;
@@ -71,6 +72,7 @@ type
     FSelectedIndex: Integer;
     FHoveredIndex: Integer;
     FItemWidth: TGuiFloat;
+    FShowBarBorder: Boolean;
     FMinPopupWidth: TGuiFloat;
     FMaxPopupWidth: TGuiFloat;
     FOnSelect: TGuiNotifyEvent;
@@ -95,6 +97,7 @@ type
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex;
     property HoveredIndex: Integer read FHoveredIndex;
     property ItemWidth: TGuiFloat read FItemWidth write FItemWidth;
+    property ShowBarBorder: Boolean read FShowBarBorder write FShowBarBorder;
     property OnSelect: TGuiNotifyEvent read FOnSelect write FOnSelect;
   end;
 
@@ -148,6 +151,8 @@ type
   end;
 
 implementation
+
+uses PasSDL3.GUI.Grapheme;
 
 function GuiMenuCaption(const AText: String): String;
 var
@@ -341,8 +346,7 @@ begin
     Include(States, gcvsDisabled);
 
   Rect:=AbsoluteBounds;
-  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Rect, Style.CornerRadius);
-  DrawControlBorder(ACanvas, Rect, GuiResolveBorderColor(Style, States));
+  PaintButtonFace(ACanvas, Rect, States);
   DrawControlText(ACanvas, Caption, GuiInflateRect(Rect,
     GuiBoxLTRB(Padding.Left, Padding.Top, Max(Padding.Right, 30), Padding.Bottom)),
     GuiResolveTextColor(Style, States), TextHorizontalAlign, TextVerticalAlign);
@@ -370,6 +374,7 @@ begin
   if FDroppedDown then
   begin
     DropRect:=DropDownRect;
+    PaintPopupShadow(ACanvas, DropRect);
     ACanvas.DrawSurface(Style.Background, DropRect, Style.CornerRadius);
     DrawControlBorder(ACanvas, DropRect, Style.BorderColor);
     ItemsRect:=GuiInflateRect(DropRect, GuiBox(1));
@@ -694,8 +699,9 @@ begin
 end;
 
 procedure TGuiMenuBar.OpenLevel(ALevel: Integer; AMenu: TGuiMenuItem);
-var I: Integer;
-Width: TGuiFloat;
+var
+  I, CaptionCount, ShortcutCount: Integer;
+  Width: TGuiFloat;
 begin
   FPath.Count:=ALevel;
   FPath.Add(AMenu);
@@ -705,7 +711,11 @@ begin
   FFirst[ALevel]:=0;
   Width:=MinPopupWidth;
   for I:=0 to AMenu.Count - 1 do
-    Width:=Max(Width, (Length(GuiMenuCaption(AMenu[I].Caption)) + Length(AMenu[I].ShortcutCaption)) * 8 + 76);
+  begin
+    CaptionCount:=High(GuiGraphemeBoundaries(GuiMenuCaption(AMenu[I].Caption)));
+    ShortcutCount:=High(GuiGraphemeBoundaries(AMenu[I].ShortcutCaption));
+    Width:=Max(Width, (CaptionCount + ShortcutCount) * 8 + 76);
+  end;
   SetLength(FPopupWidths, ALevel + 1);
   FPopupWidths[ALevel]:=Min(Max(MinPopupWidth, MaxPopupWidth), Width);
 end;
@@ -844,13 +854,30 @@ begin
 end;
 
 procedure TGuiMenuBar.PaintOverlay(ACanvas: TGuiCanvas);
+var
+  SavedFont: String;
+begin
+  if NOT Visible OR NOT Enabled then Exit;
+  if FPath.Count > 0 then
+  begin
+    SavedFont:=ACanvas.FontName;
+    ACanvas.FontName:=FontName;
+    try
+      PaintOpenMenus(ACanvas);
+    finally
+      ACanvas.FontName:=SavedFont;
+    end;
+  end;
+  inherited PaintOverlay(ACanvas);
+end;
+
+procedure TGuiMenuBar.PaintOpenMenus(ACanvas: TGuiCanvas);
 var Width, ShortcutWidth: TGuiFloat;
   Level, I: Integer;
   Menu, Item: TGuiMenuItem;
   R, Row, TextRect: TGuiRect;
   Color: TGuiColor;
 begin
-  if NOT Visible OR NOT Enabled then Exit;
   for Level:=0 to FPath.Count - 1 do
   begin
     Menu:=TGuiMenuItem(FPath[Level]);
@@ -860,6 +887,7 @@ begin
         ACanvas.MeasureText(Menu[I].ShortcutCaption).Width + 76);
     FPopupWidths[Level]:=Min(Max(Max(80, MinPopupWidth), MaxPopupWidth), Width);
     R:=PopupRect(Level);
+    PaintPopupShadow(ACanvas, R);
     ACanvas.DrawSurface(Style.Background, R, Style.CornerRadius);
     DrawControlBorder(ACanvas, R, Style.BorderColor);
     ACanvas.PushClipRect(GuiInflateRect(R, GuiBox(4)));
@@ -886,7 +914,7 @@ begin
             ACanvas.PopClipRect;
           end;
           if ShortcutWidth > 0 then
-            DrawControlText(ACanvas, Item.ShortcutCaption, GuiInflateRect(Row, GuiBoxLTRB(26, 2, 24, 2)), Color, ghtaRight, gvtaCenter);
+            DrawControlText(ACanvas, Item.ShortcutCaption, GuiInflateRect(Row, GuiBoxLTRB(26, 2, 24, 2)), Style.DisabledTextColor, ghtaRight, gvtaCenter);
           if Item.Checked then
           begin
             ACanvas.DrawLine(GuiPoint(Row.Left + 8, Row.Top + 14), GuiPoint(Row.Left + 12, Row.Top + 18), 2, Color);
@@ -903,7 +931,6 @@ begin
       ACanvas.PopClipRect;
     end;
   end;
-  inherited PaintOverlay(ACanvas);
 end;
 
 constructor TGuiMenuBar.Create;
@@ -918,6 +945,7 @@ begin
   FSelectedIndex:=-1;
   FHoveredIndex:=-1;
   FItemWidth:=76;
+  FShowBarBorder:=True;
   CanFocus:=True;
   TabStop:=True;
   ShowFocus:=True;
@@ -1004,13 +1032,16 @@ begin
     ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), ItemRect, Style.CornerRadius);
     DrawControlText(ACanvas, GuiMenuCaption(FItems[I]),
       GuiInflateRect(ItemRect, GuiBoxLTRB(10, 2, 10, 2)),
-      GuiResolveTextColor(Style, States), ghtaLeft, gvtaCenter);
+      GuiResolveTextColor(Style, States), TextHorizontalAlign, TextVerticalAlign);
   end;
 
-  ACanvas.FillRect(GuiRect(Rect.Left, Rect.Top, Rect.Width, 1), Style.BorderColor);
-  ACanvas.FillRect(GuiRect(Rect.Left, Rect.Top, 1, Rect.Height), Style.BorderColor);
-  ACanvas.FillRect(GuiRect(Rect.Left + Rect.Width - 1, Rect.Top, 1, Rect.Height), Style.BorderColor);
-  ACanvas.FillRect(GuiRect(Rect.Left, Rect.Top + Rect.Height - 1, Rect.Width, 1), Style.BorderColor);
+  if FShowBarBorder then
+  begin
+    ACanvas.FillRect(GuiRect(Rect.Left, Rect.Top, Rect.Width, 1), Style.BorderColor);
+    ACanvas.FillRect(GuiRect(Rect.Left, Rect.Top, 1, Rect.Height), Style.BorderColor);
+    ACanvas.FillRect(GuiRect(Rect.Left + Rect.Width - 1, Rect.Top, 1, Rect.Height), Style.BorderColor);
+    ACanvas.FillRect(GuiRect(Rect.Left, Rect.Top + Rect.Height - 1, Rect.Width, 1), Style.BorderColor);
+  end;
 
   if Focused AND FocusVisible then
     GuiPaintFocusIndicator(ACanvas, Rect, Style);

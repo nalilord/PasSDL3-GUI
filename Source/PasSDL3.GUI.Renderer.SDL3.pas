@@ -36,6 +36,7 @@ type
     procedure DrawImage(ATexture: TGuiTexture; const ARect: TGuiRect); override;
     procedure DrawImagePart(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); override;
     procedure DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat); override;
+    procedure FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor); override;
     procedure FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor); override;
     procedure DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor; AHorizontalAlign: TGuiHorizontalTextAlign = ghtaLeft;
       AVerticalAlign: TGuiVerticalTextAlign = gvtaCenter); override;
@@ -276,6 +277,50 @@ begin
     end;
   if NOT SDL_RenderGeometry(FRenderer, Texture, @Vertices[0], Length(Vertices), @Indices[0], N) then
     raise Exception.Create(String(SDL_GetError));
+end;
+
+procedure TGuiSDL3Canvas.FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor);
+var Vertices: array of TSDL_Vertex;
+    Indices: array of Integer;
+    I, J, K, N: Integer;
+    Angle: Double;
+  procedure Vertex(Index: Integer; Radius: TGuiFloat; const C: TGuiColor);
+  begin
+    Vertices[Index].position.x:=ACenter.X + Cos(Angle) * Radius;
+    Vertices[Index].position.y:=ACenter.Y + Sin(Angle) * Radius;
+    Vertices[Index].color.r:=C.R / 255;
+    Vertices[Index].color.g:=C.G / 255;
+    Vertices[Index].color.b:=C.B / 255;
+    Vertices[Index].color.a:=C.A / 255;
+  end;
+begin
+  N:=Length(ARim);
+  if (N < 3) OR (ARadius < 1) then Exit;
+  SetLength(Vertices, 1 + 2 * N);
+  SetLength(Indices, 9 * N);
+  Angle:=0;
+  Vertex(0, 0, ACore);
+  for I:=0 to N - 1 do
+  begin
+    Angle:=2 * Pi * I / N;
+    J:=I + 1;
+    K:=(I + 1) MOD N + 1;
+    Vertex(J, ARadius, ARim[I]);
+    Vertex(J + N, ARadius + 1, ARim[I]);
+    Vertices[J + N].color.a:=0;
+    Indices[I * 9]:=0;
+    Indices[I * 9 + 1]:=J;
+    Indices[I * 9 + 2]:=K;
+    Indices[I * 9 + 3]:=J;
+    Indices[I * 9 + 4]:=J + N;
+    Indices[I * 9 + 5]:=K;
+    Indices[I * 9 + 6]:=K;
+    Indices[I * 9 + 7]:=J + N;
+    Indices[I * 9 + 8]:=K + N;
+  end;
+  SDL_SetRenderDrawBlendMode(FRenderer, SDL_BLENDMODE_BLEND);
+  if NOT SDL_RenderGeometry(FRenderer, nil, @Vertices[0], Length(Vertices), @Indices[0], Length(Indices)) then
+    inherited FillColorDisc(ACenter, ARadius, ACore, ARim);
 end;
 
 procedure TGuiSDL3Canvas.FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor);

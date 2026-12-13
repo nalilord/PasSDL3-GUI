@@ -11,6 +11,7 @@ uses
   SysUtils,
   Math,
   PasSDL3.GUI.Types,
+  PasSDL3.GUI.StateStrings,
   PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Core;
 
@@ -143,6 +144,47 @@ type
     property Checkable: Boolean read FCheckable write FCheckable;
     property GroupIndex: Integer read FGroupIndex write SetGroupIndex;
     property AllowAllUp: Boolean read FAllowAllUp write FAllowAllUp;
+    property OnChange: TGuiNotifyEvent read FOnChange write FOnChange;
+  end;
+
+  TGuiSegmentedButton = class(TGuiButton)
+  private const
+    ITEM_SELECTED = 1;
+    ITEM_DISABLED = 2;
+  private
+    FItems: TGuiIdentityStrings;
+    FSelection: array of Integer;
+    FFocusedIndex, FHotIndex, FPressedIndex: Integer;
+    FMultiSelect, FSyncing: Boolean;
+    FOnChange: TGuiNotifyEvent;
+    function GetItems: TStringList;
+    function GetSelectedIndex: Integer;
+    procedure SetSelectedIndex(AIndex: Integer);
+    function GetSelected(AIndex: Integer): Boolean;
+    procedure SetSelected(AIndex: Integer; AValue: Boolean);
+    function GetItemEnabled(AIndex: Integer): Boolean;
+    procedure SetItemEnabled(AIndex: Integer; AValue: Boolean);
+    procedure SetMultiSelect(AValue: Boolean);
+    function NextEnabled(AStart, AStep: Integer): Integer;
+    procedure ItemsChanged(Sender: TObject);
+    function SegmentStates(AIndex: Integer): TGuiControlVisualStates;
+  protected
+    function SupportsAutoRepeat: Boolean; override;
+    procedure DoClick; override;
+    procedure PaintSelf(ACanvas: TGuiCanvas); override;
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    function AddItem(const ACaption: String): Integer;
+    function SegmentRect(AIndex: Integer): TGuiRect;
+    function SegmentAtPoint(const APoint: TGuiPoint): Integer;
+    procedure HandleEvent(var AEvent: TGuiEvent); override;
+    property Items: TStringList read GetItems;
+    property MultiSelect: Boolean read FMultiSelect write SetMultiSelect;
+    property SelectedIndex: Integer read GetSelectedIndex write SetSelectedIndex;
+    property Selected[Index: Integer]: Boolean read GetSelected write SetSelected;
+    property ItemEnabled[Index: Integer]: Boolean read GetItemEnabled write SetItemEnabled;
+    property FocusedIndex: Integer read FFocusedIndex;
     property OnChange: TGuiNotifyEvent read FOnChange write FOnChange;
   end;
 
@@ -293,6 +335,295 @@ begin
     CurrentStyle:=Style;
     CurrentStyle.CornerRadius:=SavedRadius;
     Style:=CurrentStyle;
+  end;
+end;
+
+constructor TGuiSegmentedButton.Create;
+begin
+  inherited Create;
+  Bounds:=GuiRect(0, 0, 240, 30);
+  Padding:=GuiBoxLTRB(4, 1, 4, 1);
+  FHotIndex:=-1;
+  FPressedIndex:=-1;
+  FFocusedIndex:=-1;
+  FItems:=TGuiIdentityStrings.Create;
+  FItems.OnChange:=ItemsChanged;
+end;
+
+destructor TGuiSegmentedButton.Destroy;
+begin
+  FItems.Free;
+  inherited;
+end;
+
+function TGuiSegmentedButton.SupportsAutoRepeat: Boolean;
+begin
+  Result:=False;
+end;
+
+function TGuiSegmentedButton.GetItems: TStringList;
+begin
+  Result:=FItems;
+end;
+
+function TGuiSegmentedButton.AddItem(const ACaption: String): Integer;
+begin
+  Result:=FItems.Add(ACaption);
+end;
+
+function TGuiSegmentedButton.GetItemEnabled(AIndex: Integer): Boolean;
+begin
+  Result:=(AIndex >= 0) AND (AIndex < FItems.Count) AND (FItems.ItemState[AIndex] <> ITEM_DISABLED);
+end;
+
+procedure TGuiSegmentedButton.SetItemEnabled(AIndex: Integer; AValue: Boolean);
+begin
+  if (AIndex < 0) OR (AIndex >= FItems.Count) OR (AValue = ItemEnabled[AIndex]) then Exit;
+  if AValue then FItems.ItemState[AIndex]:=0
+  else FItems.ItemState[AIndex]:=ITEM_DISABLED;
+end;
+
+function TGuiSegmentedButton.GetSelected(AIndex: Integer): Boolean;
+begin
+  Result:=(AIndex >= 0) AND (AIndex < FItems.Count) AND (FItems.ItemState[AIndex] = ITEM_SELECTED);
+end;
+
+function TGuiSegmentedButton.GetSelectedIndex: Integer;
+var
+  I: Integer;
+begin
+  for I:=0 to FItems.Count - 1 do
+    if Selected[I] then Exit(I);
+  Result:=-1;
+end;
+
+procedure TGuiSegmentedButton.SetSelectedIndex(AIndex: Integer);
+var
+  I: Integer;
+begin
+  if NOT ItemEnabled[AIndex] AND NOT (FMultiSelect AND (AIndex = -1)) then Exit;
+  if AIndex >= 0 then FFocusedIndex:=AIndex;
+  FItems.BeginUpdate;
+  try
+    for I:=0 to FItems.Count - 1 do
+      if ItemEnabled[I] then FItems.ItemState[I]:=Ord(I = AIndex);
+  finally
+    FItems.EndUpdate;
+  end;
+end;
+
+procedure TGuiSegmentedButton.SetSelected(AIndex: Integer; AValue: Boolean);
+begin
+  if NOT ItemEnabled[AIndex] OR (Selected[AIndex] = AValue) then Exit;
+  if FMultiSelect then FItems.ItemState[AIndex]:=Ord(AValue)
+  else if AValue then SelectedIndex:=AIndex;
+end;
+
+procedure TGuiSegmentedButton.SetMultiSelect(AValue: Boolean);
+begin
+  if FMultiSelect = AValue then Exit;
+  FMultiSelect:=AValue;
+  ItemsChanged(FItems);
+end;
+
+function TGuiSegmentedButton.NextEnabled(AStart, AStep: Integer): Integer;
+var
+  I, N: Integer;
+begin
+  N:=FItems.Count;
+  for I:=1 to N do
+  begin
+    AStart:=(AStart + AStep + N) MOD N;
+    if ItemEnabled[AStart] then Exit(AStart);
+  end;
+  Result:=-1;
+end;
+
+procedure TGuiSegmentedButton.ItemsChanged(Sender: TObject);
+var
+  I, N, Choice: Integer;
+  Changed: Boolean;
+begin
+  if FSyncing then Exit;
+  FPressedIndex:=-1;
+  FSuppressReleaseClick:=True;
+  if NOT ItemEnabled[FFocusedIndex] then FFocusedIndex:=NextEnabled(-1, 1);
+  if NOT FMultiSelect then
+  begin
+    Choice:=SelectedIndex;
+    if Selected[FFocusedIndex] OR (Choice < 0) then Choice:=FFocusedIndex;
+    FFocusedIndex:=Choice;
+    FSyncing:=True;
+    try
+      for I:=0 to FItems.Count - 1 do
+        if ItemEnabled[I] then FItems.ItemState[I]:=Ord(I = Choice);
+    finally
+      FSyncing:=False;
+    end;
+  end;
+
+  { Compare selected positions once per list update, including moves and deletes. }
+  Changed:=False;
+  N:=0;
+  for I:=0 to FItems.Count - 1 do
+    if Selected[I] then
+    begin
+      if N >= Length(FSelection) then
+      begin
+        SetLength(FSelection, FItems.Count);
+        Changed:=True;
+      end;
+      if FSelection[N] <> I then Changed:=True;
+      FSelection[N]:=I;
+      Inc(N);
+    end;
+  if N <> Length(FSelection) then
+  begin
+    SetLength(FSelection, N);
+    Changed:=True;
+  end;
+  if Changed AND Assigned(FOnChange) then FOnChange(Self);
+end;
+
+function TGuiSegmentedButton.SegmentRect(AIndex: Integer): TGuiRect;
+var
+  Start, Finish: TGuiFloat;
+begin
+  if (AIndex < 0) OR (AIndex >= FItems.Count) then Exit(GuiRect(0, 0, 0, 0));
+  Result:=AbsoluteBounds;
+  Start:=Min(Result.Width, Round(Result.Width * AIndex / FItems.Count));
+  Finish:=Result.Width;
+  if AIndex < FItems.Count - 1 then
+    Finish:=Min(Result.Width, Round(Result.Width * (AIndex + 1) / FItems.Count));
+  Result.Left:=Result.Left + Start;
+  Result.Width:=Finish - Start;
+end;
+
+function TGuiSegmentedButton.SegmentAtPoint(const APoint: TGuiPoint): Integer;
+var
+  I: Integer;
+begin
+  if GuiRectContains(AbsoluteBounds, APoint) then
+    for I:=0 to FItems.Count - 1 do
+      if GuiRectContains(SegmentRect(I), APoint) then Exit(I);
+  Result:=-1;
+end;
+
+procedure TGuiSegmentedButton.DoClick;
+var
+  Guard: TActivationGuard;
+begin
+  if NOT Enabled OR NOT ItemEnabled[FFocusedIndex] then Exit;
+  BeginActivation(Guard);
+  try
+    Selected[FFocusedIndex]:=NOT FMultiSelect OR NOT Selected[FFocusedIndex];
+    if Guard.Alive then inherited DoClick;
+  finally
+    if Guard.Alive then EndActivation(Guard);
+  end;
+end;
+
+procedure TGuiSegmentedButton.HandleEvent(var AEvent: TGuiEvent);
+begin
+  if NOT Enabled OR (AEvent.Kind IN [gekCancel, gekBlur]) then
+  begin
+    FHotIndex:=-1;
+    FPressedIndex:=-1;
+    FSuppressReleaseClick:=True;
+  end
+  else
+    case AEvent.Kind of
+      gekMouseLeave: FHotIndex:=-1;
+      gekMouseEnter, gekMouseMove, gekMouseDown, gekMouseUp:
+      begin
+        FHotIndex:=SegmentAtPoint(AEvent.Position);
+        if AEvent.Button = gmbLeft then
+          case AEvent.Kind of
+            gekMouseDown:
+            begin
+              FPressedIndex:=-1;
+              if ItemEnabled[FHotIndex] then FPressedIndex:=FHotIndex;
+            end;
+            gekMouseUp:
+            begin
+              FSuppressReleaseClick:=(FPressedIndex < 0) OR (FPressedIndex <> FHotIndex);
+              if NOT FSuppressReleaseClick then FFocusedIndex:=FHotIndex;
+              FPressedIndex:=-1;
+            end;
+          end;
+      end;
+      gekKeyDown:
+      begin
+        case AEvent.KeyCode of
+          $40000050, $40000052: FFocusedIndex:=NextEnabled(FFocusedIndex, -1);
+          $4000004F, $40000051: FFocusedIndex:=NextEnabled(FFocusedIndex, 1);
+          $4000004A: FFocusedIndex:=NextEnabled(-1, 1);
+          $4000004D: FFocusedIndex:=NextEnabled(0, -1);
+          13, 32:
+          begin
+            AEvent.Handled:=True;
+            if NOT AEvent.KeyRepeat then PerformClick;
+            Exit;
+          end;
+          27:
+          begin
+            FPressedIndex:=-1;
+            Exit;
+          end;
+          else Exit;
+        end;
+        AEvent.Handled:=True;
+        if NOT FMultiSelect then SelectedIndex:=FFocusedIndex;
+        Exit;
+      end;
+    end;
+  inherited;
+end;
+
+function TGuiSegmentedButton.SegmentStates(AIndex: Integer): TGuiControlVisualStates;
+begin
+  Result:=[gcvsNormal];
+  if Selected[AIndex] then Include(Result, gcvsChecked);
+  if NOT Enabled OR NOT ItemEnabled[AIndex] then Include(Result, gcvsDisabled)
+  else if AIndex = FHotIndex then
+  begin
+    Include(Result, gcvsHovered);
+    if AIndex = FPressedIndex then Include(Result, gcvsPressed);
+  end;
+end;
+
+procedure TGuiSegmentedButton.PaintSelf(ACanvas: TGuiCanvas);
+var
+  I: Integer;
+  R, Cell: TGuiRect;
+  States: TGuiControlVisualStates;
+  Divider: TGuiColor;
+  LineWidth: TGuiFloat;
+begin
+  R:=AbsoluteBounds;
+  LineWidth:=BorderWidth;
+  if LineWidth < 0 then LineWidth:=Style.BorderWidth;
+  for I:=0 to FItems.Count - 1 do
+  begin
+    Cell:=SegmentRect(I);
+    if (Cell.Width <= 0) OR (Cell.Height <= 0) then Continue;
+    States:=SegmentStates(I);
+    ACanvas.PushClipRect(Cell);
+    try
+      { Clip the common silhouette so only the two outer ends have rounded corners. }
+      PaintButtonFace(ACanvas, R, States);
+      if (Cell.Left > R.Left) AND (LineWidth > 0) then
+      begin
+        Divider:=GuiResolveBorderColor(Style, States);
+        if Selected[I - 1] then Divider:=GuiResolveBorderColor(Style, SegmentStates(I - 1));
+        ACanvas.FillRect(GuiRect(Cell.Left, Cell.Top, LineWidth, Cell.Height), Divider);
+      end;
+      if Focused AND FocusVisible AND (I = FFocusedIndex) then GuiPaintFocusIndicator(ACanvas, Cell, Style);
+      DrawControlText(ACanvas, FItems[I], GuiInflateRect(Cell, Padding), GuiResolveTextColor(Style, States),
+        TextHorizontalAlign, TextVerticalAlign);
+    finally
+      ACanvas.PopClipRect;
+    end;
   end;
 end;
 
@@ -584,8 +915,7 @@ var
 begin
   States:=VisualStates;
   Rect:=AbsoluteBounds;
-  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Rect, Style.CornerRadius);
-  DrawControlBorder(ACanvas, Rect, GuiResolveBorderColor(Style, States));
+  PaintButtonFace(ACanvas, Rect, States);
   if Focused AND FocusVisible then
     GuiPaintFocusIndicator(ACanvas, Rect, Style);
 
@@ -1331,8 +1661,7 @@ begin
     Include(States, gcvsDisabled);
 
   Rect:=AbsoluteBounds;
-  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Rect, Style.CornerRadius);
-  DrawControlBorder(ACanvas, Rect, GuiResolveBorderColor(Style, States));
+  PaintButtonFace(ACanvas, Rect, States);
   if Focused AND FocusVisible then
     GuiPaintFocusIndicator(ACanvas, Rect, Style);
 

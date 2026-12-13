@@ -15,6 +15,7 @@ begin
   CheckControlClass(TGuiGridPanel);
   CheckControlClass(TGuiScrollBox);
   CheckControlClass(TGuiGroupBox);
+  CheckControlClass(TGuiExpander);
   CheckControlClass(TGuiTransparentPanel);
   CheckControlClass(TGuiTransparentStackPanel);
   CheckControlClass(TGuiSplitter);

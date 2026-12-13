@@ -1,20 +1,57 @@
 # Architecture and migration guide
 
-The control extraction completed on 2026-09-22. Each concrete control now has
-one implementation owner; `PasSDL3.GUI` and `PasSDL3.GUI.Controls` are convenient
-aggregate entry points, not implementation containers.
+Each control has one implementation owner. Applications can use
+[`PasSDL3.GUI`](../Source/PasSDL3.GUI.pas) for the full facade or
+[`PasSDL3.GUI.Controls`](../Source/PasSDL3.GUI.Controls.pas) for the control exports.
+The [control index](CONTROLS.md) links individual classes to their units and examples.
+See the [developer guide](DEVELOPER_GUIDE.md#integration-and-ownership) for the event
+loop, resource lifetime and parent ownership rules.
 
 ## Unit ownership
 
 | Unit | Primary public ownership |
 | --- | --- |
 | `PasSDL3.GUI.Types` | Geometry, color, brush, drawable, style, and input-event value types |
+| `PasSDL3.GUI.Text` / `.Grapheme` | Text helpers, Unicode boundaries and grapheme navigation |
+| `PasSDL3.GUI.StateStrings` | Per-row state kept separate from application objects |
+| `PasSDL3.GUI.Renderer.Canvas` / `.Renderer.SDL3` | Canvas drawing contract and SDL rendering backend |
+| `PasSDL3.GUI.Resources` | Named images, atlas regions and drawables |
+| `PasSDL3.GUI.Fonts` / `.Fonts.SDLTTF` | Font discovery, rendering, caches and emoji fallback |
+| `PasSDL3.GUI.Clipboard` / `.Clipboard.SDL3` | Clipboard provider and operating system adapter |
+| `PasSDL3.GUI.Input.SDL3` | Conversion of SDL input into GUI events |
+| `PasSDL3.GUI.Loader.XML` | Optional [Delphi layout loader](DEVELOPER_GUIDE.md#xml-layouts) |
 | `PasSDL3.GUI.Core` | `TGuiControl`, `TGuiContainer`, `TGuiPopupControl`, base events/layout state, the context-services contract, and shared scroll/focus helpers |
 | `PasSDL3.GUI.Context` | `TGuiContext`, layer controls/kinds, focus, capture, modal state, routing, tooltips, and scheduled interaction updates |
-| `PasSDL3.GUI.Controls.Containers` | Panels, frames, stack/grid/scroll containers, group boxes, transparent containers, and splitter |
+| `PasSDL3.GUI.Controls.Colors` | Hex and visual colour picker with opacity editing |
+| `PasSDL3.GUI.Controls.Containers` | Panels, frames, stack/grid/scroll containers, expanders, group boxes, transparent containers, and splitter |
 | `PasSDL3.GUI.Controls.Text` | Labels, value labels, edit, memo, spin edit, and editor state |
+| `PasSDL3.GUI.Controls.Inspector` | `TGuiPropertyInspector` hosts expandable sections, typed editors and reset actions. Test Lab supplies the designer binding. |
+| `PasSDL3.GUI.Controls.Emoji` | `TGuiEmojiPicker` combines search, segmented buttons, a category dropdown and a thumbnail grid with custom tile painting. |
+| `PasSDL3.GUI.Controls.Search` | `TGuiSearchEdit` builds on the text editor and uses a list box for optional suggestions |
+| `PasSDL3.GUI.Controls.Notifications` | Timed and persistent notifications with per-card actions and input pass-through |
+| `PasSDL3.GUI.Controls.Timecode` | Segmented timecode editing, drop-frame labels and rational frame conversions |
+| `PasSDL3.GUI.Controls.Curves` | Normalized curve points, interpolation, tangent dragging and value preview |
+| `PasSDL3.GUI.Controls.Nodes` | Owned graph nodes, typed sockets, links, grouping and interactive routing |
+| `PasSDL3.GUI.Controls.DataGrid` | Typed columns, stored and virtual rows, view mapping and in-place editing |
+| `PasSDL3.GUI.Controls.Hotkeys` | Shortcut capture and formatting with focused menu-key handling |
+| `PasSDL3.GUI.Controls.Tags` | Coloured tags and keyboard selection built on the search editor |
+| `PasSDL3.GUI.Controls.Breadcrumb` | Path segments and an overflow combo for hidden ancestors |
+| `PasSDL3.GUI.Controls.Commands` | Searchable command registry, results and invocation |
+| `PasSDL3.GUI.Controls.Dates` | Inline calendar, popup date picker and segmented time picker |
+| `PasSDL3.GUI.Controls.FontPicker` | Font family, size, style selection and live preview |
+| `PasSDL3.GUI.Controls.Chat` | Message history, bubble layout, selection, unread count and delivery states |
+| `PasSDL3.GUI.Controls.RichText` | Selectable styled text, links and inline drawables |
+| `PasSDL3.GUI.Controls.Code` | Pascal highlighting, indentation, gutter and folding over the memo |
+| `PasSDL3.GUI.Controls.Keyframes` | Keyframe tracks, timeline positions and shared curve editing |
+| `PasSDL3.GUI.Controls.Waveform` | Sample peaks, selection, markers, zoom and seeking |
+| `PasSDL3.GUI.Controls.Pads` | XY pad and stereo pan control |
+| `PasSDL3.GUI.Controls.ColorWheel` | Hue, saturation and luminance editing |
+| `PasSDL3.GUI.Controls.Gradients` | Colour and opacity stop editing and sampling |
+| `PasSDL3.GUI.Controls.Files` | Directory enumeration, tree, breadcrumb, details and thumbnail views |
+| `PasSDL3.GUI.Graph` | Shared viewport transforms and cubic Bézier drawing for curve and node editors |
+| `PasSDL3.GUI.Controls.Numeric` | `TGuiNumericEdit` uses the text editor for precise input and adds horizontal dragging and numeric bounds |
 | `PasSDL3.GUI.Controls.Images` | Image/icon controls and image-fit behavior |
-| `PasSDL3.GUI.Controls.Buttons` | Button, delay/round/speed/toggle buttons, checkbox, radio button, and toggle switch |
+| `PasSDL3.GUI.Controls.Buttons` | Button, delay/round/speed/segmented/toggle buttons, checkbox, radio button, and toggle switch |
 | `PasSDL3.GUI.Controls.Range` | Slider, range slider, knob, scrollbar, and their interaction types |
 | `PasSDL3.GUI.Controls.Progress` | Progress bar and activity indicator |
 | `PasSDL3.GUI.Controls.Lists` | List boxes and row reordering, wheel picker, tree, header, list view, item template, combo box, and image combo box |
@@ -24,7 +61,7 @@ aggregate entry points, not implementation containers.
 | `PasSDL3.GUI.Controls.Menus` | Menu items, menu/popup bars, dropdown button, and menu helpers |
 | `PasSDL3.GUI.Controls.Bars` | Toolbar, icon toolbar, tool buttons and overflow menu, command bar, status bar, and separator |
 | `PasSDL3.GUI.Controls.Charts` | Dial gauge, scope, scope marker, multichannel VU meter, channel colors, and clip border styles |
-| `PasSDL3.GUI.Controls.Displays` | Segment display types, glyph masks, layout, and geometry rendering |
+| `PasSDL3.GUI.Controls.Displays` | Segment display geometry and masks, LED matrix glyphs, column layout and scrolling |
 | `PasSDL3.GUI.Controls.Timeline` | Timeline drawing, hit testing, gestures, snapping, scrolling, and edit history |
 | `PasSDL3.GUI.Timeline.Model` | Platform-independent tracks, clips, millisecond spans, media references, snapshots, and persistence |
 | `PasSDL3.GUI.Controls.Designer` | Composition drawing, ruler and guide interaction, selection, resize handles, snapping, zoom/pan, and edit history |

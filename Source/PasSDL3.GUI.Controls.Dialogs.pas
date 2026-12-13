@@ -32,8 +32,18 @@ type
   TGuiDialogButtons = set of TGuiDialogButton;
   TGuiDialogState = (gdsNormal, gdsMinimized, gdsMaximized);
 
+  TGuiToolFloatScope = (gtfsWorkspace, gtfsDesktop);
+
+  TGuiToolWindowPeer = class
+  public
+    procedure ReturnToWorkspace; virtual; abstract;
+    procedure ReleaseWindow; virtual; abstract;
+  end;
+
   TGuiDialog = class(TGuiPanel)
   private
+    FFloatScope: TGuiToolFloatScope;
+    FDesktopPeer: TGuiToolWindowPeer;
     FWindowMode: TGuiDialogWindowMode;
     FShowTitleBar, FMovable, FResizable: Boolean;
     FTitleBarHeight: TGuiFloat;
@@ -46,6 +56,8 @@ type
     FDragPoint: TGuiPoint;
     FDragBounds: TGuiRect;
     FUserPlaced: Boolean;
+    function GetDesktopFloating: Boolean;
+    function RequestDesktop(const AOrigin: TGuiPoint): Boolean;
     procedure SetWindowMode(AValue: TGuiDialogWindowMode);
     procedure SetShowTitleBar(AValue: Boolean);
     procedure SetTitleBarHeight(AValue: TGuiFloat);
@@ -67,12 +79,15 @@ type
     FButtonResults: TList;
     FModalResult: TGuiModalResult;
     FOnClose: TGuiNotifyEvent;
+    procedure ArrangeButtons(AWidth: TGuiFloat);
     procedure DialogButtonClicked(Sender: TGuiControl);
     procedure SetTitle(const AValue: String);
     procedure SetMessage(const AValue: String);
     function GetButtonCount: Integer;
     function GetButtonModalResult(AButton: TGuiButton): TGuiModalResult;
   protected
+    procedure SetParent(AParent: TGuiControl); override;
+    procedure SetFloatScope(AValue: TGuiToolFloatScope); virtual;
     procedure PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRect;
       const AFrameColor: TGuiColor); virtual;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
@@ -83,7 +98,15 @@ type
     procedure Close(AModalResult: TGuiModalResult = gmrClose); virtual;
     procedure ExecuteDefault;
     procedure ExecuteCancel;
+    function DispatchShortcut(var AEvent: TGuiEvent): Boolean; override;
     procedure Activate;
+    function FloatOnDesktop: Boolean;
+    procedure ReturnToWorkspace;
+    procedure AttachDesktopPeer(APeer: TGuiToolWindowPeer);
+    function IsTitleDragPoint(const APoint: TGuiPoint): Boolean;
+    function GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean; virtual;
+    property FloatScope: TGuiToolFloatScope read FFloatScope write SetFloatScope;
+    property DesktopFloating: Boolean read GetDesktopFloating;
     function ActivateWindow: Boolean; override;
     function KeepCurrentFocusOnPointerDown: Boolean; override;
     function DefinesFocusScope: Boolean; override;
@@ -92,6 +115,7 @@ type
     procedure Maximize;
     procedure Restore;
     function HasUserPlacement: Boolean;
+    procedure PlaceAt(const ABounds: TGuiRect);
     property TitleButtons: TGuiDialogButtons read FTitleButtons write SetTitleButtons;
     property WindowState: TGuiDialogState read FWindowState write SetWindowState;
     function HitTest(const APoint: TGuiPoint): TGuiControl; override;
@@ -116,28 +140,15 @@ type
 
   TGuiDockEdges = set of gaTop..gaRight;
 
-  TGuiToolFloatScope = (gtfsWorkspace, gtfsDesktop);
-
-  TGuiToolWindowPeer = class
-  public
-    procedure ReturnToWorkspace; virtual; abstract;
-    procedure ReleaseWindow; virtual; abstract;
-  end;
-
   TGuiToolWindow = class(TGuiDialog)
   private
     FAllowedEdges: TGuiDockEdges;
-    FFloatScope: TGuiToolFloatScope;
-    FDesktopPeer: TGuiToolWindowPeer;
     FDockThickness: TGuiFloat;
     FFloatingSize: TGuiSize;
     FTracking, FDragging: Boolean;
     FStartPoint, FGrabOffset: TGuiPoint;
     FStartBounds: TGuiRect;
     FStartAlign, FTarget, FLastDock: TGuiAlign;
-    procedure SetFloatScope(AValue: TGuiToolFloatScope);
-    function GetDesktopFloating: Boolean;
-    function RequestDesktop(const AOrigin: TGuiPoint): Boolean;
     procedure SetAllowedEdges(AValue: TGuiDockEdges);
     procedure SetDockThickness(AValue: TGuiFloat);
     procedure SetFloatingSize(const AValue: TGuiSize);
@@ -148,20 +159,16 @@ type
     function DragHandleAt(const APoint: TGuiPoint): Boolean;
     procedure MovePalette(const APoint: TGuiPoint; AContinueDrag: Boolean);
   protected
-    procedure SetParent(AParent: TGuiControl); override;
+    procedure SetFloatScope(AValue: TGuiToolFloatScope); override;
     procedure PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRect;
       const AFrameColor: TGuiColor); override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
-    function GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean;
-    procedure AttachDesktopPeer(APeer: TGuiToolWindowPeer);
+    function GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean; override;
     procedure PaintDockTargets(ACanvas: TGuiCanvas; AWorkspace: TGuiControl; ATarget: TGuiAlign);
     function WorkspaceContains(AWorkspace: TGuiControl; const APoint: TGuiPoint): Boolean;
     function DockEdgeAt(AWorkspace: TGuiControl; const APoint: TGuiPoint): TGuiAlign;
-    function IsTitleDragPoint(const APoint: TGuiPoint): Boolean;
-    property FloatScope: TGuiToolFloatScope read FFloatScope write SetFloatScope;
-    property DesktopFloating: Boolean read GetDesktopFloating;
     procedure DockTo(AEdge: TGuiAlign);
     procedure FloatAt(const APosition: TGuiPoint);
     procedure Arrange(const ABounds: TGuiRect); override;
@@ -174,17 +181,25 @@ type
     property FloatingSize: TGuiSize read FFloatingSize write SetFloatingSize;
   end;
 
+  TGuiDialogAnchor = class(TGuiControl)
+  public
+    function HostedDialog: TGuiDialog; virtual; abstract;
+  end;
+
   TGuiModalOverlay = class(TGuiPanel)
   private
     FDialog: TGuiDialog;
     FDimColor: TGuiColor;
+    function GetDialog: TGuiDialog;
   protected
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
+    procedure Remove(AControl: TGuiControl); override;
+    procedure Add(AControl: TGuiControl); override;
     class function CreateWithDialog(ADialog: TGuiDialog): TGuiModalOverlay;
     procedure Arrange(const ABounds: TGuiRect); override;
-    property Dialog: TGuiDialog read FDialog;
+    property Dialog: TGuiDialog read GetDialog;
     property DimColor: TGuiColor read FDimColor write FDimColor;
   end;
 
@@ -291,6 +306,11 @@ end;
 
 procedure TGuiDialog.Close(AModalResult: TGuiModalResult);
 begin
+  if Assigned(FDesktopPeer) then
+  begin
+    if FWindowMode <> gdwmEmbedded then Visible:=False;
+    FDesktopPeer.ReturnToWorkspace;
+  end;
   FModalResult:=AModalResult;
   FDragEdges:=0;
   if FWindowMode <> gdwmEmbedded then
@@ -324,6 +344,78 @@ begin
     Close(gmrCancel);
 end;
 
+function TGuiDialog.DispatchShortcut(var AEvent: TGuiEvent): Boolean;
+begin
+  Result:=inherited DispatchShortcut(AEvent);
+  { A focused child or its popup gets first refusal on Escape. }
+  if Result OR AEvent.Handled OR (AEvent.Kind <> gekKeyDown) OR (AEvent.KeyCode <> 27) OR
+    (AEvent.Modifiers <> []) OR NOT Assigned(FCancelButton) OR NOT Active then Exit;
+  HandleEvent(AEvent);
+  Result:=AEvent.Handled;
+end;
+
+procedure TGuiDialog.ArrangeButtons(AWidth: TGuiFloat);
+var
+  Desired: TGuiSize;
+  Panel, R: TGuiRect;
+  I, First: Integer;
+  RowStart, RowEnd, RowTop, RowStep, RightEdge: TGuiFloat;
+
+  procedure AlignRow(ALast: Integer);
+  var J: Integer;
+      Item: TGuiRect;
+  begin
+    for J:=First to ALast do
+      if FButtonPanel.Children[J].Visible then
+      begin
+        Item:=FButtonPanel.Children[J].Bounds;
+        Item.Left:=Item.Left + RightEdge - RowEnd;
+        Item.Top:=Item.Top + RowTop;
+        FButtonPanel.Children[J].Bounds:=Item;
+      end;
+  end;
+
+begin
+  FButtonPanel.Measure(GuiSize(AWidth, Bounds.Height), Desired);
+  Panel:=GuiRect(0, 0, AWidth, Max(38, Desired.Height));
+  if Desired.Width > 0 then Panel.Width:=Min(AWidth, Desired.Width);
+  GuiClampControlBounds(FButtonPanel, Panel);
+  Panel.Left:=Bounds.Width - Padding.Right - Panel.Width;
+  Panel.Top:=Bounds.Height - 12 - Panel.Height;
+  FButtonPanel.Arrange(Panel);
+  if NOT FButtonPanel.Visible OR (Desired.Width <= Panel.Width) OR (FButtonPanel.Orientation <> goHorizontal) then Exit;
+
+  { Split the stack at button boundaries. Keep the requested widths intact across resizes. }
+  RightEdge:=Panel.Width - FButtonPanel.Padding.Right;
+  RowStep:=Panel.Height - FButtonPanel.Padding.Top - FButtonPanel.Padding.Bottom + FButtonPanel.Spacing;
+  RowTop:=0;
+  First:=-1;
+  RowEnd:=0;
+  RowStart:=0;
+  for I:=0 to FButtonPanel.ChildCount - 1 do
+    if FButtonPanel.Children[I].Visible then
+    begin
+      R:=FButtonPanel.Children[I].Bounds;
+      if (First >= 0) AND (R.Left + R.Width + FButtonPanel.Children[I].Margin.Right - RowStart >
+        RightEdge - FButtonPanel.Padding.Left) then
+      begin
+        AlignRow(I - 1);
+        RowTop:=RowTop + RowStep;
+        First:=-1;
+      end;
+      if First < 0 then
+      begin
+        First:=I;
+        RowStart:=R.Left - FButtonPanel.Children[I].Margin.Left;
+      end;
+      RowEnd:=R.Left + R.Width + FButtonPanel.Children[I].Margin.Right;
+    end;
+  if First >= 0 then AlignRow(FButtonPanel.ChildCount - 1);
+  Panel.Top:=Panel.Top - RowTop;
+  Panel.Height:=Panel.Height + RowTop;
+  FButtonPanel.Bounds:=Panel;
+end;
+
 procedure TGuiDialog.Arrange(const ABounds: TGuiRect);
 var
   ChildBounds: TGuiRect;
@@ -340,20 +432,19 @@ begin
   end;
   ChildBounds:=GuiRect(Padding.Left, Padding.Top, Bounds.Width - Padding.Left - Padding.Right,
     Bounds.Height - Padding.Top - Padding.Bottom);
+  ArrangeButtons(Max(0, ChildBounds.Width));
+  if FButtonPanel.Visible then
+    ChildBounds.Height:=Max(0, ChildBounds.Height - (FButtonPanel.Bounds.Height - 38));
   GuiClampControlBounds(FClientPanel, ChildBounds);
   FClientPanel.Bounds:=ChildBounds;
   FClientPanel.Arrange(ChildBounds);
-
-  ChildBounds:=GuiRect(Bounds.Width - Padding.Right - 224, Bounds.Height - 50, 224, 38);
-  GuiClampControlBounds(FButtonPanel, ChildBounds);
-  FButtonPanel.Bounds:=ChildBounds;
-  FButtonPanel.Arrange(ChildBounds);
 
   CompleteArrange;
 end;
 
 procedure TGuiDialog.SetWindowMode(AValue: TGuiDialogWindowMode);
 begin
+  if (AValue = gdwmEmbedded) AND Assigned(FDesktopPeer) then FDesktopPeer.ReturnToWorkspace;
   if (AValue = gdwmEmbedded) AND (FWindowState <> gdsNormal) then SetWindowState(gdsNormal);
   FWindowMode:=AValue;
   FDragEdges:=0;
@@ -482,6 +573,12 @@ begin
   Activate;
 end;
 
+procedure TGuiDialog.PlaceAt(const ABounds: TGuiRect);
+begin
+  FUserPlaced:=True;
+  Arrange(ABounds);
+end;
+
 function TGuiDialog.HasUserPlacement: Boolean;
 begin
   Result:=FUserPlaced;
@@ -541,7 +638,7 @@ begin
 end;
 
 procedure TGuiDialog.HandleEvent(var AEvent: TGuiEvent);
-var R: TGuiRect;
+var R, Area: TGuiRect;
 DX, DY, W, H: TGuiFloat;
 ButtonIndex: Integer;
 begin
@@ -605,6 +702,17 @@ begin
     begin
       R.Left:=R.Left + DX;
       R.Top:=R.Top + DY;
+      if (FFloatScope = gtfsDesktop) AND NOT DesktopFloating AND Assigned(Parent) AND (FWindowState = gdsNormal) then
+      begin
+        Area:=Parent.AbsoluteBounds;
+        if (R.Left < 0) OR (R.Top < 0) OR (R.Left + R.Width > Area.Width) OR (R.Top + R.Height > Area.Height) then
+          if RequestDesktop(GuiPoint(AbsoluteBounds.Left - Bounds.Left + R.Left, AbsoluteBounds.Top - Bounds.Top + R.Top)) then
+          begin
+            FDragEdges:=0;
+            AEvent.Handled:=True;
+            Exit;
+          end;
+      end;
     end
     else
     begin
@@ -628,8 +736,7 @@ begin
       R.Left:=EnsureRange(R.Left, 0, Max(0, Parent.Bounds.Width - R.Width));
       R.Top:=EnsureRange(R.Top, 0, Max(0, Parent.Bounds.Height - R.Height));
     end;
-    FUserPlaced:=True;
-    Arrange(R);
+    PlaceAt(R);
     AEvent.Handled:=True;
     Exit;
   end;
@@ -662,6 +769,7 @@ end;
 procedure TGuiDialog.PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRect;
   const AFrameColor: TGuiColor);
 begin
+  if (WindowMode <> gdwmEmbedded) AND NOT DesktopFloating then PaintPopupShadow(ACanvas, ARect);
   ACanvas.DrawSurface(Style.Background, ARect, Style.CornerRadius);
   DrawControlBorder(ACanvas, ARect, AFrameColor);
 end;
@@ -759,7 +867,7 @@ begin
 
   if FButtonPanel.Visible then
   begin
-    SeparatorRect:=GuiRect(Rect.Left, Rect.Top + Rect.Height - 62, Rect.Width, 1);
+    SeparatorRect:=GuiRect(Rect.Left, Rect.Top + FButtonPanel.Bounds.Top - 12, Rect.Width, 1);
     ACanvas.FillRect(SeparatorRect, Style.BorderColor);
   end;
 end;
@@ -778,9 +886,41 @@ begin
   DockTo(gaTop);
 end;
 
-function TGuiToolWindow.GetDesktopFloating: Boolean;
+function TGuiDialog.GetDesktopFloating: Boolean;
 begin
   Result:=Assigned(FDesktopPeer);
+end;
+
+function TGuiDialog.FloatOnDesktop: Boolean;
+var
+  R: TGuiRect;
+begin
+  if DesktopFloating then Exit(True);
+  R:=AbsoluteBounds;
+  Result:=RequestDesktop(GuiPoint(R.Left, R.Top));
+end;
+
+procedure TGuiDialog.ReturnToWorkspace;
+begin
+  if Assigned(FDesktopPeer) then FDesktopPeer.ReturnToWorkspace;
+end;
+
+function TGuiDialog.GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean;
+var
+  R: TGuiRect;
+begin
+  Result:=FDragEdges = 16;
+  AStartAlign:=Align;
+  AStartBounds:=FDragBounds;
+  R:=AbsoluteBounds;
+  AOffset:=GuiPoint(FDragPoint.X - R.Left + Bounds.Left - FDragBounds.Left,
+    FDragPoint.Y - R.Top + Bounds.Top - FDragBounds.Top);
+end;
+
+procedure TGuiDialog.SetFloatScope(AValue: TGuiToolFloatScope);
+begin
+  FFloatScope:=AValue;
+  if (AValue = gtfsWorkspace) AND Assigned(FDesktopPeer) then FDesktopPeer.ReturnToWorkspace;
 end;
 
 function TGuiToolWindow.GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean;
@@ -791,12 +931,12 @@ begin
   AOffset:=FGrabOffset;
 end;
 
-procedure TGuiToolWindow.AttachDesktopPeer(APeer: TGuiToolWindowPeer);
+procedure TGuiDialog.AttachDesktopPeer(APeer: TGuiToolWindowPeer);
 begin
   FDesktopPeer:=APeer;
 end;
 
-procedure TGuiToolWindow.SetParent(AParent: TGuiControl);
+procedure TGuiDialog.SetParent(AParent: TGuiControl);
 begin
   if Assigned(FDesktopPeer) AND (AParent <> Parent) then FDesktopPeer.ReleaseWindow;
   inherited;
@@ -813,7 +953,7 @@ begin
   end;
 end;
 
-function TGuiToolWindow.RequestDesktop(const AOrigin: TGuiPoint): Boolean;
+function TGuiDialog.RequestDesktop(const AOrigin: TGuiPoint): Boolean;
 begin
   Result:=(FFloatScope = gtfsDesktop) AND Assigned(Context) AND Assigned(Context.OnDesktopFloat);
   if Result then Result:=Context.OnDesktopFloat(Self, AOrigin);
@@ -977,7 +1117,7 @@ begin
   else Result.Width:=Min(14, Result.Width);
 end;
 
-function TGuiToolWindow.IsTitleDragPoint(const APoint: TGuiPoint): Boolean;
+function TGuiDialog.IsTitleDragPoint(const APoint: TGuiPoint): Boolean;
 begin
   Result:=DragEdgesAt(APoint) = 16;
 end;
@@ -1177,6 +1317,32 @@ begin
   BorderColor:=GuiColor(0, 0, 0, 0);
   BackgroundColor:=GuiColor(0, 0, 0, 0);
   ClipChildren:=False;
+end;
+
+function TGuiModalOverlay.GetDialog: TGuiDialog;
+var
+  I: Integer;
+begin
+  Result:=FDialog;
+  if Assigned(Result) then Exit;
+  for I:=0 to ChildCount - 1 do
+    if Children[I] IS TGuiDialogAnchor then
+    begin
+      Result:=TGuiDialogAnchor(Children[I]).HostedDialog;
+      if Assigned(Result) then Exit;
+    end;
+end;
+
+procedure TGuiModalOverlay.Add(AControl: TGuiControl);
+begin
+  inherited;
+  if (FDialog = nil) AND (AControl IS TGuiDialog) then FDialog:=TGuiDialog(AControl);
+end;
+
+procedure TGuiModalOverlay.Remove(AControl: TGuiControl);
+begin
+  if FDialog = AControl then FDialog:=nil;
+  inherited;
 end;
 
 class function TGuiModalOverlay.CreateWithDialog(ADialog: TGuiDialog): TGuiModalOverlay;

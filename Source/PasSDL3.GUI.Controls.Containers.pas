@@ -153,6 +153,54 @@ type
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   end;
 
+  TGuiExpander = class(TGuiContainer)
+  private
+    FContent: TGuiTransparentPanel;
+    FHeaderActions: TGuiTransparentStackPanel;
+    FHeaderHeight, FContentHeight: TGuiFloat;
+    FExpanded, FAnimated, FAnimating, FDestroying: Boolean;
+    FAnimationDuration: Cardinal;
+    FStartTime: UInt64;
+    FProgress, FStartProgress: TGuiFloat;
+    FOnChange: TGuiNotifyEvent;
+    procedure CreateContent;
+    procedure CreateHeaderActions;
+    procedure SetExpanded(AValue: Boolean);
+    procedure SetAnimated(AValue: Boolean);
+    procedure SetAnimationDuration(AValue: Cardinal);
+    procedure SetHeaderHeight(AValue: TGuiFloat);
+    procedure SetContentHeight(AValue: TGuiFloat);
+    function FullContentHeight(AWidth: TGuiFloat): TGuiFloat;
+    procedure UpdateAnimation;
+    procedure SyncContent;
+  protected
+    function AnimationTime: UInt64; virtual;
+    procedure PaintSelf(ACanvas: TGuiCanvas); override;
+    procedure DoClick; override;
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    procedure Add(AControl: TGuiControl); override;
+    procedure Remove(AControl: TGuiControl); override;
+    procedure Clear; override;
+    function LayoutDirty: Boolean; override;
+    procedure Measure(const AAvailableSize: TGuiSize; out ADesiredSize: TGuiSize); override;
+    procedure Arrange(const ABounds: TGuiRect); override;
+    function HeaderRect: TGuiRect;
+    function HitTest(const APoint: TGuiPoint): TGuiControl; override;
+    procedure HandleEvent(var AEvent: TGuiEvent); override;
+    procedure Toggle;
+    property Content: TGuiTransparentPanel read FContent;
+    property HeaderActions: TGuiTransparentStackPanel read FHeaderActions;
+    property Expanded: Boolean read FExpanded write SetExpanded;
+    property HeaderHeight: TGuiFloat read FHeaderHeight write SetHeaderHeight;
+    property ContentHeight: TGuiFloat read FContentHeight write SetContentHeight;
+    property Animated: Boolean read FAnimated write SetAnimated;
+    property AnimationDuration: Cardinal read FAnimationDuration write SetAnimationDuration;
+    property Animating: Boolean read FAnimating;
+    property OnChange: TGuiNotifyEvent read FOnChange write FOnChange;
+  end;
+
   TGuiSplitter = class(TGuiControl)
   private
     FOrientation: TGuiOrientation;
@@ -999,6 +1047,348 @@ end;
 
 procedure TGuiTransparentStackPanel.PaintSelf(ACanvas: TGuiCanvas);
 begin
+end;
+
+constructor TGuiExpander.Create;
+begin
+  inherited Create;
+  CanFocus:=True;
+  TabStop:=True;
+  AutoSize:=True;
+  ClipChildren:=True;
+  FExpanded:=True;
+  FProgress:=1;
+  FHeaderHeight:=32;
+  FContentHeight:=-1;
+  FAnimationDuration:=160;
+  Bounds:=GuiRect(0, 0, 240, FHeaderHeight);
+  CreateHeaderActions;
+  CreateContent;
+end;
+
+procedure TGuiExpander.CreateHeaderActions;
+begin
+  FHeaderActions:=TGuiTransparentStackPanel.Create;
+  inherited Add(FHeaderActions);
+  FHeaderActions.Orientation:=goHorizontal;
+  FHeaderActions.Spacing:=4;
+  FHeaderActions.AutoSizeToContent:=False;
+  FHeaderActions.ClipChildren:=True;
+  FHeaderActions.SendToBack;
+end;
+
+procedure TGuiExpander.CreateContent;
+begin
+  FContent:=TGuiTransparentPanel.Create;
+  inherited Add(FContent);
+  FContent.ClipChildren:=True;
+  SyncContent;
+end;
+
+destructor TGuiExpander.Destroy;
+begin
+  FDestroying:=True;
+  inherited;
+end;
+
+procedure TGuiExpander.Add(AControl: TGuiControl);
+begin
+  FContent.Add(AControl);
+end;
+
+procedure TGuiExpander.Remove(AControl: TGuiControl);
+begin
+  if NOT Assigned(AControl) then Exit;
+  if FDestroying then inherited Remove(AControl)
+  else if AControl.Parent = FContent then FContent.Remove(AControl)
+  else if AControl.Parent = FHeaderActions then FHeaderActions.Remove(AControl)
+  else if AControl.Parent = Self then
+  begin
+    { Detaching one of the public panels must not leave a dangling reference. }
+    inherited Remove(AControl);
+    if AControl = FContent then CreateContent
+    else if AControl = FHeaderActions then CreateHeaderActions;
+  end;
+end;
+
+procedure TGuiExpander.Clear;
+begin
+  if FDestroying then inherited Clear
+  else
+  begin
+    FContent.Clear;
+    FHeaderActions.Clear;
+  end;
+end;
+
+procedure TGuiExpander.SetHeaderHeight(AValue: TGuiFloat);
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) OR (AValue <= 0) then
+    raise EArgumentException.Create('Expander header height must be positive');
+  if AValue = FHeaderHeight then Exit;
+  FHeaderHeight:=AValue;
+  InvalidateLayout;
+end;
+
+procedure TGuiExpander.SetContentHeight(AValue: TGuiFloat);
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) OR ((AValue < 0) AND (AValue <> -1)) then
+    raise EArgumentException.Create('Expander content height must be nonnegative or -1 for automatic sizing');
+  if AValue = FContentHeight then Exit;
+  FContentHeight:=AValue;
+  InvalidateLayout;
+end;
+
+function TGuiExpander.FullContentHeight(AWidth: TGuiFloat): TGuiFloat;
+var
+  I: Integer;
+  Child: TGuiControl;
+  Size: TGuiSize;
+  Docked: TGuiFloat;
+begin
+  if FContentHeight >= 0 then Exit(FContentHeight);
+  Result:=0;
+  Docked:=FContent.Padding.Top;
+  for I:=0 to FContent.ChildCount - 1 do
+  begin
+    Child:=FContent.Children[I];
+    if NOT Child.Visible then Continue;
+    Size:=GuiSize(Child.Bounds.Width, Child.Bounds.Height);
+    if Child.AutoSize then Child.Measure(GuiSize(AWidth, 0), Size);
+    if Child.Align IN [gaTop, gaBottom] then
+      Docked:=Docked + Child.Margin.Top + Size.Height + Child.Margin.Bottom
+    else
+      Result:=Max(Result, Child.Bounds.Top + Size.Height + Child.Margin.Bottom);
+  end;
+  Result:=Max(Result, Docked) + FContent.Padding.Bottom;
+end;
+
+function TGuiExpander.AnimationTime: UInt64;
+begin
+  Result:=TThread.GetTickCount64;
+end;
+
+procedure TGuiExpander.SyncContent;
+begin
+  FContent.Visible:=FExpanded OR FAnimating;
+  FContent.Enabled:=FExpanded AND NOT FAnimating;
+  InvalidateLayout;
+end;
+
+procedure TGuiExpander.UpdateAnimation;
+var
+  NowValue: UInt64;
+  Fraction: Double;
+begin
+  if NOT FAnimating then Exit;
+  NowValue:=AnimationTime;
+  Fraction:=1;
+  if FAnimated AND (NowValue >= FStartTime) then
+    Fraction:=Min(1.0, (NowValue - FStartTime) / FAnimationDuration);
+  if Fraction >= 1 then
+  begin
+    FProgress:=Ord(FExpanded);
+    FAnimating:=False;
+    SyncContent;
+  end
+  else
+  begin
+    Fraction:=Fraction * Fraction * (3 - 2 * Fraction);
+    FProgress:=FStartProgress + (Ord(FExpanded) - FStartProgress) * Fraction;
+  end;
+end;
+
+procedure TGuiExpander.SetAnimationDuration(AValue: Cardinal);
+begin
+  if AValue = 0 then raise EArgumentException.Create('Expander animation duration must be positive');
+  FAnimationDuration:=AValue;
+end;
+
+procedure TGuiExpander.SetAnimated(AValue: Boolean);
+begin
+  FAnimated:=AValue;
+  if NOT AValue then UpdateAnimation;
+end;
+
+procedure TGuiExpander.SetExpanded(AValue: Boolean);
+var
+  Guard: TControlGuard;
+begin
+  if FExpanded = AValue then Exit;
+  UpdateAnimation;
+  FExpanded:=AValue;
+  FAnimating:=FAnimated AND Visible AND (FProgress <> Ord(AValue));
+  if FAnimating then
+  begin
+    FStartProgress:=FProgress;
+    FStartTime:=AnimationTime;
+  end
+  else FProgress:=Ord(AValue);
+  SyncContent;
+
+  BeginGuard(Guard);
+  try
+    if NOT AValue then
+    begin
+      FContent.ClosePopups(nil);
+      if NOT Guard.Alive then Exit;
+      if Assigned(Context) AND Context.ControlContains(FContent, Context.PressedControl) then
+      begin
+        Context.CancelInput;
+        if NOT Guard.Alive then Exit;
+        if Assigned(Context) then Context.SetFocus(Self);
+      end
+      else if Assigned(Context) AND Context.ControlContains(FContent, Context.FocusedControl) then
+      begin
+        if NOT Context.SetFocus(Self) then Context.RestoreFocus;
+      end;
+    end;
+    if Guard.Alive AND Assigned(FOnChange) then FOnChange(Self);
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
+end;
+
+procedure TGuiExpander.Toggle;
+begin
+  Expanded:=NOT Expanded;
+end;
+
+procedure TGuiExpander.DoClick;
+var
+  Guard: TControlGuard;
+begin
+  if NOT Enabled then Exit;
+  BeginGuard(Guard);
+  try
+    Toggle;
+    if Guard.Alive then inherited DoClick;
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
+end;
+
+procedure TGuiExpander.HandleEvent(var AEvent: TGuiEvent);
+begin
+  if Enabled AND (AEvent.Kind = gekKeyDown) then
+  begin
+    case AEvent.KeyCode of
+      $40000050, $4000004F, 13, 32:
+      begin
+        AEvent.Handled:=True;
+        if AEvent.KeyRepeat then Exit;
+        case AEvent.KeyCode of
+          $40000050: Expanded:=False;
+          $4000004F: Expanded:=True;
+          else PerformClick;
+        end;
+        Exit;
+      end;
+    end;
+  end;
+  inherited;
+end;
+
+function TGuiExpander.LayoutDirty: Boolean;
+var
+  Ancestor: TGuiControl;
+begin
+  Result:=inherited LayoutDirty;
+  if Result OR NOT FAnimating then Exit;
+  { A hidden page will measure the elapsed transition when it becomes visible. }
+  Ancestor:=Self;
+  while Assigned(Ancestor) do
+  begin
+    if NOT Ancestor.Visible then Exit;
+    Ancestor:=Ancestor.Parent;
+  end;
+  Result:=True;
+end;
+
+procedure TGuiExpander.Measure(const AAvailableSize: TGuiSize; out ADesiredSize: TGuiSize);
+var
+  R: TGuiRect;
+begin
+  UpdateAnimation;
+  R:=Bounds;
+  R.Height:=FHeaderHeight;
+  if FProgress > 0 then R.Height:=R.Height + Round(FullContentHeight(AAvailableSize.Width) * FProgress);
+  GuiClampControlBounds(Self, R);
+  ADesiredSize:=GuiSize(R.Width, R.Height);
+end;
+
+procedure TGuiExpander.Arrange(const ABounds: TGuiRect);
+var
+  Size: TGuiSize;
+  W, H: TGuiFloat;
+begin
+  if NOT AutoSize OR (Align IN [gaClient, gaLeft, gaRight]) then UpdateAnimation;
+  Bounds:=ABounds;
+  FHeaderActions.Measure(GuiSize(ABounds.Width, FHeaderHeight), Size);
+  W:=Min(Size.Width, Max(0, ABounds.Width - 32));
+  H:=Min(Size.Height, FHeaderHeight);
+  FHeaderActions.Arrange(GuiRect(Max(0, ABounds.Width - W - 8), Round((FHeaderHeight - H) / 2), W, H));
+  { Keep the body at full size while the outer clip reveals it. }
+  H:=FullContentHeight(ABounds.Width);
+  if NOT AutoSize OR (Align IN [gaClient, gaLeft, gaRight]) then H:=Round(H * FProgress);
+  FContent.Arrange(GuiRect(0, FHeaderHeight, ABounds.Width, H));
+  CompleteArrange;
+end;
+
+function TGuiExpander.HeaderRect: TGuiRect;
+begin
+  Result:=AbsoluteBounds;
+  Result.Height:=Min(Result.Height, FHeaderHeight);
+end;
+
+function TGuiExpander.HitTest(const APoint: TGuiPoint): TGuiControl;
+begin
+  Result:=inherited HitTest(APoint);
+  if (Result = Self) AND NOT GuiRectContains(HeaderRect, APoint) then Result:=nil;
+end;
+
+procedure TGuiExpander.PaintSelf(ACanvas: TGuiCanvas);
+var
+  R, TextRect: TGuiRect;
+  States: TGuiControlVisualStates;
+  Ink: TGuiColor;
+  X, Y, C, S: TGuiFloat;
+begin
+  R:=HeaderRect;
+  if (R.Width <= 0) OR (R.Height <= 0) then Exit;
+  States:=[gcvsNormal];
+  if NOT Enabled then Include(States, gcvsDisabled)
+  else if Hovered then
+  begin
+    Include(States, gcvsHovered);
+    if Pressed then Include(States, gcvsPressed);
+  end;
+  ACanvas.PushClipRect(R);
+  try
+    ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), R, 0);
+    ACanvas.FillRect(GuiRect(R.Left, R.Top, R.Width, 1), Style.BorderColor);
+    if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, R, Style);
+    Ink:=GuiResolveTextColor(Style, States);
+    TextRect:=GuiInflateRect(R, GuiBoxLTRB(28, 0, FHeaderActions.Bounds.Width + 12, 0));
+    if TextRect.Width > 0 then
+    begin
+      ACanvas.PushClipRect(TextRect);
+      try
+        DrawControlText(ACanvas, Caption, TextRect, Ink, TextHorizontalAlign, gvtaCenter);
+      finally
+        ACanvas.PopClipRect;
+      end;
+    end;
+    X:=R.Left + 14;
+    Y:=R.Top + R.Height / 2;
+    S:=Sin(FProgress * Pi / 2);
+    C:=Cos(FProgress * Pi / 2);
+    Ink:=GuiMixColor(Ink, Style.DisabledTextColor, 0.4);
+    ACanvas.DrawLine(GuiPoint(X - 2 * C + 4 * S, Y - 2 * S - 4 * C), GuiPoint(X + 2 * C, Y + 2 * S), 1.5, Ink);
+    ACanvas.DrawLine(GuiPoint(X + 2 * C, Y + 2 * S), GuiPoint(X - 2 * C - 4 * S, Y - 2 * S + 4 * C), 1.5, Ink);
+  finally
+    ACanvas.PopClipRect;
+  end;
 end;
 
 constructor TGuiSplitter.Create;

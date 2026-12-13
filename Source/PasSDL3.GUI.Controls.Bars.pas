@@ -183,7 +183,7 @@ procedure TGuiStatusBar.PaintSelf(ACanvas: TGuiCanvas);
 var
   Rect: TGuiRect;
   GripRect: TGuiRect;
-  I: Integer;
+  I, J: Integer;
 begin
   Rect:=AbsoluteBounds;
   ACanvas.FillRect(Rect, Style.BackgroundColor);
@@ -193,12 +193,11 @@ begin
   if SizingGrip then
   begin
     for I:=0 to 2 do
-    begin
-      GripRect:=GuiRect(Rect.Left + Rect.Width - 6 - (I * 5), Rect.Top + Rect.Height - 6, 3, 3);
-      ACanvas.FillRect(GripRect, Style.BorderColor);
-      GripRect:=GuiRect(Rect.Left + Rect.Width - 6, Rect.Top + Rect.Height - 6 - (I * 5), 3, 3);
-      ACanvas.FillRect(GripRect, Style.BorderColor);
-    end;
+      for J:=0 to 2 - I do
+      begin
+        GripRect:=GuiRect(Rect.Left + Rect.Width - 7 - I * 4, Rect.Top + Rect.Height - 7 - J * 4, 2, 2);
+        ACanvas.FillRoundedRect(GripRect, 1, GuiMixColor(Style.BackgroundColor, Style.DisabledTextColor, 0.65));
+      end;
   end;
 end;
 

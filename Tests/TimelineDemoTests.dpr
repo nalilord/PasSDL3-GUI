@@ -30,6 +30,7 @@ var Context: TGuiContext;
     Demo: TTestLabTimeline;
     Zoom: TGuiSlider;
     Timeline: TGuiTimeline;
+    Edit: TGuiTimecodeEdit;
     I: Integer;
     Rect: TGuiRect;
     First, Second: Double;
@@ -42,13 +43,23 @@ begin
     Context.Root.Add(Demo);
     Zoom:=nil;
     Timeline:=nil;
+    Edit:=nil;
     for I:=0 to Demo.ChildCount - 1 do
     begin
       if Demo.Children[I] IS TGuiSlider then Zoom:=TGuiSlider(Demo.Children[I]);
+      if Demo.Children[I] IS TGuiTimecodeEdit then Edit:=TGuiTimecodeEdit(Demo.Children[I]);
       if Demo.Children[I] IS TGuiTimeline then Timeline:=TGuiTimeline(Demo.Children[I]);
     end;
     Check((Zoom <> nil) AND (Timeline <> nil), 'Exercise the actual Test Lab zoom controls');
     Context.UpdateLayout;
+    Check(Assigned(Edit) AND Edit.DropFrame, 'Timeline has a drop-frame timecode editor');
+    Edit.FrameNumber:=180;
+    Check((Timeline.PlayheadTime = 6006) AND (Edit.FrameNumber = 180), 'Frame to milliseconds round trip');
+    Timeline.PlayheadTime:=10010;
+    Check((Edit.FrameNumber = 300) AND (Edit.Milliseconds = 10010), 'Playhead updates timecode in frames');
+    Edit.FrameNumber:=1000000;
+    Check((Timeline.PlayheadTime = Timeline.Duration) AND (Abs(Edit.Milliseconds - Timeline.Duration) <= 17), 'Timecode follows clamped end');
+    Timeline.PlayheadTime:=6200;
     Rect:=Zoom.AbsoluteBounds;
     PointerEvent(Context, gekMouseDown, Rect.Left + 40, Rect.Top + Rect.Height / 2);
     First:=Timeline.PixelsPerSecond;

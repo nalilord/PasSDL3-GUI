@@ -30,21 +30,26 @@ type
   private
     FFontName: String;
     procedure DrawNineSlice(const ADrawable: TGuiDrawable; const ARect: TGuiRect);
-    procedure PaintRounded(const ARect: TGuiRect; ARadius, AWidth: TGuiFloat; const AColor, AEndColor: TGuiColor; AGradient: Boolean);
+    procedure PaintRounded(const ARect: TGuiRect; ARadius, AWidth: TGuiFloat; const AColor, AEndColor: TGuiColor;
+      AGradient: Boolean; ATail: TGuiFloat = 0);
   protected
     { Draw a standalone sprite whose filtered edges must stay inside its atlas region. }
     procedure DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); virtual;
   public
     property FontName: String read FFontName write FFontName;
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); virtual; abstract;
+    procedure FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor); virtual;
     procedure FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor); virtual;
     procedure DrawBorder(const ARect: TGuiRect; ABorderWidth: TGuiFloat; const AColor: TGuiColor); virtual; abstract;
     procedure DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor); virtual;
     procedure FillRoundedRect(const ARect: TGuiRect; ARadius: TGuiFloat; const AColor: TGuiColor); virtual;
     procedure FillRoundedGradient(const ARect: TGuiRect; ARadius: TGuiFloat; const ATop, ABottom: TGuiColor); virtual;
     procedure DrawRoundedBorder(const ARect: TGuiRect; ARadius, AWidth: TGuiFloat; const AColor: TGuiColor); virtual;
+    { A negative tail replaces the upper left corner, a positive one the upper right. }
+    procedure DrawBubble(const ARect: TGuiRect; ARadius, ATail: TGuiFloat; const AFill, ABorder: TGuiColor);
     procedure DrawSurface(const ADrawable: TGuiDrawable; const ARect: TGuiRect; ARadius: TGuiFloat); virtual;
     procedure DrawCheckMark(const ARect: TGuiRect; const AColor: TGuiColor); virtual;
+    procedure DrawResetArrow(const ARect: TGuiRect; const AColor: TGuiColor); virtual;
     procedure DrawChevron(const ARect: TGuiRect; const AColor: TGuiColor; AUp: Boolean = False); virtual;
     procedure DrawImage(ATexture: TGuiTexture; const ARect: TGuiRect); virtual; abstract;
     procedure DrawImagePart(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); virtual;
@@ -67,6 +72,25 @@ function GuiLayoutText(ACanvas: TGuiCanvas; const AText: String;
 implementation
 
 uses SysUtils, Math, PasSDL3.GUI.Text, PasSDL3.GUI.Grapheme;
+
+procedure TGuiCanvas.FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor);
+var X, Y, I: Integer;
+    T, D: Double;
+    C: TGuiColor;
+begin
+  if (Length(ARim) < 3) OR (ARadius < 1) then Exit;
+  for Y:=-Trunc(ARadius) to Trunc(ARadius) do
+    for X:=-Trunc(ARadius) to Trunc(ARadius) do
+    begin
+      D:=Hypot(X, Y) / ARadius;
+      if D > 1 then Continue;
+      T:=ArcTan2(Y, X) * Length(ARim) / (2 * Pi);
+      if T < 0 then T:=T + Length(ARim);
+      I:=Floor(T) MOD Length(ARim);
+      C:=GuiMixColor(ARim[I], ARim[(I + 1) MOD Length(ARim)], Frac(T));
+      FillRect(GuiRect(ACenter.X + X, ACenter.Y + Y, 1, 1), GuiMixColor(ACore, C, D));
+    end;
+end;
 
 procedure TGuiCanvas.FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor);
 var I, J, Row, Rows: Integer;
@@ -187,10 +211,12 @@ begin
   Result:=FontName;
 end;
 
-procedure TGuiCanvas.PaintRounded(const ARect: TGuiRect; ARadius, AWidth: TGuiFloat; const AColor, AEndColor: TGuiColor; AGradient: Boolean);
+procedure TGuiCanvas.PaintRounded(const ARect: TGuiRect; ARadius, AWidth: TGuiFloat; const AColor, AEndColor: TGuiColor;
+  AGradient: Boolean; ATail: TGuiFloat);
 var
   Row: Integer;
-  Y, H, Inset, InnerInset, InnerRadius, InnerY: TGuiFloat;
+  Y, H, Inset, InnerInset, InnerRadius, InnerY, TopHeight: TGuiFloat;
+  LEdge, REdge, LInner, RInner: TGuiFloat;
   RowColor: TGuiColor;
 
   function CurveInset(AY, AHeight, AR: TGuiFloat): TGuiFloat;
@@ -225,6 +251,7 @@ begin
   if (ARect.Width <= 0) OR (ARect.Height <= 0) OR ((AColor.A = 0) AND (AEndColor.A = 0)) then Exit;
   ARadius:=Max(0, Min(ARadius, Min(ARect.Width, ARect.Height) / 2));
   InnerRadius:=Max(0, ARadius - AWidth);
+  TopHeight:=Max(Max(ARadius, AWidth), Abs(ATail));
   Row:=0;
   RowColor:=AColor;
   while Row < Ceil(ARect.Height) do
@@ -232,20 +259,40 @@ begin
     Y:=ARect.Top + Row;
     H:=Min(1, ARect.Height - Row);
     { Batch straight middle sections; large panels cost only corner scanlines. }
-    if (NOT AGradient) AND (Row >= Ceil(Max(ARadius, AWidth))) AND
+    if (NOT AGradient) AND (Row >= Ceil(TopHeight)) AND
       (Row < Floor(ARect.Height - Max(ARadius, AWidth))) then
       H:=Floor(ARect.Height - Max(ARadius, AWidth)) - Row;
     if AGradient then RowColor:=GuiMixColor(AColor, AEndColor, Row / Max(1, ARect.Height - 1));
     Inset:=CurveInset(Row + H / 2, ARect.Height, ARadius);
+    LEdge:=Inset;
+    REdge:=Inset;
     InnerY:=Row + H / 2 - AWidth;
-    if (AWidth <= 0) OR (InnerY <= 0) OR
-      (InnerY >= ARect.Height - 2 * AWidth) OR (ARect.Width <= 2 * AWidth) then
-      Span(ARect.Left + Inset, ARect.Left + ARect.Width - Inset)
+    if (AWidth > 0) AND (InnerY > 0) AND (InnerY < ARect.Height - 2 * AWidth) AND (ARect.Width > 2 * AWidth) then
+      InnerInset:=AWidth + CurveInset(InnerY, ARect.Height - 2 * AWidth, InnerRadius)
+    else InnerInset:=-1;
+    LInner:=InnerInset;
+    RInner:=InnerInset;
+    if (ATail <> 0) AND (Row < TopHeight) then
+    begin
+      { The 45-degree edge meets the straight side at the tail depth.
+        Offset its inner edge along the normal to keep a uniform stroke. }
+      Inset:=Min(0, Row + H / 2 - Abs(ATail));
+      if ATail < 0 then
+      begin
+        LEdge:=Inset;
+        LInner:=Min(AWidth, Inset + AWidth * Sqrt(2));
+      end
+      else
+      begin
+        REdge:=Inset;
+        RInner:=Min(AWidth, Inset + AWidth * Sqrt(2));
+      end;
+    end;
+    if InnerInset < 0 then Span(ARect.Left + LEdge, ARect.Left + ARect.Width - REdge)
     else
     begin
-      InnerInset:=AWidth + CurveInset(InnerY, ARect.Height - 2 * AWidth, InnerRadius);
-      Span(ARect.Left + Inset, ARect.Left + InnerInset);
-      Span(ARect.Left + ARect.Width - InnerInset, ARect.Left + ARect.Width - Inset);
+      Span(ARect.Left + LEdge, ARect.Left + LInner);
+      Span(ARect.Left + ARect.Width - RInner, ARect.Left + ARect.Width - REdge);
     end;
     Inc(Row, Ceil(H));
   end;
@@ -272,6 +319,18 @@ begin
   else PaintRounded(ARect, ARadius, AWidth, AColor, AColor, False);
 end;
 
+procedure TGuiCanvas.DrawBubble(const ARect: TGuiRect; ARadius, ATail: TGuiFloat; const AFill, ABorder: TGuiColor);
+begin
+  if ATail = 0 then
+  begin
+    FillRoundedRect(ARect, ARadius, AFill);
+    DrawRoundedBorder(ARect, ARadius, 1, ABorder);
+    Exit;
+  end;
+  PaintRounded(ARect, ARadius, 0, AFill, AFill, False, ATail);
+  PaintRounded(ARect, ARadius, 1, ABorder, ABorder, False, ATail);
+end;
+
 procedure TGuiCanvas.DrawSurface(const ADrawable: TGuiDrawable; const ARect: TGuiRect; ARadius: TGuiFloat);
 begin
   { Only procedural colour surfaces are rounded. Images and nine-slice skins
@@ -291,6 +350,29 @@ begin
     GuiPoint(ARect.Left + ARect.Width, ARect.Top), 2, AColor);
 end;
 
+procedure TGuiCanvas.DrawResetArrow(const ARect: TGuiRect; const AColor: TGuiColor);
+var
+  X, Y, Radius: TGuiFloat;
+  Angle: Double;
+  Previous, Next: TGuiPoint;
+  I: Integer;
+begin
+  Radius:=Min(5, Min(ARect.Width, ARect.Height) / 2);
+  if Radius < 1 then Exit;
+  X:=ARect.Left + ARect.Width / 2;
+  Y:=ARect.Top + ARect.Height / 2;
+  Previous:=GuiPoint(X - Radius, Y);
+  for I:=1 to 18 do
+  begin
+    Angle:=Pi + I * (Pi * 1.65 / 18);
+    Next:=GuiPoint(X + Cos(Angle) * Radius, Y + Sin(Angle) * Radius);
+    DrawLine(Previous, Next, 1, AColor);
+    Previous:=Next;
+  end;
+  DrawLine(GuiPoint(X - Radius, Y - Radius * 0.8), GuiPoint(X - Radius, Y), 1, AColor);
+  DrawLine(GuiPoint(X - Radius, Y), GuiPoint(X - Radius * 0.2, Y), 1, AColor);
+end;
+
 procedure TGuiCanvas.DrawChevron(const ARect: TGuiRect; const AColor: TGuiColor; AUp: Boolean);
 var Y1, Y2: TGuiFloat;
 begin
@@ -301,8 +383,8 @@ begin
     Y1:=Y2;
     Y2:=ARect.Top;
   end;
-  DrawLine(GuiPoint(ARect.Left, Y1), GuiPoint(ARect.Left + ARect.Width / 2, Y2), 2, AColor);
-  DrawLine(GuiPoint(ARect.Left + ARect.Width / 2, Y2), GuiPoint(ARect.Left + ARect.Width, Y1), 2, AColor);
+  DrawLine(GuiPoint(ARect.Left, Y1), GuiPoint(ARect.Left + ARect.Width / 2, Y2), 1.4, AColor);
+  DrawLine(GuiPoint(ARect.Left + ARect.Width / 2, Y2), GuiPoint(ARect.Left + ARect.Width, Y1), 1.4, AColor);
 end;
 
 procedure TGuiCanvas.DrawNineSlice(const ADrawable: TGuiDrawable; const ARect: TGuiRect);

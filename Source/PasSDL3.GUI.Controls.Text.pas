@@ -114,11 +114,10 @@ type
     function CaretPixelX(AIndex: Integer): TGuiFloat;
     function CaretIndexFromPixelX(AX: TGuiFloat): Integer;
     procedure SelectWordAt(AIndex: Integer);
-    procedure DeleteSelection;
     function WordStart(AIndex: Integer): Integer;
     function WordEnd(AIndex: Integer): Integer;
     procedure MoveCaret(AIndex: Integer; AExtendSelection: Boolean);
-    procedure InsertText(const AText: String);
+    function PrepareText(const AValue: String): String;
     procedure DeleteBeforeCaret;
     procedure DeleteAtCaret;
     procedure DeleteWordBeforeCaret;
@@ -132,6 +131,8 @@ type
     function IsGraphemeBoundary(const AText: String;
       AIndex: Integer): Boolean;
     procedure AssignTextSilently(const AValue: String);
+    procedure ResetEditBuffer(const AValue: String);
+    procedure DeleteSelection;
     procedure RecordChange;
     procedure DoChange; virtual;
     procedure DoUserChange; virtual;
@@ -148,8 +149,10 @@ type
     procedure ClearSelection;
     procedure SetSelection(AAnchor, ACaret: Integer);
     procedure SelectAll;
+    procedure LoadText(const AValue: String); virtual;
     procedure CopySelectionToClipboard;
     procedure CutSelectionToClipboard;
+    function InsertText(const AText: String): Boolean;
     procedure PasteFromClipboard;
     procedure Undo;
     procedure Redo;
@@ -220,11 +223,16 @@ type
     function GetScrollThumbRect: TGuiRect;
     function ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
   protected
+    procedure SyncLinesFromText;
+    procedure FilterRows(var ARows: TGuiTextRows); virtual;
+    procedure InvalidateRows;
+    procedure PaintRowText(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; const AColor: TGuiColor); virtual;
     procedure DoChange; override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
     destructor Destroy; override;
+    procedure LoadText(const AValue: String); override;
     function AddLine(const AText: String): Integer;
     procedure ClearLines;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
@@ -463,6 +471,20 @@ begin
   SetLength(FHistory, 1);
 end;
 
+function TGuiEdit.PrepareText(const AValue: String): String;
+begin
+  Result:=NormalizeText(AValue);
+  if (FMaxLength > 0) AND (Length(Result) > FMaxLength) then
+    Result:=Copy(Result, 1, FGraphemes.Boundary(Result, FMaxLength));
+end;
+
+procedure TGuiEdit.LoadText(const AValue: String);
+begin
+  { A new binding must not inherit the previous document's caret or undo stack. }
+  CancelComposition;
+  ResetEditBuffer(PrepareText(AValue));
+end;
+
 procedure TGuiEdit.SetText(const AValue: String);
 begin
   if FText = AValue then
@@ -470,11 +492,7 @@ begin
 
   CancelComposition;
   SaveUndoSelection;
-  FText:=NormalizeText(AValue);
-
-  if (FMaxLength > 0) AND (Length(FText) > FMaxLength) then
-    FText:=Copy(FText, 1, FGraphemes.Boundary(FText, FMaxLength));
-
+  FText:=PrepareText(AValue);
   SetCaretIndex(FCaretIndex);
   ClearSelection;
   InvalidateTextMetrics;
@@ -831,13 +849,14 @@ begin
   MoveCaret(PointToCaretIndex(APoint),AExtend);
 end;
 
-procedure TGuiEdit.InsertText(const AText: String);
+function TGuiEdit.InsertText(const AText: String): Boolean;
 var
   InsertMap: TGuiGraphemeMap;
   TextToInsert: String;
   StartIndex, EndIndex, Available: Integer;
 begin
-  if FReadOnly then
+  Result:=False;
+  if FReadOnly OR NOT Enabled then
     Exit;
 
   if AText = '' then
@@ -858,6 +877,7 @@ begin
   if TextToInsert = '' then
     Exit;
 
+  CancelComposition;
   SaveUndoSelection;
   FText:=Copy(FText, 1, StartIndex) + TextToInsert + Copy(FText, EndIndex + 1, MaxInt);
   FCaretIndex:=StartIndex + Length(TextToInsert);
@@ -865,6 +885,7 @@ begin
     FCaretIndex:=FGraphemes.Next(FText, FCaretIndex);
   ClearSelection;
   InvalidateTextMetrics;
+  Result:=True;
   DoTextInserted;
 end;
 
@@ -1069,6 +1090,17 @@ begin
   InvalidateLayout;
 end;
 
+procedure TGuiEdit.ResetEditBuffer(const AValue: String);
+begin
+  AssignTextSilently(AValue);
+  SetSelection(0, 0);
+  FTextOffsetX:=0;
+  FHistoryIndex:=0;
+  SetLength(FHistory, 1);
+  FHistory[0].Text:=FText;
+  SaveUndoSelection;
+end;
+
 procedure TGuiEdit.SaveUndoSelection;
 begin
   if (Length(FHistory) > 0) AND (FHistory[FHistoryIndex].Text = FText) then
@@ -1150,8 +1182,7 @@ begin
   if NOT Enabled then
     Include(States, gcvsDisabled);
 
-  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Rect, Style.CornerRadius);
-  DrawControlBorder(ACanvas, Rect, GuiResolveBorderColor(Style, States));
+  PaintField(ACanvas, Rect, States);
 
   TextToDraw:=DisplayText;
   if (FComposition <> '') AND (FPasswordChar = #0) then
@@ -1455,7 +1486,7 @@ begin
   end;
 end;
 
-procedure TGuiMemo.DoChange;
+procedure TGuiMemo.SyncLinesFromText;
 begin
   if Assigned(FLines) AND (NOT FSyncLines) then
   begin
@@ -1467,6 +1498,22 @@ begin
       FSyncLines:=False;
     end;
   end;
+end;
+
+procedure TGuiMemo.LoadText(const AValue: String);
+begin
+  inherited;
+  SyncLinesFromText;
+  FScrollY:=0;
+  FTextOffsetX:=0;
+  FLastPaintCaret:=-1;
+  InvalidateRows;
+end;
+
+procedure TGuiMemo.DoChange;
+begin
+  SyncLinesFromText;
+  InvalidateRows;
   inherited DoChange;
 end;
 
@@ -1499,6 +1546,16 @@ begin
   InvalidateLayout;
 end;
 
+procedure TGuiMemo.FilterRows(var ARows: TGuiTextRows);
+begin
+end;
+
+procedure TGuiMemo.InvalidateRows;
+begin
+  FVisualValid:=False;
+  InvalidateLayout;
+end;
+
 procedure TGuiMemo.UpdateVisualRows(ACanvas: TGuiCanvas);
 var R: TGuiRect;
 FontKey: String;
@@ -1514,6 +1571,7 @@ begin
   FVisualRows:=GuiLayoutText(ACanvas,FText,Max(1,R.Width-1),FWordWrap);
   if FWordWrap AND (Length(FVisualRows)*Max(1,FLineHeight)>R.Height) then
     FVisualRows:=GuiLayoutText(ACanvas,FText,Max(1,ScrollContentRect(True).Width-1),True);
+  FilterRows(FVisualRows);
   FVisualText:=FText;
   FVisualFont:='';
   if Assigned(ACanvas) then FVisualFont:=FontKey;
@@ -1628,8 +1686,7 @@ begin
   States:=[gcvsNormal];
   if Focused then Include(States,gcvsFocused);
   if NOT Enabled then Include(States,gcvsDisabled);
-  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),AbsoluteBounds,Style.CornerRadius);
-  DrawControlBorder(ACanvas,AbsoluteBounds,GuiResolveBorderColor(Style,States));
+  PaintField(ACanvas, AbsoluteBounds, States);
   ACanvas.PushClipRect(R);
   try
     for I:=0 to High(FPreviewRows) do
@@ -1814,6 +1871,11 @@ begin
   Result:=GuiScrollOffsetFromThumbDelta(ADeltaY, TrackHeight, ThumbRect.Height, MaxScrollY);
 end;
 
+procedure TGuiMemo.PaintRowText(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; const AColor: TGuiColor);
+begin
+  DrawControlText(ACanvas, Copy(FText, ARow.StartIndex + 1, ARow.TextLength), ARect, AColor);
+end;
+
 procedure TGuiMemo.PaintSelf(ACanvas: TGuiCanvas);
 var
   I, StartIndex, StopIndex, Row: Integer;
@@ -1849,8 +1911,7 @@ begin
   States:=[gcvsNormal];
   if Focused then Include(States, gcvsFocused);
   if NOT Enabled then Include(States, gcvsDisabled);
-  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), AbsoluteBounds, Style.CornerRadius);
-  DrawControlBorder(ACanvas, AbsoluteBounds, GuiResolveBorderColor(Style, States));
+  PaintField(ACanvas, AbsoluteBounds, States);
   ACanvas.PushClipRect(Rect);
   try
     for I:=0 to High(FVisualRows) do
@@ -1867,8 +1928,7 @@ begin
           RightValue:=RightValue + 5;
         ACanvas.DrawDrawable(Style.Selection, GuiRect(LineRect.Left + LeftValue, LineRect.Top, Max(0, RightValue - LeftValue), Height));
       end;
-        DrawControlText(ACanvas, Copy(FText, StartIndex + 1, FVisualRows[I].TextLength), LineRect,
-          GuiResolveTextColor(Style, States), ghtaLeft, gvtaCenter);
+      PaintRowText(ACanvas, FVisualRows[I], LineRect, GuiResolveTextColor(Style, States));
     end;
     if Focused AND Enabled then
     begin
@@ -2333,8 +2393,8 @@ var
     ArrowStates:=States-[gcvsHovered,gcvsFocused];
     if FHotArrow=ADirection then Include(ArrowStates,gcvsHovered);
     if FRepeatDirection=ADirection then Include(ArrowStates,gcvsPressed);
-    ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,ArrowStates),ARect,Style.CornerRadius);
-    DrawControlBorder(ACanvas,ARect,GuiResolveBorderColor(Style,ArrowStates));
+    if (FHotArrow = ADirection) OR (FRepeatDirection = ADirection) then
+      ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, ArrowStates), GuiInflateRect(ARect, GuiBox(1)), Min(3, Style.CornerRadius));
   end;
 begin
   BoundsRect:=AbsoluteBounds;
@@ -2357,6 +2417,7 @@ begin
   inherited PaintSelf(ACanvas);
   PaintArrow(UpRect,1);
   PaintArrow(DownRect,-1);
+  ACanvas.FillRect(GuiRect(UpRect.Left, UpRect.Top + 3, 1, Max(0, BoundsRect.Height - 8)), Style.HoverBorderColor);
 
   GlyphRect:=GuiRect(UpRect.Left + (UpRect.Width / 2) - 4, UpRect.Top + (UpRect.Height / 2) - 2, 8, 4);
   ACanvas.DrawChevron(GlyphRect, GuiResolveTextColor(Style, States), True);

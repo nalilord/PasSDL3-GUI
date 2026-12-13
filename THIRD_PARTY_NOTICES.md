@@ -16,8 +16,10 @@ including the dual MPL 1.1/LGPL notice in `jedi.inc` and the HIDAPI notice in
 
 ## Unicode data
 
-Unicode conformance/reference data under `Tests/Unicode` is distributed under the
-Unicode License v3 included at `Tests/Unicode/LICENSE.txt`.
+Unicode data in `Tests/Unicode` and the generated grapheme tables and emoji
+catalogue in `Source` are distributed under the [Unicode License v3](Tests/Unicode/LICENSE.txt).
+The picker uses [Unicode 17 emoji keyboard data](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt).
+Copyright © 1991–2026 Unicode, Inc.
 
 ## Native SDL libraries
 

@@ -198,6 +198,8 @@ type
 
 implementation
 
+uses PasSDL3.GUI.Grapheme;
+
 type
   TGuiTabItems = class(TGuiIdentityStrings)
   private
@@ -687,7 +689,7 @@ begin
     if (Width=0) AND FAutoSizeTabs then
     begin
       if Length(FMeasuredWidths)=FItems.Count then Width:=FMeasuredWidths[I]
-      else Width:=Length(FItems[I])*8+24;
+      else Width:=High(GuiGraphemeBoundaries(FItems[I])) * 8 + 24;
     end;
     if Width=0 then Inc(Flexible)
     else

@@ -237,8 +237,83 @@ begin
   end;
 end;
 
+procedure TestLEDMatrix;
+var
+  Display: TGuiLEDMatrix;
+  Canvas: TProbeCanvas;
+  Glyph: TGuiLEDGlyph;
+  I, J, Bits: Integer;
+  Rejected: Boolean;
+begin
+  Display:=TGuiLEDMatrix.Create;
+  Canvas:=TProbeCanvas.Create;
+  try
+    Check((Display.TextColumns = 0) AND NOT Display.Overflow AND NOT Display.AutoScroll, 'Empty LED display');
+    for I:=33 to 126 do
+    begin
+      Glyph:=Display.GlyphRows(I);
+      Bits:=0;
+      for J:=0 to 6 do Bits:=Bits OR Glyph[J];
+      if (Bits = 0) OR (Bits > 31) then raise Exception.Create('Invalid LED glyph ' + IntToStr(I));
+    end;
+    Check(True, 'Every printable ASCII symbol fits a five by seven cell');
+    Glyph:=Display.GlyphRows(Ord('A'));
+    Check((Glyph[0] = 14) AND (Glyph[3] = 31) AND (Glyph[6] = 17), 'Uppercase A has a crossbar');
+    Glyph:=Display.GlyphRows(Ord('a'));
+    Check(Glyph[0] = 0, 'Lowercase letters use their own glyphs');
+    Display.ColumnCount:=11;
+    Display.Text:='AB';
+    Check((Display.TextColumns = 11) AND NOT Display.Overflow, 'Text has one spacer column between glyphs');
+    Display.Caption:='ABC';
+    Check(Display.Overflow AND (Display.TextColumns = 17), 'Changing Caption rebuilds the column cache');
+    Display.Text:=String(UTF8Encode(UnicodeString('e' + #$0301 + #$D83D#$DC69#$200D#$D83D#$DCBB)));
+    Check(Display.TextColumns = 11, 'Combining marks and joined emoji each stay with their grapheme');
+    Display.Text:='';
+    Display.Glow:=0;
+    Display.ShowInactive:=False;
+    Display.Paint(Canvas);
+    Check((Display.TextColumns = 0) AND (Canvas.Dots = 0), 'Clearing the matrix removes previous glyphs');
+    Display.Text:='A';
+    Canvas.Reset;
+    Display.Paint(Canvas);
+    Check(Canvas.Dots = 18, 'Only lit LEDs are painted for the letter A');
+    Display.LampTest:=True;
+    Canvas.Reset;
+    Display.Paint(Canvas);
+    Check(Canvas.Dots = 77, 'Lamp test lights every LED including the spacer');
+    for I:=0 to 32 do
+    begin
+      Display.Bounds:=GuiRect(0, 0, I, I);
+      Display.Paint(Canvas);
+    end;
+    Check(Canvas.Depth = 0, 'Tiny matrices balance clipping');
+    for I:=0 to 6 do
+    begin
+      Rejected:=False;
+      try
+        case I of
+          0: Display.ColumnCount:=0;
+          1: Display.ColumnCount:=1025;
+          2: Display.Glow:=NaN;
+          3: Display.DotSize:=0;
+          4: Display.Brightness:=1.1;
+          5: Display.ScrollSpeed:=-1;
+          6: Display.Text:=StringOfChar('x', 4097);
+        end;
+      except
+        on E: EArgumentException do Rejected:=True;
+      end;
+      Check(Rejected, 'LED matrix rejects invalid value ' + IntToStr(I));
+    end;
+  finally
+    Canvas.Free;
+    Display.Free;
+  end;
+end;
+
 begin
   try
+    TestLEDMatrix;
     TestDisplays;
     WriteLn('Segment display tests passed.');
   except

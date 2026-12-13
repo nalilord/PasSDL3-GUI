@@ -16,8 +16,19 @@ type
     FLayers: TGuiImageListBox;
     FScenePicker: TGuiImageComboBox;
     FResources: TGuiResourceCatalog;
-    FStatus, FGeometry: TGuiLabel;
+    FStatus, FEmpty: TGuiLabel;
+    FInspector: TGuiPropertyInspector;
+    FCaptionEdit: TGuiEdit;
+    FX, FY, FWidth, FHeight, FOpacity: TGuiNumericEdit;
+    FTextColor, FFill, FBorder: TGuiColorPicker;
+    FImageMode: TGuiSegmentedButton;
+    FVisibleSwitch, FLockedSwitch: TGuiToggleSwitch;
+    FBoundID: Int64;
+    FWriting: Boolean;
     FGrid, FSnap, FReadOnly: TGuiCheckBox;
+    procedure BuildInspector;
+    procedure BindProperties(AElement: TGuiDesignerElement);
+    procedure PropertyChanged(Sender: TGuiControl);
     procedure AddButton(const ACaption: String; AX, AY, AWidth: Single; ATag: Integer);
     procedure Command(Sender: TGuiControl);
     procedure Changed(Sender: TGuiControl);
@@ -34,6 +45,7 @@ type
     procedure PopulateTalk(ASurface: TGuiDesignerSurface);
   public
     constructor CreateWithResources(AResources: TGuiResourceCatalog);
+    property Inspector: TGuiPropertyInspector read FInspector;
     property ScenePicker: TGuiImageComboBox read FScenePicker;
     property ActiveSurface: TGuiDesignerSurface read FDesigner;
     property Layers: TGuiImageListBox read FLayers;
@@ -103,11 +115,11 @@ begin
   LabelControl:=TGuiLabel.Create;
   LabelControl.Caption:='Scene';
   LabelControl.FontName:='inspector-heading';
-  LabelControl.Bounds:=GuiRect(707, 38, 48, 34);
+  LabelControl.Bounds:=GuiRect(677, 38, 48, 34);
   Add(LabelControl);
   FScenePicker:=TGuiImageComboBox.Create;
   FScenePicker.Name:='Scene picker';
-  FScenePicker.Bounds:=GuiRect(757, 38, 215, 34);
+  FScenePicker.Bounds:=GuiRect(727, 38, 245, 34);
   FScenePicker.FontName:='inspector';
   FScenePicker.DetailFontName:='scene-detail';
   FScenePicker.ActionCaption:='+ New scene';
@@ -117,20 +129,20 @@ begin
   LabelControl:=TGuiLabel.Create;
   LabelControl.Caption:='LAYERS';
   LabelControl.FontName:='inspector-heading';
-  LabelControl.Bounds:=GuiRect(707, 78, 130, 22);
+  LabelControl.Bounds:=GuiRect(677, 76, 130, 22);
   Add(LabelControl);
   LabelControl:=TGuiLabel.Create;
   LabelControl.Caption:='top = front';
   LabelControl.FontName:='inspector';
   LabelControl.StyleClass:='Muted';
   LabelControl.TextHorizontalAlign:=ghtaRight;
-  LabelControl.Bounds:=GuiRect(850, 78, 116, 22);
+  LabelControl.Bounds:=GuiRect(850, 76, 116, 22);
   Add(LabelControl);
   FLayers:=TGuiImageListBox.Create;
   FLayers.FontName:='inspector';
   FLayers.Name:='Layer list';
-  FLayers.Bounds:=GuiRect(702, 102, 270, 218);
-  FLayers.ItemHeight:=34;
+  FLayers.Bounds:=GuiRect(672, 100, 300, 132);
+  FLayers.ItemHeight:=32;
   FLayers.AddColumn(gicVisibility, 22);
   FLayers.AddColumn(gicLock, 22);
   FLayers.AddColumn(gicImage, 58);
@@ -142,31 +154,28 @@ begin
   FLayers.OnReorder:=ReorderLayer;
   FLayers.OnSelect:=SelectLayer;
   Add(FLayers);
-  AddButton('Forward', 702, 326, 130, 10);
-  AddButton('Backward', 838, 326, 134, 11);
-  AddButton('Lock / unlock', 702, 356, 270, 12);
-  AddButton('Hide selected', 702, 386, 130, 13);
-  AddButton('Show all', 838, 386, 134, 14);
-  AddButton('Toggle overlap guard', 702, 416, 270, 15);
-  FGeometry:=TGuiLabel.Create;
-  FGeometry.Bounds:=GuiRect(702, 442, 270, 26);
-  FGeometry.FontName:='inspector';
-  Add(FGeometry);
+  BuildInspector;
+  AddButton('Forward', 0, 416, 74, 10);
+  AddButton('Backward', 76, 416, 78, 11);
+  AddButton('Lock / unlock', 164, 416, 98, 12);
+  AddButton('Hide selected', 264, 416, 110, 13);
+  AddButton('Show all', 376, 416, 82, 14);
+  AddButton('Toggle overlap guard', 466, 416, 190, 15);
   FStatus:=TGuiLabel.Create;
-  FStatus.Bounds:=GuiRect(0, 432, 690, 22);
+  FStatus.Bounds:=GuiRect(4, 444, 650, 22);
   FStatus.FontName:='inspector';
   Add(FStatus);
   LabelControl:=TGuiLabel.Create;
-  LabelControl.Caption:='Drag from a ruler to add a guide. Drag a guide back to its ruler to remove it. Drag layer rows to change stacking order.';
+  LabelControl.Caption:='Drag guides from rulers. Drag layer rows to reorder. Select one layer to edit its properties.';
   LabelControl.FontName:='inspector';
   LabelControl.StyleClass:='Muted';
-  LabelControl.Bounds:=GuiRect(0, 469, 972, 22);
+  LabelControl.Bounds:=GuiRect(4, 469, 650, 22);
   Add(LabelControl);
   LabelControl:=TGuiLabel.Create;
-  LabelControl.Caption:='Shift+resize keeps aspect ratio. Alt bypasses snapping. Ctrl+wheel zooms; middle-drag pans; Escape cancels.';
+  LabelControl.Caption:='Shift+resize keeps aspect. Alt bypasses snapping. Ctrl+wheel zooms. Middle-drag pans.';
   LabelControl.FontName:='inspector';
   LabelControl.StyleClass:='Muted';
-  LabelControl.Bounds:=GuiRect(0, 493, 972, 22);
+  LabelControl.Bounds:=GuiRect(4, 493, 650, 22);
   Add(LabelControl);
   AddScene('Live', 0);
   AddScene('Talk', 1);
@@ -174,6 +183,163 @@ begin
   AddScene('Ending', 3);
   FScenePicker.OnSelect:=SelectScene;
   FScenePicker.SelectedIndex:=1;
+end;
+
+procedure TTestLabDesigner.BuildInspector;
+var
+  Section: TGuiExpander;
+begin
+  FInspector:=TGuiPropertyInspector.Create;
+  FInspector.Name:='Layer properties';
+  FInspector.Bounds:=GuiRect(672, 240, 300, 274);
+  FInspector.FontName:='inspector';
+  FInspector.LabelWidth:=60;
+  FInspector.RowHeight:=27;
+  Add(FInspector);
+  Section:=FInspector.AddSection('Appearance');
+  Section.FontName:='inspector-heading';
+  Section.Animated:=True;
+  FCaptionEdit:=FInspector.AddText(Section, 'caption', 'Caption', '');
+  FOpacity:=FInspector.AddNumber(Section, 'opacity', 'Opacity', 100, 0, 100, 1);
+  FOpacity.Suffix:='%';
+  FTextColor:=FInspector.AddColor(Section, 'textColor', 'Text', GuiColor(255, 255, 255));
+  FFill:=FInspector.AddColor(Section, 'fill', 'Fill', GuiColor(0, 0, 0));
+  FBorder:=FInspector.AddColor(Section, 'border', 'Border', GuiColor(0, 0, 0));
+  FImageMode:=FInspector.AddChoice(Section, 'imageMode', 'Image', ['Scale', 'Fit', 'Center', 'Tile'], 0);
+  FImageMode.Hint:='Scale stretches the image to the layer. Fit preserves its proportions.';
+  Section:=FInspector.AddSection('Transform');
+  Section.FontName:='inspector-heading';
+  Section.Animated:=True;
+  FX:=FInspector.AddNumber(Section, 'x', 'X', 0, -1000000, 1000000, 1);
+  FY:=FInspector.AddNumber(Section, 'y', 'Y', 0, -1000000, 1000000, 1);
+  FWidth:=FInspector.AddNumber(Section, 'width', 'Width', 100, 1, 1000000, 1);
+  FHeight:=FInspector.AddNumber(Section, 'height', 'Height', 80, 1, 1000000, 1);
+  Section:=FInspector.AddSection('Layer');
+  Section.FontName:='inspector-heading';
+  Section.Animated:=True;
+  FVisibleSwitch:=FInspector.AddBoolean(Section, 'visible', 'Visible', True);
+  FLockedSwitch:=FInspector.AddBoolean(Section, 'locked', 'Locked', False);
+  FInspector.OnChange:=PropertyChanged;
+  FEmpty:=TGuiLabel.Create;
+  FEmpty.FontName:='inspector';
+  FEmpty.StyleClass:='Muted';
+  FEmpty.TextHorizontalAlign:=ghtaCenter;
+  FEmpty.Bounds:=GuiRect(672, 254, 300, 48);
+  Add(FEmpty);
+end;
+
+procedure TTestLabDesigner.BindProperties(AElement: TGuiDesignerElement);
+var
+  NewSelection, Editable: Boolean;
+begin
+  FInspector.Visible:=Assigned(AElement);
+  FEmpty.Visible:=NOT FInspector.Visible;
+  if NOT Assigned(AElement) then
+  begin
+    FBoundID:=0;
+    FInspector.ClosePopups(nil);
+    if FDesigner.SelectedCount > 1 then FEmpty.Caption:='Select a single layer to edit properties'
+    else FEmpty.Caption:='Select a layer to edit properties';
+    Exit;
+  end;
+  NewSelection:=FBoundID <> AElement.ID;
+  FBoundID:=AElement.ID;
+  Editable:=NOT FDesigner.ReadOnly AND NOT AElement.Locked;
+  FInspector.BeginUpdate;
+  try
+    if NewSelection then
+    begin
+      FInspector.ClosePopups(nil);
+      FInspector.ScrollY:=0;
+    end;
+    FInspector.SetPropertyVisible('caption', AElement.Kind <> gdeImage);
+    FInspector.SetPropertyVisible('textColor', AElement.Kind <> gdeImage);
+    FInspector.SetPropertyVisible('fill', AElement.Kind <> gdeText);
+    FInspector.SetPropertyVisible('border', AElement.Kind <> gdeText);
+    FInspector.SetPropertyVisible('imageMode', (AElement.Kind <> gdeText) AND (AElement.Drawable.Kind <> gdkNone));
+    if NewSelection OR (FCaptionEdit.Text <> AElement.Caption) then FCaptionEdit.LoadText(AElement.Caption);
+    FOpacity.Value:=AElement.Opacity * 100;
+    FTextColor.SelectedColor:=AElement.TextColor;
+    FFill.SelectedColor:=AElement.Color;
+    FBorder.SelectedColor:=AElement.BorderColor;
+    FImageMode.SelectedIndex:=Ord(AElement.ImageMode);
+    FX.Value:=AElement.Bounds.Left;
+    FY.Value:=AElement.Bounds.Top;
+    FWidth.Value:=AElement.Bounds.Width;
+    FHeight.Value:=AElement.Bounds.Height;
+    FVisibleSwitch.Checked:=AElement.Visible;
+    FLockedSwitch.Checked:=AElement.Locked;
+    FInspector.SetPropertyEnabled('caption', Editable);
+    FInspector.SetPropertyEnabled('opacity', Editable);
+    FInspector.SetPropertyEnabled('textColor', Editable);
+    FInspector.SetPropertyEnabled('fill', Editable);
+    FInspector.SetPropertyEnabled('border', Editable);
+    FInspector.SetPropertyEnabled('imageMode', Editable);
+    FInspector.SetPropertyEnabled('x', Editable);
+    FInspector.SetPropertyEnabled('y', Editable);
+    FInspector.SetPropertyEnabled('width', Editable);
+    FInspector.SetPropertyEnabled('height', Editable);
+    FInspector.SetPropertyEnabled('visible', NOT FDesigner.ReadOnly);
+    FInspector.SetPropertyEnabled('locked', NOT FDesigner.ReadOnly);
+    if NewSelection then FInspector.CaptureDefaults;
+  finally
+    FInspector.EndUpdate;
+  end;
+end;
+
+procedure TTestLabDesigner.PropertyChanged(Sender: TGuiControl);
+var
+  Element, Values: TGuiDesignerElement;
+  R: TGuiRect;
+  Group: UInt64;
+begin
+  Element:=FDesigner.Model.FindElement(FBoundID);
+  if NOT Assigned(Element) OR NOT Element.Selected OR (FDesigner.SelectedCount <> 1) then Exit;
+  if FDesigner.ReadOnly OR (Element.Locked AND (Sender <> FLockedSwitch) AND (Sender <> FVisibleSwitch)) then
+  begin
+    BindProperties(Element);
+    Exit;
+  end;
+  if Sender = FLockedSwitch then
+  begin
+    FDesigner.SetElementLocked(Element, FLockedSwitch.Checked);
+    Exit;
+  end;
+  if Sender = FVisibleSwitch then
+  begin
+    FDesigner.SetElementVisible(Element, FVisibleSwitch.Checked);
+    Exit;
+  end;
+  Values:=Element.Clone;
+  try
+    R:=Element.Bounds;
+    if Sender = FX then R.Left:=FX.Value
+    else if Sender = FY then R.Top:=FY.Value
+    else if Sender = FWidth then R.Width:=FWidth.Value
+    else if Sender = FHeight then R.Height:=FHeight.Value
+    else if Sender = FOpacity then Values.Opacity:=FOpacity.Value / 100
+    else if Sender = FCaptionEdit then Values.Caption:=FCaptionEdit.Text
+    else if Sender = FTextColor then Values.TextColor:=FTextColor.SelectedColor
+    else if Sender = FFill then Values.Color:=FFill.SelectedColor
+    else if Sender = FBorder then Values.BorderColor:=FBorder.SelectedColor
+    else if Sender = FImageMode then Values.ImageMode:=TGuiDesignerImageMode(FImageMode.SelectedIndex);
+    Values.Bounds:=R;
+    Group:=0;
+    if Context IS TGuiContext then
+    begin
+      if (Context.PressedControl = Sender) AND ((Sender IS TGuiNumericEdit) OR (Sender IS TGuiColorPicker)) then
+        Group:=TGuiContext(Context).PointerPressRevision * 2
+      else if (Sender = FCaptionEdit) AND Sender.Focused then Group:=TGuiContext(Context).FocusRevision * 2 + 1;
+    end;
+    FWriting:=True;
+    try
+      if NOT FDesigner.TryApplyElementProperties(Element, Values, Group) then BindProperties(Element);
+    finally
+      FWriting:=False;
+    end;
+  finally
+    Values.Free;
+  end;
 end;
 
 procedure TTestLabDesigner.AddScene(const AName: String; APreset: Integer);
@@ -184,7 +350,7 @@ begin
   Surface.Visible:=False;
   Surface.Name:=AName + ' composition';
   Surface.FontName:='inspector';
-  Surface.Bounds:=GuiRect(0, 38, 690, 384);
+  Surface.Bounds:=GuiRect(0, 38, 660, 372);
   Surface.ShowRulers:=True;
   Surface.Tag:=APreset;
   Populate(Surface);
@@ -201,6 +367,8 @@ begin
     FDesigner.CancelEdit;
     FDesigner.Visible:=False;
   end;
+  { Element IDs are local to a scene. }
+  FBoundID:=0;
   FDesigner:=TGuiDesignerSurface(FScenePicker.Items.Objects[FScenePicker.SelectedIndex]);
   FDesigner.ShowGrid:=FGrid.Checked;
   if FSnap.Checked then FDesigner.SnapOptions:=[gdsGrid, gdsElements, gdsSurfaceEdges, gdsSurfaceCenter, gdsGuides]
@@ -308,29 +476,27 @@ var I, Selected, OldSelected: Integer;
     OldScroll: TGuiFloat;
     Element: TGuiDesignerElement;
 begin
-  Selected:=-1;
-  OldSelected:=FLayers.SelectedIndex;
-  OldScroll:=FLayers.ScrollY;
-  FLayers.OnSelect:=nil;
-  try
-    FLayers.Items.Clear;
-    for I:=FDesigner.Model.Count - 1 downto 0 do
-    begin
-      Element:=FDesigner.Model[I];
-      FLayers.AddItem(Element.Name);
-      if Element.Selected then Selected:=FDesigner.Model.Count - 1 - I;
-    end;
-    FLayers.SelectedIndex:=Selected;
-    if OldSelected = Selected then FLayers.ScrollY:=OldScroll;
-  finally
-    FLayers.OnSelect:=SelectLayer;
-  end;
-  FGeometry.Caption:='';
-  if (FDesigner.SelectedCount = 1) AND (Selected >= 0) then
+  if NOT FWriting then
   begin
-    Element:=FDesigner.Model[FDesigner.Model.Count - 1 - Selected];
-    FGeometry.Caption:=Format('X %.0f  Y %.0f   /   %.0f x %.0f',
-      [Element.Bounds.Left, Element.Bounds.Top, Element.Bounds.Width, Element.Bounds.Height]);
+    Selected:=-1;
+    OldSelected:=FLayers.SelectedIndex;
+    OldScroll:=FLayers.ScrollY;
+    FLayers.OnSelect:=nil;
+    try
+      FLayers.Items.Clear;
+      for I:=FDesigner.Model.Count - 1 downto 0 do
+      begin
+        Element:=FDesigner.Model[I];
+        FLayers.AddItem(Element.Name);
+        if Element.Selected then Selected:=FDesigner.Model.Count - 1 - I;
+      end;
+      FLayers.SelectedIndex:=Selected;
+      if OldSelected = Selected then FLayers.ScrollY:=OldScroll;
+    finally
+      FLayers.OnSelect:=SelectLayer;
+    end;
+    if (FDesigner.SelectedCount = 1) AND (Selected >= 0) then BindProperties(FDesigner.Model[FDesigner.Model.Count - 1 - Selected])
+    else BindProperties(nil);
   end;
   FStatus.Caption:=Format('%s    %.0f x %.0f     %d selected     Undo: %s     Redo: %s',
     [FScenePicker.Items[FScenePicker.SelectedIndex], FDesigner.SurfaceWidth, FDesigner.SurfaceHeight,
@@ -433,8 +599,13 @@ begin
       begin
         FDesigner.LoadFromFile(FileName);
         AttachCameraImages(FDesigner);
+        FBoundID:=0;
       end;
-      9: Populate(FDesigner);
+      9:
+      begin
+        Populate(FDesigner);
+        FBoundID:=0;
+      end;
       10: FDesigner.BringSelectedForward;
       11: FDesigner.SendSelectedBackward;
       12: if Selected <> nil then FDesigner.SetSelectedLocked(NOT Selected.Locked);

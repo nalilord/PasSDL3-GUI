@@ -20,8 +20,31 @@ fi
 projects=(
   BaseImportTests
   ContainersImportTests
+  InspectorImportTests
   ImagesImportTests
   TextImportTests
+  SearchImportTests
+  NotificationsImportTests
+  TimecodeImportTests
+  CurvesImportTests
+  NodesImportTests
+  DataGridImportTests
+  HotkeysImportTests
+  TagsImportTests
+  BreadcrumbImportTests
+  CommandsImportTests
+  DatesImportTests
+  FontPickerImportTests
+  CodeImportTests
+  ChatImportTests
+  RichTextImportTests
+  KeyframesImportTests
+  WaveformImportTests
+  PadsImportTests
+  ColorWheelImportTests
+  GradientsImportTests
+  FilesImportTests
+  EmojiImportTests
   ButtonsImportTests
   ListsImportTests
   RangeImportTests

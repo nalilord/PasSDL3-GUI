@@ -1,18 +1,191 @@
-# PasSDL3-GUI developer and control guide
+# Developer guide
 
-This is the detailed behavior, integration, ownership, styling, and control
-reference. Start with the [repository overview](../README.md) for screenshots,
-requirements, and the shortest build path.
+[Overview](../README.md) · [Control index](CONTROLS.md) · [Gallery](GALLERY.md) · [Test Lab](../Examples/01_test_lab/README.md) · [Architecture](ARCHITECTURE.md)
 
-A native Pascal retained-mode GUI toolkit for SDL3 games, tools, menus, and HUDs.
-Controls are persistent objects owned by their parent. The API is not Dear ImGui's
-per-frame immediate-mode API.
+| Topic | Jump to |
+| --- | --- |
+| Getting started | [Build](#build-and-run) · [SDL loop and ownership](#integration-and-ownership) · [XML layouts](#xml-layouts) · [Verification](#verification) |
+| Presentation | [Themes](#styling) · [Images](#images-and-icons) · [Fonts](#fonts) · [Emoji fallback](#emoji-font-fallback) |
+| Workspace | [Layout](#layout-containers) · [Scrolling](#scrolling) · [Tabs](#tabs-and-pages) · [Menus](#menus) · [Toolbars](#icon-toolbars-and-tool-windows) · [Windows](#dialog-windows) · [Desktop floating](#desktop-floating) |
+| Input | [Buttons](#buttons-and-switches) · [Sliders](#sliders-and-knobs) · [Text](#text-fields) · [Numbers](#numeric-editor) · [Dates](#calendar-and-date-picker) · [Colours](#colour-picker) |
+| Content | [Lists](#list-boxes) · [Drag and drop](#drag-and-drop-between-controls) · [Combos](#combo-box-selection-and-navigation) · [Grid](#data-grid) · [Files](#file-browser) · [Code](#code-editor) · [Chat](#chat-box) |
+| Creative tools | [Inspector](#property-inspector) · [Designer](#composition-designer) · [Timeline](#timeline-and-track-editor) · [Keyframes](#keyframe-editor) · [Curves](#curve-editor) · [Nodes](#node-editor) · [Waveform](#waveform) |
+| Instruments | [Indicators](#indicators) · [Meters](#audio-level-meters) · [Segment displays](#segment-displays) · [LED matrix](#led-matrix) |
 
-The complete public facade exposes 70 visual control classes. See the
-[architecture and migration guide](ARCHITECTURE.md) for implementation owners,
-dependency rules, subclass/ownership contracts, and the public-field migration.
+## Build and run
+
+Start with the [repository setup](../README.md#quick-start) to fetch the binding
+submodule and install the native libraries. Both Delphi Win64 and FPC 3.2.2
+Linux64 use SDL3 and SDL3_ttf. The optional [XML loader](#xml-layouts) requires Delphi.
+
+`uses PasSDL3.GUI;` exposes the visual classes, context, public control enums
+and geometry, colour and style factories. The [public API test](../Tests/AllPublicApiTests.dpr)
+constructs all 101 visual classes through the facade. Import individual units
+for services such as themes and font rendering.
+
+### Basic Window
+
+For Delphi Win64 from WSL, set `BDS_VERSION` to your RAD Studio installation
+folder if it differs from `23.0`. Use `DCC64` and `DELPHI_LIB_WIN64` for custom paths.
+
+```sh
+bash build-wsl-generic.sh Examples/00_basic_window/BasicWindow.dpr Win64
+./Bin/Win64/BasicWindow.exe
+```
+
+Build the same example on Linux with FPC.
+
+```sh
+bash build-wsl-generic.sh Examples/00_basic_window/BasicWindow.dpr Linux64
+./Bin/Linux64/BasicWindow
+```
+
+`SOURCE_PATHS` defaults to `Source;Lib/SDL3/units`. Compiler and output overrides
+are documented in the [build helper](../build-wsl-generic.sh). Font lookup supports common
+Windows, Linux, and macOS locations; set `PASSDL3_GUI_FONT` to a font file to
+override it. An executable-local `font.ttf` is another fallback.
+
+Set `PASSDL3_GUI_EMOJI_FONT` separately to choose an [emoji face](#emoji-font-fallback).
+
+### Test Lab and other examples
+
+For a comprehensive interactive gallery, build
+[`Examples/01_test_lab/TestLab.dpr`](../Examples/01_test_lab/TestLab.dpr).
+The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 28 sections, manual checklists, automated scenarios, screenshots, and reports.
+
+```sh
+bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
+./Bin/Win64/TestLab.exe
+```
+
+The other examples are `Examples/02_shop_menu/ShopMenu.dpr` and
+`Examples/03_reactor_hud/ReactorHud.dpr`. Pass `-smoke-test` to render one frame
+and shut down. This exercises initialization, layout, rendering, and cleanup.
+
+## Integration and ownership
+
+Given a live SDL renderer, create a host with `TGuiSDL3Host.Create(Renderer)`.
+Add the controls to `Host.Context.Root`. For an existing context use
+`TGuiSDL3Host.Create(Renderer, Context)`. In either case, create the tree once.
+
+Derive custom widgets from `TGuiControl` or group their children in a
+`TGuiContainer`. The context creates a `TGuiLayerControl` per rendering layer.
+`Root` is the world layer. Use `Context.Layers[glkDialog]` for windows drawn
+above that content.
+
+For text, import `PasSDL3.GUI.Fonts` and `PasSDL3.GUI.Fonts.SDLTTF`. Keep the
+font renderer alive until the host is finished. This example assumes that
+`Renderer` belongs to the calling application.
+
+```pascal
+procedure RunUI(Renderer: PSDL_Renderer);
+var
+  Host: TGuiSDL3Host;
+  FontRenderer: TGuiSDLTTFFontRenderer;
+  Event: TSDL_Event;
+  Button: TGuiButton;
+begin
+  FontRenderer:=TGuiSDLTTFFontRenderer.Create(GuiDefaultFontFile, 16);
+  try
+    Host:=TGuiSDL3Host.Create(Renderer);
+    try
+      Host.FontRenderer:=FontRenderer;
+      Button:=TGuiButton.Create;
+      Host.Context.Root.Add(Button);
+      Button.Bounds:=GuiRect(16, 16, 180, 36);
+      Button.Caption:='Preview';
+      GuiApplyTheme(Host.Context.Root, GuiStudioTheme);
+      while True do
+      begin
+        while SDL_PollEvent(@Event) do
+        begin
+          if TSDL_EventType(Event.type_) = SDL_EVENT_QUIT then
+            Exit;
+          Host.ProcessEvent(Event);
+        end;
+        SDL_SetRenderDrawColor(Renderer, 32, 33, 36, 255);
+        SDL_RenderClear(Renderer);
+        Host.Render;
+        SDL_RenderPresent(Renderer);
+      end;
+    finally
+      Host.Free;
+    end;
+  finally
+    FontRenderer.Free;
+  end;
+end;
+```
+
+Include `SDL3`, `PasSDL3.GUI` and `PasSDL3.GUI.Theme` alongside the font units.
+The button demonstrates painting and focus. See [Basic Window](../Examples/00_basic_window/BasicWindow.dpr)
+for click handlers, window creation and shutdown.
+
+Forward SDL events to
+`Host.ProcessEvent`, then call `Host.Render` between your scene rendering and
+`SDL_RenderPresent`. `ProcessEvent` returns whether the translated GUI event was
+handled. The host does not clear or present your renderer.
+
+The host converts window input into rendering coordinates, processes resize and
+focus-loss events, and opens/closes connected gamepads. Give it original SDL
+events, not coordinates already converted by your application. Call `Host.Resize`
+with GUI-coordinate dimensions if you change render scale, viewport, or logical
+presentation independently of window resize events.
+
+The host manages SDL text-input activation for focused writable edits/memos.
+Set `Host.ManageTextInput := False` if your application manages text input itself.
+Include `PasSDL3.GUI.Clipboard.SDL3` to register the OS clipboard provider.
+
+- `Parent.Add(Child)` transfers ownership to that parent. `Remove` detaches
+  without freeing; `Clear` frees children. Freeing an attached child detaches it.
+- Detaching a subtree clears its context's focus, hover, capture, and modal
+  references. Detachment does not invoke application focus callbacks.
+- A host owns the context only when it created that context itself.
+- Font renderers, font collections, image textures, and the SDL renderer remain
+  caller-owned. Release cached fonts/collections before destroying the SDL
+  renderer. Call `Font.ClearCache` before destroying a renderer while retaining
+  the font object, or after modifying its native `Font` handle.
+- Controls keep local bounds relative to their parent. Assigning layout properties
+  is detected before layout/input/painting. For a nested update such as changing
+  only `Bounds.Width`, copy the record, modify it, and assign `Bounds` back; see
+  the [public-field migration](ARCHITECTURE.md#public-field-migration).
+
+## XML layouts
+
+Delphi applications can import [PasSDL3.GUI.Loader.XML](../Source/PasSDL3.GUI.Loader.XML.pas)
+and build a subtree with `LoadFromString` or `LoadFromFile`. FPC applications
+can construct the same controls directly in Pascal.
+
+```pascal
+procedure LoadSign(Host: TGuiSDL3Host);
+var
+  Loader: TGuiXmlLoader;
+begin
+  Loader:=TGuiXmlLoader.Create;
+  try
+    Loader.LoadFromString(
+      '<ledmatrix x="24" y="24" width="492" height="76" ' +
+      'text="STUDIO 04 ON AIR" autoScroll="true"/>', Host.Context.Root);
+  finally
+    Loader.Free;
+  end;
+end;
+```
+
+Supply a parent to transfer ownership or retain and free the returned root
+yourself. Use `OnControlCreated` to wire handlers after attributes and parent
+assignment, before the loader descends into child nodes. A load failure frees
+the partially built tree. Apply your theme after loading.
 
 ## List row sizing
+
+To build an expandable `TGuiTreeView`, insert the parent with
+`AddNode('Branch')` and its child with `AddNode('Leaf', 1)`. The second
+argument specifies depth. Read `SelectedIndex` in `OnSelect`.
+
+Use `TGuiItemTemplate` for a single composed row with `Title`, `Subtitle`,
+`DetailText` and `Icon`. Set `ShowSwatch` and `SwatchColor` to add a colour
+sample, or `Selected` to draw the highlighted state.
 
 List-based controls (`TGuiListBox`, `TGuiRadioGroup`, `TGuiCheckListBox`, and
 `TGuiSwitchListBox`) reject nonfinite `ItemHeight` values and clamp finite values
@@ -20,6 +193,11 @@ below one to one GUI unit. Changing row height immediately reconciles scrolling
 and reveals the selection without emitting a selection-change notification.
 
 ## Indicators
+
+For a single instrument reading, set `TGuiDialGauge.Value` and enable
+`ShowValue` to display the number. For a radar display, use
+`TGuiScope.AddMarker` with X, Y, colour, radius and label. Toggle
+`ShowSweep` to control the sweep. Try both in **Ranges & HUD**.
 
 `TGuiPageIndicator` displays a bounded window of page dots. Set `Count` and
 `SelectedIndex`, and handle `OnSelect` to synchronize it with your pages.
@@ -34,7 +212,7 @@ milliseconds and accepts the full Cardinal range (zero clamps to one). XML names
 `activityindicator` and `busyindicator` accept `animate` and `frameInterval`;
 malformed, negative, or overflowing intervals are rejected.
 
-Progress bars support determinate and marquee modes. XML accepts `minValue`,
+`TGuiProgressBar` supports determinate and marquee modes. XML accepts `minValue`,
 `maxValue`, `value`, `orientation` (horizontal/vertical), `reverse`, `showText`,
 `segmentCount`, `segmentGap`, `showTicks`, `tickCount`, `showThreshold`,
 `thresholdValue`, `marquee`, and `marqueeInterval`. Range/value properties reject
@@ -361,6 +539,74 @@ It also accepts `segmentThickness` and `digitSpacing`; set colours through code.
 The Test Lab's **Segment displays** page exposes the type, text, cell count,
 brightness, inactive bars, lamp test, and disabled state.
 
+## LED matrix
+
+`TGuiLEDMatrix` is a single-line sign in `PasSDL3.GUI.Controls.Displays`.
+Both aggregate units export the control, `TGuiLEDGlyph`, `TGuiLEDShape`,
+`glsRound` and `glsSquare`. The control draws each LED on the canvas and
+needs no font or image assets.
+
+```pascal
+Sign:=TGuiLEDMatrix.Create;
+Sign.Bounds:=GuiRect(20, 20, 492, 76);
+Sign.ColumnCount:=59;
+Sign.Text:='STUDIO 04 ON AIR';
+Sign.ActiveColor:=GuiColor(255, 171, 54);
+Sign.DotShape:=glsRound;
+Sign.AutoScroll:=True;
+Sign.ScrollSpeed:=12;
+Context.Root.Add(Sign);
+```
+
+The seven rows and `ColumnCount` columns share the same spacing. The grid
+fits inside `Padding`. Allow at least one logical unit per row and column
+to display the dots. Each glyph uses five columns plus a one-column space
+between neighbours. Ten characters therefore fit exactly in 59 columns.
+`TextColumns` reports the full width and `Overflow` indicates that the text
+exceeds the visible width. `Text` and `Caption` refer to the same string.
+
+| Property | Default | Behaviour |
+|---|---|---|
+| `ColumnCount` | 59 | 1–1024 visible columns |
+| `DotShape` | `glsRound` | Round or square LEDs |
+| `DotSize` | 0.76 | Fraction of the grid spacing, 0.1–1 |
+| `Brightness`, `Glow` | 1, 0.45 | Independent levels from 0 to 1 |
+| `ActiveColor`, `InactiveColor`, `DisplayColor` | Amber, dim amber, charcoal | Lit LEDs, unlit LEDs and panel |
+| `ShowInactive`, `LampTest` | True, False | Draw unlit dots or light the whole grid |
+| `AutoScroll` | False | Scroll only when the message overflows |
+| `ScrollSpeed` | 12 | 0.1–240 columns per second |
+
+Static text follows `TextHorizontalAlign` and clips on overflow. Set it to
+`ghtaLeft` to keep the start or `ghtaRight` to keep the end. The default is
+centred. With `AutoScroll` enabled, overflowing text moves left by whole
+columns and repeats after seven blank columns. Paint regularly to animate
+the sign. Call `RestartScroll` to return to the start on the next paint.
+
+The built-in alphabet covers printable ASCII, arrows, degree, heart, play
+and record symbols. Each grapheme uses its first Unicode scalar, with a
+question mark for unknown glyphs. Assign up to 4096 string code units via
+`Text`. To add a symbol, override `GlyphRows` in a descendant. For example,
+this adds a check mark. Each byte describes a row, with bit 4 on the left.
+
+```pascal
+function TStatusSign.GlyphRows(AScalar: Cardinal): TGuiLEDGlyph;
+const
+  CHECK_MARK: TGuiLEDGlyph = (0, 0, 1, 2, 20, 8, 0);
+begin
+  if AScalar = $2713 then Result:=CHECK_MARK
+  else Result:=inherited GlyphRows(AScalar);
+end;
+```
+
+The Delphi XML loader also accepts the display settings.
+
+```xml
+<ledmatrix width="492" height="76" columnCount="59" text="STUDIO 04 ON AIR"
+           dotShape="square" dotSize="0.8" textAlign="left" activeColor="#46E8AB"
+           inactiveColor="#152C25" displayColor="#0C0E11" brightness="1" glow="0.4"
+           showInactive="true" lampTest="false" autoScroll="true" scrollSpeed="12"/>
+```
+
 ## Composition designer
 
 `TGuiDesignerSurface` lives in `PasSDL3.GUI.Controls.Designer`, with its independently
@@ -386,7 +632,9 @@ independent of the control's on-screen size. Use `WorldToScreen`,
 `ScreenToWorld`, and their rectangle variants for overlays and inspectors.
 `ViewOffset` is in logical screen units; `Zoom` is limited to 0.01–32.
 `SurfaceRect`, `HandleRect`, and `HitTestDesigner` expose the painted geometry.
-Handles remain seven logical pixels wide at every zoom.
+Handles remain seven logical pixels wide at every zoom. The
+[layer binding example](#binding-a-designer-layer) shows how to apply property
+changes through the same undo history.
 
 | Input | Behavior |
 | --- | --- |
@@ -491,87 +739,17 @@ Surface attributes also include `zoom`, `offsetX/Y`, `showGrid`, `snapEnabled`,
 Set colors and media programmatically after loading. The Test Lab's toolbar,
 layer list, and persistence buttons are application code outside the control.
 
-## Build and run
-
-The examples use SDL3 and SDL3_ttf. Delphi Win64 and FPC 3.2.2 Linux64 are tested.
-The XML loader is an optional Delphi-only unit; it is not imported by the FPC
-umbrella unit. The Linux SDL libraries must be installed in the linker/runtime
-search path. Native DLLs/shared libraries are not committed; obtain them from the
-SDL and SDL_ttf releases and place them beside the executable.
-
-`uses PasSDL3.GUI;` exposes the control classes, context, public control enums,
-and geometry/color/style factories. Specialized subsystem functions can still
-be imported from their individual units. `Tests/PublicApiTests.dpr` intentionally
-imports no other framework unit and constructs all 23 standard-list controls.
-
-From WSL, using the supplied Delphi compiler setup:
-
-```sh
-bash build-wsl-generic.sh Examples/00_basic_window/BasicWindow.dpr Win64
-./Bin/Win64/BasicWindow.exe
-```
-
-On Linux:
-
-```sh
-bash build-wsl-generic.sh Examples/00_basic_window/BasicWindow.dpr Linux64
-./Bin/Linux64/BasicWindow
-```
-
-`SOURCE_PATHS` defaults to `Source;Lib/SDL3/units`. Compiler and output overrides
-are documented at the top of `build-wsl-generic.sh`. Font lookup supports common
-Windows, Linux, and macOS locations; set `PASSDL3_GUI_FONT` to a font file to
-override it. An executable-local `font.ttf` is another fallback.
-
-For a comprehensive interactive gallery, build
-[`Examples/01_test_lab/TestLab.dpr`](../Examples/01_test_lab/TestLab.dpr).
-The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 70-control
-coverage, manual checklists, automated scenarios, screenshots, and reports.
-
-```sh
-bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
-./Bin/Win64/TestLab.exe
-```
-
-The other examples are `Examples/02_shop_menu/ShopMenu.dpr` and
-`Examples/03_reactor_hud/ReactorHud.dpr`. Pass `-smoke-test` to render one frame
-and shut down. This exercises initialization, layout, rendering, and cleanup.
-
-## Integration and ownership
-
-Create a `TGuiContext`, add controls to `Context.Root`, and create a
-`TGuiSDL3Host` with your SDL renderer and that context. Forward SDL events to
-`Host.ProcessEvent`, then call `Host.Render` between your scene rendering and
-`SDL_RenderPresent`. `ProcessEvent` returns whether the translated GUI event was
-handled. The host does not clear or present your renderer.
-
-The host converts window input into rendering coordinates, processes resize and
-focus-loss events, and opens/closes connected gamepads. Give it original SDL
-events, not coordinates already converted by your application. Call `Host.Resize`
-with GUI-coordinate dimensions if you change render scale, viewport, or logical
-presentation independently of window resize events.
-
-The host manages SDL text-input activation for focused writable edits/memos.
-Set `Host.ManageTextInput := False` if your application manages text input itself.
-Include `PasSDL3.GUI.Clipboard.SDL3` to register the OS clipboard provider.
-
-- `Parent.Add(Child)` transfers ownership to that parent. `Remove` detaches
-  without freeing; `Clear` frees children. Freeing an attached child detaches it.
-- Detaching a subtree clears its context's focus, hover, capture, and modal
-  references. Detachment does not invoke application focus callbacks.
-- A host owns the context only when it created that context itself.
-- Font renderers, font collections, image textures, and the SDL renderer remain
-  caller-owned. Release cached fonts/collections before destroying the SDL
-  renderer. Call `Font.ClearCache` before destroying a renderer while retaining
-  the font object, or after modifying its native `Font` handle.
-- Controls keep local bounds relative to their parent. Assigning layout properties
-  is detected before layout/input/painting. For a nested update such as changing
-  only `Bounds.Width`, copy the record, modify it, and assign `Bounds` back; see
-  the [public-field migration](ARCHITECTURE.md#public-field-migration).
-
 ## Icon toolbars and tool windows
 
-Use `TGuiIconToolBar` for a strip of flat command buttons. Each tool has a name
+`TGuiToolBar` lays out children such as grouped `TGuiSpeedButton` controls
+and `TGuiSeparator` dividers. Use `TGuiCommandBar` for commands and `TGuiStatusBar` for
+a status line. To experiment with overflow and docking, open **Tabs & menus**,
+reduce the workspace width and drag the tool palette by its grip.
+
+![A floating editing palette with a selected tool and overflow menu button](images/test-lab-tools-studio.png)
+
+Use `TGuiIconToolBar` for a strip of flat command buttons. Its `AddTool`
+method returns a `TGuiToolButton`. Each tool has a name
 for its tooltip and overflow menu. Supply a built-in glyph or a `TGuiDrawable`
 from your icon atlas. A positive `GroupIndex` makes sibling tools mutually
 exclusive. Set `Checkable` for an independent toggle. The overflow menu invokes
@@ -602,7 +780,7 @@ workspace-local coordinates, or `DockTo` with an allowed edge.
 
 ### Desktop floating
 
-Each palette starts with `FloatScope = gtfsWorkspace`. Set
+Each dialog and tool palette starts with `FloatScope = gtfsWorkspace`. Set
 `Palette.FloatScope:=gtfsDesktop` to also allow a separate, borderless SDL
 utility window. Drag the grip across the workspace boundary and the palette
 follows the pointer onto the desktop while the button is held. Release to place
@@ -624,9 +802,34 @@ scope back to `gtfsWorkspace` recalls a detached palette. On compositors such
 as Wayland, desktop placement is compositor-controlled. The focused palette's
 Space/Enter shortcut and `DockTo` provide explicit redocking.
 
+For a windowed `TGuiDialog`, set `FloatScope:=gtfsDesktop` after choosing
+`WindowMode`. Drag a movable dialog by its title bar past its parent's edge
+to detach. Release over its original workspace to bring it back. A fixed or
+titleless dialog can use the same feature through a button or application command.
+
+```pascal
+Dialog.WindowMode:=gdwmResizable;
+Dialog.FloatScope:=gtfsDesktop;
+
+// Toggle the current placement of an existing dialog.
+if Dialog.DesktopFloating then Dialog.ReturnToWorkspace
+else Dialog.FloatOnDesktop;
+```
+
+`Dialog.FloatOnDesktop` opens at the dialog's current screen position and
+returns whether a desktop window is available. Use
+`Host.FloatOnDesktop(Dialog, GuiPoint(X, Y))` to choose another position.
+Setting `FloatScope:=gtfsWorkspace` recalls the dialog and disables further
+tear-off. Desktop placement requires a windowed dialog in its normal state
+with `Align = gaNone`. Modal dialogs keep their owner's input blocked while
+detached. Opening a newer modal temporarily hides blocked desktop dialogs so
+the newer modal stays reachable. Closing it reveals them again. Native close and the
+skinned dialog buttons deliver their usual `ModalResult` and `OnClose`
+through the original parent.
+
 Pass SDL events from **all** windows to `Host.ProcessEvent` and call
 `Host.Render` each frame. Handle the main window's close request by its ID.
-The host routes palette input and close events and presents its desktop peers.
+The host routes dialog and palette input and close events and presents its desktop peers.
 A desktop palette has its own focus and popup context. Closing it hides it
 and preserves its contents. Set `Visible:=True` to reopen it in the workspace.
 Destroying the original workspace also destroys its detached palettes.
@@ -634,10 +837,1073 @@ Destroying the original workspace also destroys its detached palettes.
 Drawing uses an offscreen target on the main renderer, then copies the pixels
 to the utility window. This preserves application textures, font caches and
 custom control rendering across detachment, with one surface readback per
-visible desktop palette per frame. When reapplying a theme by traversing the
-main control tree, also apply it to any detached palettes.
+visible desktop window per frame. When reapplying a theme by traversing the
+main control tree, also apply it to detached dialogs and palettes.
+
+## Property inspector
+
+`TGuiPropertyInspector` arranges editable values in a scrolling column with
+aligned labels and a reset arrow on each row. Import `PasSDL3.GUI` or
+`PasSDL3.GUI.Controls` for the whole API. The control itself lives in
+`PasSDL3.GUI.Controls.Inspector`.
+
+```pascal
+Inspector:=TGuiPropertyInspector.Create;
+Panel.Add(Inspector);
+Inspector.Bounds:=GuiRect(0, 0, 320, 240);
+Inspector.LabelWidth:=72;
+Inspector.RowHeight:=28;
+Section:=Inspector.AddSection('Appearance');
+Section.Animated:=True;
+Inspector.AddText(Section, 'caption', 'Caption', 'Title');
+Opacity:=Inspector.AddNumber(Section, 'opacity', 'Opacity', 100, 0, 100, 1);
+Opacity.Suffix:='%';
+Inspector.AddColor(Section, 'fill', 'Fill', GuiColor(29, 73, 90));
+Inspector.AddChoice(Section, 'mode', 'Image', ['Scale', 'Fit'], 0);
+Inspector.AddBoolean(Section, 'visible', 'Visible', True);
+Inspector.OnChange:=PropertyChanged;
+```
+
+Each section is a [TGuiExpander](#expanders). Collapsing it moves the
+following sections up. Keyboard focus scrolls the active editor into view.
+Use `SetPropertyVisible` to remove a row from the layout temporarily or
+`SetPropertyEnabled` to disable both its editor and reset action.
+
+| Method | Editor returned | Value |
+|---|---|---|
+| `AddText` | `TGuiEdit` | `Text` |
+| `AddNumber` | `TGuiNumericEdit` | `Value` within the supplied minimum and maximum |
+| `AddColor` | `TGuiColorPicker` | `SelectedColor` including alpha |
+| `AddChoice` | `TGuiSegmentedButton` | Zero-based `SelectedIndex` for a single choice |
+| `AddBoolean` | `TGuiToggleSwitch` | `Checked` |
+
+The inspector owns its sections and editors. To supply a preconfigured editor
+of one of these types, pass it unparented to `AddProperty`. The inspector uses
+the editor's `OnChange` to forward changes to `Inspector.OnChange`. The handler
+receives the **editor** as `Sender`, with the property key in `Sender.Name`.
+Keys must be nonempty and unique across sections, ignoring case.
+`FindEditor(Key)` and `ResetButton(Key)` return `nil` for unknown keys.
+
+`ResetProperty(Key)` invokes the same action as the arrow. The helper methods
+use the initial value as the default. A preconfigured numeric editor keeps
+its own `DefaultValue`. When binding a new object, call `BeginUpdate`, load
+the fields, then call `CaptureDefaults` to use the current values for future
+resets. Pair each update with `EndUpdate` in a `finally` block. Updates nest and
+suppress forwarded changes. For plain text, `TGuiEdit.LoadText` silently starts
+a fresh edit history so Undo cannot bring back the previous object's caption.
+
+The Delphi XML loader uses each editor's `name` as the key. An omitted
+`label` uses that key. Numeric rows accept an explicit `defaultValue`.
+
+```xml
+<propertyinspector labelWidth="72" rowHeight="28">
+  <expander caption="Appearance">
+    <edit name="caption" label="Caption" text="Title"/>
+    <numericedit name="opacity" label="Opacity" value="80" defaultValue="100" suffix="%"/>
+    <colorpicker name="fill" label="Fill" selectedColor="#1D495A"/>
+    <segmentedbutton name="mode" label="Image" items="Scale|Fit" selectedIndex="0"/>
+    <toggleswitch name="visible" label="Visible" checked="true"/>
+  </expander>
+</propertyinspector>
+```
+
+### Binding a designer layer
+
+[The Test Lab example](../Examples/01_test_lab/TestLab.Designer.pas) binds
+one selected layer at a time and captures defaults when the selection changes.
+For an undoable edit, clone the current element, modify its bounds, caption,
+opacity, colours or image mode, then call
+`Surface.TryApplyElementProperties(Element, Values, Group)`. Free the clone
+afterwards. Both IDs must match. A locked layer, read-only surface, unchanged
+values or a rejected move returns `False`. Use the separate layer commands
+for visibility and locking.
+
+Leave `Group` at zero for individual undo steps. Reuse a nonzero value for
+consecutive changes to one element during a drag or typing session, then use
+a new value for the next gesture. After undo or redo, look up the element
+again by ID because the surface restores a model snapshot.
+
+## Expanders
+
+`TGuiExpander` groups controls under a collapsible header. It is exported by
+`PasSDL3.GUI.Controls.Containers` and both public facades. The Studio inspector
+uses three expanders in a vertical stack inside a scroll box.
+
+```pascal
+Sections:=TGuiTransparentStackPanel.Create;
+Scroll.Add(Sections);
+Sections.Bounds:=GuiRect(0, 0, 360, 0);
+Sections.Spacing:=0;
+
+Audio:=TGuiExpander.Create;
+Sections.Add(Audio);
+Audio.Caption:='Audio configuration';
+Audio.Animated:=True;
+Audio.Content.Padding:=GuiBoxLTRB(0, 0, 0, 12);
+
+Channel:=TGuiEdit.Create;
+Audio.Add(Channel);
+Channel.Bounds:=GuiRect(12, 8, 220, 24);
+Channel.Text:='Channel 1';
+
+Reset:=TGuiButton.Create;
+Audio.HeaderActions.Add(Reset);
+Reset.Bounds:=GuiRect(0, 0, 60, 22);
+Reset.Caption:='Reset';
+Reset.OnClick:=ResetAudio;
+```
+
+`Add` places children in the owned `Content` panel. Body coordinates start
+just below the header. `HeaderActions` is a right-aligned horizontal stack.
+Give buttons a width and height and the stack positions them. Actions stay
+available when the section is closed and have their own click and focus
+behaviour. `Clear` frees the children in both panels.
+
+| Setting | Default | Behaviour |
+| --- | --- | --- |
+| `Expanded` | `True` | Change directly or call `Toggle`. Hidden controls keep their values. |
+| `HeaderHeight` | 32 | Positive height in logical GUI units. `HeaderRect` returns the absolute header bounds. |
+| `ContentHeight` | −1 | Measure visible children automatically. Set a nonnegative height for a fixed body, including a client-aligned child. |
+| `Animated` | `False` | Enable a smooth height transition and rotating chevron. Turning it off settles the section immediately. |
+| `AnimationDuration` | 160 | Positive duration in milliseconds. `Animating` reports a transition in progress. |
+
+Leave `AutoSize` enabled for vertical stacks or top- and bottom-aligned
+sections. The next layout pass moves neighbouring controls and recomputes
+the enclosing scroll range. A parent using absolute coordinates keeps
+siblings at their assigned positions. Keep painting during transitions.
+A second toggle reverses the motion from its current height.
+
+Click the caption or chevron, or press Space or Enter on the focused header.
+Left collapses and Right expands. Tab visits the header, its actions, and
+then the expanded fields. Collapsing closes body popups and moves focus from
+a body field to the header. The body ignores input during animation.
+`OnChange` fires once when the target state changes, including programmatic
+changes. `OnClick` reports header activation.
+
+The Delphi XML loader places ordinary children in the body. Wrap independent
+header controls in `headerActions`. Initial state is applied without animation.
+
+```xml
+<expander caption="Audio configuration" width="360" headerHeight="32"
+          contentHeight="44" expanded="false" animated="true" animationDuration="160">
+  <headerActions>
+    <button name="resetAudio" caption="Reset" width="60" height="22"/>
+  </headerActions>
+  <edit name="channel" x="12" y="8" width="220" height="24"/>
+</expander>
+```
+
+## Segmented buttons
+
+`TGuiSegmentedButton` joins equal-width choices into one Tab stop. Import
+`PasSDL3.GUI.Controls.Buttons` or either public facade. The strip uses the
+button theme, shares dividers, and rounds only the outer corners.
+
+```pascal
+TagChoice:=TGuiSegmentedButton.Create;
+Panel.Add(TagChoice);
+TagChoice.Bounds:=GuiRect(16, 16, 290, 20);
+TagChoice.AddItem('Good take');
+TagChoice.AddItem('Untagged');
+TagChoice.AddItem('Rejected');
+TagChoice.SelectedIndex:=1;
+TagChoice.OnChange:=TagChanged;
+```
+
+By default the first enabled item is selected. One choice stays selected
+while any item is enabled. Set `MultiSelect:=True` before adding items to
+start with an empty selection. Set `Selected[I]` to toggle individual choices.
+Switching back to single selection keeps the focused choice if selected,
+then prefers the first selected item, then the focused enabled item.
+
+| Input | Single selection | Multiple selection |
+| --- | --- | --- |
+| Press and release on the same segment | Select it | Toggle it |
+| Left / Up or Right / Down | Select the previous or next choice, wrapping at either end | Move focus only, with the same wrapping |
+| Home / End | Select the first or last enabled choice | Focus the first or last enabled choice |
+| Space / Enter | Activate the current choice | Toggle the focused choice |
+
+Indices start at zero. `SelectedIndex` reads the first selection or `-1` for
+none. Assigning an enabled index selects it alone, even in multi-select mode.
+Assign `-1` to clear multiple selections. Setting `ItemEnabled[I]:=False`
+removes that choice from the selection and skips it during navigation.
+Moving items in `Items` preserves their enabled and selected states and
+leaves `Items.Objects` available for application data.
+
+`FocusedIndex` identifies the keyboard target. `SegmentRect(I)` and
+`SegmentAtPoint(Point)` use absolute GUI coordinates and include disabled
+items. A point outside the strip returns `-1`. `OnChange` reports changes to
+the set of selected indices. `OnClick` fires on activation, including a click
+on the already selected choice. Arrow navigation alone never fires `OnClick`.
+
+The Delphi XML loader accepts a single index or, with `multiSelect="true"`,
+a `selected` flag per item. The optional `itemEnabled` flags also follow item
+order. A disabled item cannot be selected.
+
+```xml
+<segmentedbutton items="Good take|Untagged|Rejected" selectedIndex="1"/>
+<segmentedbutton items="Red|Green|Blue|Alpha" multiSelect="true"
+  selected="true|false|true|false" itemEnabled="true|true|true|false"/>
+```
+
+## Notification center
+
+![Timed notice and export retry](images/test-lab-notifications-studio.png)
+
+Add a `TGuiNotificationCenter` as the last child of the panel you want to
+cover. Anchor it to the desired corner. Clicks in empty areas pass through.
+Allow 48 logical units per single-line notice with a gap of 6 between cards.
+
+```pascal
+Notices:=TGuiNotificationCenter.Create;
+Panel.Add(Notices);
+Notices.Bounds:=GuiRect(420, 12, 360, 210);
+Notices.OnAction:=RetryExport;
+Notices.Post('Project saved', gnkInfo);
+RetryID:=Notices.Post('Media export failed', gnkError, 0, 'Retry');
+```
+
+`Post` returns a stable ID for `Dismiss(ID)`. The newest notice appears
+first. Choose `gnkInfo`, `gnkSuccess`, `gnkWarning` or `gnkError`.
+Timeouts are milliseconds since posting, defaulting to 4000. Zero keeps a
+notice until dismissal. Expired entries are removed on paint, input or
+query, even when another control has focus. Each timed card has a countdown
+line. Use the wheel or Up/Down to reach overflow, Delete or the cross to
+dismiss, and Enter or Space to activate. An action removes its card before
+calling `procedure RetryExport(Sender: TGuiControl; AID: UInt64)`, so the
+handler can safely post a result. `DismissAll` clears the stack.
+
+Delphi XML accepts `<notificationcenter defaultTimeout="2500"/>`.
+Attach callbacks and post notices from code.
+
+## Timecode editor
+
+Use `TGuiTimecodeEdit` for a non-negative, zero-based frame position.
+Click a field or use Left/Right and Home/End. Type two digits to advance,
+Enter to accept one digit, Escape to discard it or Up/Down to step.
+The wheel steps the field under the pointer.
+
+```pascal
+Edit.SetFrameRate(30000, 1001, True);
+Edit.FrameNumber:=1800;                 // 00:01:00;02
+Timeline.PlayheadTime:=Edit.Milliseconds;  // 60060
+Edit.Milliseconds:=Timeline.PlayheadTime;
+```
+
+The default is 25 fps. Supply an exact rational rate between 1 and 99 fps
+with denominator 1..10000. Rate changes retain the frame number when it
+fits. Both conversions round to the nearest unit. Positions saturate at
+99:59:59 and the last frame of that second. Use a guard when binding
+`OnChange` to a timeline that also updates the editor. See
+`TestLab.Timeline.pas` for the two-way binding.
+
+Drop-frame mode accepts 30000/1001 or 60000/1001. It skips the first two
+or four labels at each minute except multiples of ten. Stepping crosses
+those gaps automatically. `TrySetTimecode` strictly validates
+`HH:MM:SS:FF` or `HH:MM:SS;FF` without changing the value on failure.
+Delphi XML accepts a `frame` number or an explicit label.
+
+```xml
+<timecodeedit numerator="30000" denominator="1001" dropFrame="true" timecode="00:01:00;02"/>
+```
+
+## Curve editor
+
+![Opacity preview and tangent handles](images/test-lab-curves-studio.png)
+
+Use `TGuiCurveEditor` with normalized time and value coordinates from 0 to 1.
+Scale the result from `Evaluate` to the parameter's units. Outside the keys it
+holds the nearest endpoint. An empty curve returns zero.
+
+```pascal
+Curve.AddPoint(0, 0.1);
+Curve.AddPoint(0.5, 0.8, gciLinear);
+Curve.AddPoint(1, 0.4);
+Curve.SetTangent(0, False, GuiPoint(0.25, 0.1));
+Curve.SetTangent(1, True, GuiPoint(0.4, 0.8));
+Curve.ShowPreview:=True;
+Curve.PreviewTime:=0.3;
+Opacity:=Curve.Evaluate(Curve.PreviewTime);
+```
+
+`AddPoint` selects the inserted point and returns its sorted index or -1
+for a duplicate time. Indices change on insert and delete. The minimum
+spacing is 0.0001. `MovePoint` prevents crossing. `SetInterpolation`
+changes the segment starting at the given index to `gciHold`, `gciLinear`
+or `gciBezier`. Tangents use absolute curve coordinates, with the Boolean
+argument selecting the incoming handle when true. Read `Points[I]` to
+inspect them. Listen to `OnChange` for edits and `OnSelect` for selection.
+
+Double-click to add a key, drag a point or its handles, and use Alt to
+bypass grid snapping. Left/Right selects adjacent points. Delete removes
+the selection. Escape cancels a drag. Middle-drag pans, the wheel zooms
+at the pointer and Home resets the view.
+
+Delphi XML configures the view. Add data with the same API after loading.
+
+```xml
+<curveeditor gridDivisions="10" snapEnabled="true" showPreview="true" previewTime="0.35"/>
+```
+
+## Node editor
+
+![Typed sockets in the visual audio example](images/test-lab-nodes-studio.png)
+
+Use `TGuiNodeEditor` to edit the structure of a graph. The editor owns
+all nodes, sockets and links. Keep node references until `DeleteNode`,
+`DeleteSelected` or `ClearGraph`. Applications provide node creation
+commands and consume the resulting graph. The Test Lab audio example
+demonstrates routing visually and does not play audio.
+
+```pascal
+Mic:=Graph.AddNode('Microphone', 40, 90);
+Bus:=Graph.AddNode('Mix bus', 320, 130);
+Audio:=GuiColor(75, 201, 188);
+Mic.AddOutput('Voice', 'audio', Audio);
+Bus.AddInput('In', 'audio', Audio);
+Graph.Connect(Mic, 0, Bus, 0);
+```
+
+Socket indices are zero-based on each side. `CanConnect` and `Connect`
+require different nodes in this graph, a free input and matching
+case-sensitive type strings. A single output can feed several inputs.
+Socket colours help identify types. The host decides whether to evaluate
+cyclic graphs. Use `Nodes[I]`, `Links[I]`, `NodeCount` and `LinkCount`
+to inspect the result. `OnChange` reports graph edits and `OnSelect`
+reports selection. Drag between sockets in either direction. A green
+preview indicates a valid connection and a red one indicates rejection.
+Right-click a socket to remove all links on it, or call `Disconnect(I)`.
+
+Ctrl-click or Shift-click adds to the selection. Ctrl+G groups selected
+nodes and Ctrl+Shift+G ungroups them. Dragging a group moves its members.
+Delete removes the selection and its links. Escape cancels a drag.
+Middle-drag pans, the wheel zooms at the pointer and Home resets the view.
+`ScreenToGraph` converts context coordinates into node coordinates.
+`GraphToScreen` and `SocketPosition` return context coordinates.
+
+Delphi XML accepts `<nodeeditor gridSize="24" showGrid="true"/>`.
+Populate the graph in code after loading.
+
+## Data grid
+
+`TGuiDataGrid` lives in `PasSDL3.GUI.Controls.DataGrid`. Define columns before
+adding rows. Each row supplies one string per column. `ggdText` accepts free
+text, `ggdInteger` parses 64-bit integers, `ggdFloat` accepts finite numbers
+with a decimal point and `ggdBoolean` accepts True, False, 1 or 0.
+
+```pascal
+Grid:=TGuiDataGrid.Create;
+Parent.Add(Grid);
+Grid.AddColumn('Clip', 240, ggdText, True);
+Grid.AddColumn('Frames', 100, ggdInteger);
+Grid.AddColumn('Gain', 100, ggdFloat);
+Grid.AddColumn('Include', 88, ggdBoolean);
+Grid.AddRow(['Last light', '180', '-3.5', 'True']);
+Grid.SortByColumn(1, gsdDescending);
+Grid.SelectCell(0, 1);
+```
+
+Click headers to toggle stable sorting and drag dividers to resize. Column
+widths start at 32 pixels or more. The last column fills spare space and the
+grid scales the widths to fit a narrower viewport. Set `Filter` to match a
+case-insensitive substring in any column. Use `SortByColumn(-1)` to return
+to source order.
+
+`SelectedRow`, `SelectCell` and `CellRect` use **view** indices. Use
+`SourceRow(Grid.SelectedRow)` to obtain a **source** index for `Cells` or
+`TrySetCell`. All indices start at zero. No selection yields -1. `RowCount`
+counts source rows and `VisibleCount` counts rows after filtering, including
+those outside the viewport.
+
+Double-click, Enter or F2 opens an editor. Press Enter to commit or Escape
+to cancel. Invalid submissions keep the editor open for correction. Leaving
+the editor commits a valid value and discards an invalid one. Click a boolean
+or press Space to toggle it. Setting `OnActivate` gives the host control of
+Enter and double-click. Use `ReadOnly` for the whole grid or the fourth
+argument to `AddColumn` for one column.
+
+`SetVirtualRows(Count, ReadCell, WriteCell)` replaces stored rows. The
+read callback receives `(Sender, SourceRow, Column)` and returns a string.
+The optional write callback takes the same arguments plus `const AValue: String`
+and returns True after storing a valid edit. Omit it for read-only access.
+Call `Refresh` when the backing data changes and set the source again when
+the count changes. Keep callbacks synchronous and avoid modifying the grid
+while it obtains values. Unsorted, unfiltered scrolling reads only viewport
+rows. Local filtering and sorting scan the source and build a row index.
+For remote or expensive datasets, apply those operations in the provider.
+
+```xml
+<datagrid filter="Coast">
+  <column caption="Bin" readOnly="true"/>
+  <column caption="Frames" type="integer" width="100"/>
+  <row c0="Coast" c1="120"/>
+</datagrid>
+```
+
+![Typed clip rows in the Studio theme](images/test-lab-grid-studio.png)
+
+## Hotkey editor
+
+Focus `TGuiHotkeyEdit` to capture a key with Ctrl, Alt or Shift. Menu keys
+such as Alt+F and F10 reach the focused editor first. Modifier keys alone
+leave the binding unchanged. Escape abandons a pending combination. Tab
+moves focus. Delete, Backspace and the clear button remove the shortcut.
+
+Use `SetShortcut(112, [gemCtrl, gemShift])` for Ctrl+Shift+P or
+`ClearShortcut` to unassign it. Read `KeyCode`, `Modifiers` and
+`ShortcutText` from `OnChange`. The application decides where to register
+and dispatch the shortcut. Delphi XML accepts
+`<hotkeyedit key="112" ctrl="true" shift="true"/>`.
+
+## Tag editor
+
+`TGuiTagEdit` extends the search editor. Set `Suggestions` for autocomplete,
+type a value and press Enter to add it. Use Down and Enter to accept a
+suggestion. Empty input allows Left and Right to select tags and Delete or
+Backspace to remove the selection. Clicking a tag's cross also removes it.
+Selecting earlier tags reveals them when space is limited.
+
+`Text` is the pending input. Use `AddTag('Coast', GuiColor(46, 106, 164))`
+for an explicit colour or omit the colour to use `DefaultColor`. Blank and
+duplicate entries return -1. Inspect `Count`, `Tags[I]` and `TagColors[I]`
+in `OnTagsChanged`. Call `RemoveTag(I)` or `ClearTags` to delete entries.
+Delphi XML accepts `<tagedit tags="Red|Blue" tagColor="#2255AA" suggestions="Green|Yellow"/>`.
+
+## Breadcrumb
+
+Populate `TGuiBreadcrumb.Items` in root-to-leaf order. Click a segment or
+use Left, Right, Home and End followed by Enter or Space. On a narrow path,
+open the leading dots or press Left on the first visible segment to choose
+one of the `HiddenCount` ancestors. `OnNavigate` receives the control and
+`SelectedIndex` identifies the original segment even for overflow choices.
+Call `Navigate(I)` for the same action from code. The host can replace
+`Items` when the path changes. Delphi XML accepts
+`<breadcrumb items="Home|Projects|Media"/>`.
+
+## Command palette
+
+Embed `TGuiCommandPalette` in a panel or open it with `Context.ShowModal(Palette)`
+and call `Palette.StartSearch`. Register each command with a unique ID.
+The shortcut string is a search term and display hint. Dispatch the ID in
+`OnExecute(Sender: TGuiControl; const AID: String)`.
+
+```pascal
+Palette.AddCommand('approve', 'Approve clip', Hotkey.ShortcutText, 'tag green');
+Palette.AddCommand('archive', 'Archive clip');
+Palette.CommandEnabled[1]:=False;
+Palette.OnExecute:=ExecuteCommand;
+```
+
+Every search word must occur in the caption, keywords or shortcut. Use
+Up, Down, Page Up or Page Down to move between available results. Enter or
+a click invokes the selected command. Escape clears search and calls
+`OnCancel`. Modal use closes the palette and restores focus on execution
+or cancellation. The inline demo stays open for repeated commands.
+
+```xml
+<commandpalette>
+  <command id="approve" caption="Approve clip" shortcut="Ctrl+Enter" keywords="tag green"/>
+  <command id="archive" caption="Archive clip" enabled="false"/>
+</commandpalette>
+```
+
+![Test Lab commands, coloured tags, breadcrumb and shortcut editor](images/test-lab-commands-studio.png)
+
+## File browser
+
+`TGuiFileBrowser` combines a directory tree, an Up button, a breadcrumb,
+a read-only details grid and a thumbnail list. Set `Directory` to open a
+folder or use `OpenDirectory(Path)` to handle failures via a Boolean result
+and `LastError`. Failed navigation keeps the previous directory and entries.
+`Refresh` reloads the current directory. Enumeration runs synchronously and
+covers the current folder only. The tree shows ancestors and immediate
+subfolders. Narrow layouts hide the tree and keep the breadcrumb.
+
+Set `View` to `gfvDetails` or `gfvThumbnails`. Sorting the details grid
+leaves `Entries` in source order. `SelectedIndex` addresses that array in
+both views. `SelectedPath` is empty without a selection. Use `OnNavigate`
+for successful directory changes and `OnSelect` for selection changes.
+Enter and double-click open folders. For a file, they trigger `OnOpen`
+and the application decides how to handle the path.
+
+Assign `OnThumbnail(Sender: TGuiControl; const AFileName: String): TGuiDrawable`
+to supply previews. The browser requests each file when its tile first
+paints and reuses the result until navigation, refresh or callback replacement.
+Return `GuiEmptyDrawable` for a file type badge. The host owns textures and
+keeps them alive for as long as their tiles can draw them. The
+[Test Lab example](../Examples/01_test_lab/TestLab.Desktop.pas) releases
+cached previews on navigation and destruction. Delphi XML accepts
+`<filebrowser directory="." view="thumbnails"/>`.
+
+![File browser with a directory tree, breadcrumb and thumbnail selection](images/test-lab-files-studio.png)
+
+## Calendar and date picker
+
+`TGuiCalendar` displays a Monday-first month. `TGuiDatePicker` combines an
+editable ISO date field with its own calendar. Configure the same rules on
+either an inline calendar or `Picker.Calendar`. For example, with a new picker,
+set the selection before disabling days so the disabled dates fall outside
+the current selection.
+
+```pascal
+Picker.Calendar.SetLimits(EncodeDate(2028, 1, 1), EncodeDate(2028, 12, 31));
+Picker.Calendar.RangeMode:=True;
+Picker.Calendar.TrySelect(EncodeDate(2028, 2, 14), EncodeDate(2028, 2, 18));
+Picker.Calendar.DisableDate(EncodeDate(2028, 2, 22));
+```
+
+- `TrySelect` orders the two endpoints and rejects a range containing any
+  disabled day. The previous selection survives rejection. Use
+  `DisableDate(Day, False)` to restore availability. The selected dates are
+  inclusive. Read `SelectedDate` and `EndDate` on the calendar.
+- Choose two dates in range mode. Arrow keys move the cursor, Page Up and
+  Page Down move by month, and Enter or Space chooses a day. Escape cancels a
+  pending range. Use `RangePending` to distinguish a first click from a commit.
+- In the field, type `2028-02-14 .. 2028-02-18` or a single date. Enter calls
+  `Commit` and submits a valid selection. F4 or Alt+Down opens the popup.
+  Escape restores the committed text. Subscribe to the picker's `OnChange`
+  and `OnSubmit`. Its internal calendar uses its own event slots to sync the field.
+
+The following XML examples are individual control fragments for the Delphi
+loader. The corresponding Pascal APIs are available on Delphi and FPC.
+
+```xml
+<calendar date="2028-02-29" minDate="2028-01-01" maxDate="2028-12-31"/>
+<datepicker date="2028-02-14" range="true" endDate="2028-02-18"
+            disabledDates="2028-02-22|2028-02-23"/>
+```
+
+## Time picker
+
+`TGuiTimePicker.Time` holds a time of day. `TrySetTime` accepts 24-hour
+`HH:MM:SS` text and `TimeText` returns the formatted value. Click a segment
+or use Left and Right, then type two digits. Enter accepts one pending digit.
+Escape discards that digit. Up, Down and the wheel step the selected unit
+with midnight rollover. For frames and drop-frame rules use the
+[timecode editor](#timecode-editor).
+
+```xml
+<timepicker time="09:30:00"/>
+```
+
+## Font picker
+
+`TGuiFontPicker` lists the font names supplied by your application. Register
+those names with the renderer first. Bind `OnResolveFont` to the SDL_ttf
+collection to create and cache size and style variants from file-backed
+fonts. Keep the collection alive while the picker uses it. You can also
+supply your own resolver. Without one, the preview uses the family name.
+
+```pascal
+Picker.AddFamily('body');
+Picker.AddFamily('mono');
+Picker.OnResolveFont:=Fonts.ResolveFont;
+Picker.PreviewText:='Northern Lights';
+Picker.SelectFont('body', 32, True, False);
+```
+
+Read `Family`, `PointSize` (6–144), `Bold`, `Italic` and `PreviewFont`
+from `OnChange`. Assign the resolved `PreviewFont` to another control's
+`FontName` to use the same face. Bind the resolver after loading from XML.
+
+```xml
+<fontpicker families="body|mono" family="body" size="32" bold="true"
+            italic="false" preview="Northern Lights"/>
+```
+
+![Production calendar, shoot dates, call time and title preview](images/test-lab-pickers-studio.png)
+
+## Chat box
+
+`TGuiChatBox` displays a conversation. Import `PasSDL3.GUI.Controls.Chat` or
+either public facade. Your application supplies the messages, display times
+and receipt updates on the UI thread. The control keeps the history in memory.
+Networking, storage and the choice of composer belong to the host application.
+
+```pascal
+Chat:=TGuiChatBox.Create;
+Chat.Bounds:=GuiRect(16, 16, 540, 360);
+Chat.Caption:='Start a conversation';
+Parent.Add(Chat);
+GuiApplyTheme(Chat, GuiStudioTheme);
+Chat.AddNotice('Today');
+Chat.AddIncoming('Can you send a preview?', 'Maya', '09:41');
+Index:=Chat.AddOutgoing('Uploading it now.', '09:42', gcsSent);
+Chat.SetStatus(Index, gcsDelivered);
+```
+
+All three add methods return a zero-based index. Read `Messages[Index]` for
+`Text`, `Sender`, `TimeText`, `Direction` and `Status`. Adjacent messages
+with the same direction and sender share a header and tail. A notice starts
+a new group. `SetStatus` accepts outgoing indices only. Use `gcsNone` to
+hide the checks, `gcsSent` for one check, `gcsDelivered` for two checks or
+`gcsRead` for two blue checks. `Clear` releases the history and resets selection
+and scrolling. The empty view displays `Caption`.
+
+Bind a `TGuiEdit.OnSubmit` and a button's `OnClick` to the same handler.
+For example, the handler can append the draft and clear the editor.
+
+```pascal
+if Trim(Draft.Text) = '' then Exit;
+Chat.AddOutgoing(Draft.Text, FormatDateTime('hh:nn', Now), gcsSent);
+Draft.Text:='';
+Chat.ScrollToBottom;
+```
+
+In `TGuiEmojiPicker.OnPick`, call `Picker.InsertSelected(Draft)` to insert
+at the caret. Set `Chat.EmojiFontName` to a registered larger font for messages
+containing one to three emoji. Mixed text and emoji use `FontName`.
+`DetailFontName` sets the font for timestamps and date dividers.
+Use `SenderFontName` for names and initials. It defaults to the detail font.
+
+Named senders get a consistent colour and a circular initial at the start of
+each group. The avatar uses the first complete grapheme of the sender name.
+Set `ShowAvatars` to false to reclaim that space. The control also hides
+avatars automatically below 240 units of available content width.
+Set `ShowPattern` to true for the subtle background used in Test Lab.
+The default background is plain. Use `ShowTails`, `IncomingColor` and
+`OutgoingColor` to customise the bubbles. A zero alpha restores automatic
+colouring for that direction.
+
+The transcript follows new messages while the reader is at the bottom.
+Scrolling up keeps the current offset and counts incoming messages in
+`UnreadCount`. Click the count, press End or call `ScrollToBottom` to resume.
+Home, Page Up, Page Down, the wheel and the scrollbar navigate the history.
+Click a bubble or use Up and Down to select a message. Ctrl+C copies its
+original text through the clipboard provider. Escape clears the selection.
+`SelectedIndex` is -1 without a selection. After rendering, `MessageRect`
+returns the bounds of the bubble body in canvas coordinates. `MessageAt`
+also includes the visible tail, so clicking the tip selects the message.
+
+Both `Selectable` and `ShowSelection` default to true.
+Set `Selectable` to false to clear the selection and prevent mouse, keyboard
+and `SelectedIndex` changes. Scrolling and the unread count still work.
+Set `ShowSelection` to false to hide just the outline while keeping selection
+and Ctrl+C available. `SelectionColor` overrides the outline on the whole
+bubble, including its tail. A zero alpha restores the theme's
+`FocusedBorderColor`. In XML, use `selectionColor="auto"` to follow the theme.
+
+The Delphi XML loader also accepts a conversation.
+
+```xml
+<chatbox width="540" height="360" showTails="true" showAvatars="true" showPattern="true"
+         selectable="true" showSelection="true" selectionColor="#52D3A9"
+         detailFont="small" senderFont="heading" emojiFont="large">
+  <notice>Today</notice>
+  <incoming sender="Maya" time="09:41">Can you send a preview?</incoming>
+  <outgoing time="09:42" status="read">Uploading it now.</outgoing>
+</chatbox>
+```
+
+![Chat with emoji picker and draft editor](images/test-lab-chat-studio.png)
+
+## Rich text
+
+`TGuiRichText` is a selectable, scrollable document viewer. Append plain
+text, styled spans and inline drawables in reading order. Handle `OnLink`
+to interpret link targets in your application.
+
+```pascal
+Notes.AddText('Production notes' + #10, 'large');
+Notes.AddImage(Thumbnail, 240, 135, '[Scene preview]');
+Notes.AddText(#10);
+Notes.AddSpan('Select the title cue', '', GuiColor(108, 183, 252), 'cue');
+```
+
+`PlainText` and `SelectedText` include the image description. Drag or
+extend the selection with Shift and the arrow keys. Ctrl+A selects all and
+Ctrl+C copies plain text. `SetSelection` takes zero-based string offsets and
+respects grapheme boundaries. Query `SpanRect` after layout and painting.
+Use `Clear` when replacing the document. XML supports spans and line breaks.
+Supply image drawables from the host with `AddImage`.
+
+```xml
+<richtext>
+  <span text="Production notes" font="large"/><br/>
+  <span link="cue" color="#6cb7fc" underline="true">Select the title cue</span>
+</richtext>
+```
+
+## Code editor
+
+`TGuiCodeEditor` extends `TGuiMemo` with a line-number gutter, lightweight
+Pascal syntax highlighting, indentation and nested block folding. Register
+a font named `mono` or set `FontName`. Use `LoadText` for a new document
+with a fresh undo history. `Text` and `Lines` always contain the source,
+including hidden lines.
+
+- Click a line number to select a line, or its arrow to fold a block.
+  `CanFold`, `IsFolded` and `ToggleFold` use zero-based lines. `ExpandAll`
+  reveals every block. The editor rebuilds fold information on source edits.
+- Tab inserts spaces or indents selected lines. Shift+Tab outdents. Set
+  `IndentSize` to 1–16 spaces. Enter carries indentation forward. Escape
+  transfers focus to the next control.
+- Use `TokenAt` with a zero-based offset and `TokenColors` to inspect or
+  style keywords, numbers, strings and comments. The lexer recognises common
+  Pascal blocks without compiling or executing the text.
+
+```xml
+<codeeditor text="begin&#10;  WriteLn(42);&#10;end." indentSize="2" keywordColor="#7fb9ff"/>
+```
+
+[Desktop editor examples](../Examples/01_test_lab/TestLab.Editors.pas)
+
+![A link in illustrated notes selects the matching Pascal cue](images/test-lab-code-studio.png)
+
+## Keyframe editor
+
+`TGuiKeyframeEditor` owns one [curve editor](#curve-editor) per track.
+`Tracks[I]` is the curve itself. Its points and the track's diamonds use the
+same data. Set `Duration` in milliseconds before adding keys. Curve X is
+normalised to the duration, so changing duration scales existing key times.
+Use `KeyTime` to read a point in milliseconds.
+
+```pascal
+Keys.Duration:=10000;
+Keys.SnapInterval:=100;
+Track:=Keys.AddTrack('Opacity');
+Keys.AddKey(Track, 0, 0, gciLinear);
+Keys.AddKey(Track, 2000, 1, gciHold);
+Keys.AddKey(Track, 8000, 1, gciBezier);
+Keys.AddKey(Track, 10000, 0);
+Keys.SelectKey(Track, 2);
+```
+
+Select a track to expose its curve, or set `ShowCurve` to False for a
+compact view. Double-click a lane to add a key at the evaluated value.
+Drag horizontally to retime it within its neighbours. Alt bypasses snapping.
+Set `SnapInterval` to zero to disable snapping. Keys 1, 2 and 3 set outgoing
+hold, linear and Bézier interpolation. Delete removes the selected key.
+
+Route `OnSeek` to `Timeline.PlayheadTime` and the timeline's
+`OnPlayheadChanged` to `Keys.PlayheadTime`. The active curve follows the
+playhead. Use `OnSelect` and `OnChange` on the keyframe editor to update
+the host's inspector. The editor uses the individual curves' callbacks.
+
+```xml
+<keyframeeditor duration="10000" snapInterval="100" playhead="2000" showCurve="true">
+  <track caption="Opacity">
+    <key time="0" value="0" mode="linear"/>
+    <key time="2000" value="1" mode="hold"/>
+  </track>
+</keyframeeditor>
+```
+
+![Title animation tracks sharing keyframes with the editable curve](images/test-lab-keyframes-studio.png)
+
+## Waveform
+
+`TGuiWaveform.SetSamples(Data, SampleRate)` copies a single channel of
+floating-point samples, clamps them to −1…1 and builds a peak cache.
+The host supplies decoded audio and handles playback. Loading new samples
+resets the view, markers, selection and playhead.
+
+```pascal
+Wave.SetSamples(Data, 48000);
+Wave.AddMarker(48000, 'Intro');
+Wave.SelectRange(48000, 96000);
+Wave.SetView(0, Wave.SampleCount);
+```
+
+- `Playhead`, markers and view positions use zero-based samples.
+  `SelectionEnd` and the upper bound of `GetPeak` are exclusive.
+  `PlayheadTime` uses milliseconds for exchange with the timeline.
+- Click to seek, drag within the waveform to select, or drag the ruler to
+  scrub. Right-click toggles a marker. M marks the playhead. Escape clears
+  the selection. Observe `OnSeek`, `OnSelect` and `OnMarkersChanged`.
+- Scroll to zoom around the pointer, middle-drag to pan and press Home
+  to fit. `ZoomAt` uses an absolute canvas X coordinate and a zoom factor.
+  XML sets the initial sample rate. Call `SetSamples` with the actual audio.
+
+```xml
+<waveform sampleRate="48000"/>
+```
+
+## Pan control
+
+`TGuiPanControl.Value` ranges from −1 (left) through 0 (centre) to 1
+(right). Set `CenterDetent` to the desired snap distance around zero.
+Alt bypasses the detent while dragging. Use Left, Right or the wheel to
+adjust, holding Shift for smaller steps. Double-click, Home or 0 resets
+the balance. Apply the value to the host's mixer from `OnChange`.
+
+```xml
+<pancontrol value="-0.26" centerDetent="0.045"/>
+```
+
+![Waveform selection and markers aligned with a timeline and stereo pan control](images/test-lab-waveform-studio.png)
+
+## XY pad
+
+`TGuiXYPad.Value` is a `TGuiPoint` with both components in 0…1. The
+origin is at the lower left. Set `GridDivisions` and `SnapEnabled` to
+control snapping. Alt bypasses the grid. Shift with an arrow key makes
+fine adjustments. Escape cancels a drag. Double-click or Home restores
+`DefaultValue`. Use `OnChange` to read both coordinates together.
+
+```xml
+<xypad gridDivisions="8" snap="true" valueX="0.625" valueY="0.375"/>
+```
+
+## Colour wheel
+
+`TGuiColorWheel` exposes `SelectedColor` for RGB exchange and
+`SetHSL(Hue, Saturation, Luminance)` for normalised components.
+Hue wraps once per turn. The `Luminance` property represents HSL lightness.
+Drag the puck to adjust hue and saturation, then use the slider or mouse
+wheel for lightness. Left and Right change hue, Up and Down change saturation,
+and Page Up and Page Down adjust lightness. Hold Shift for fine changes.
+Double-click or Home restores neutral grey.
+
+```xml
+<colorwheel selectedColor="#e7525d"/>
+```
+
+## Gradient editor
+
+`TGuiGradientEditor` combines independent colour and opacity lanes.
+`Evaluate(Position)` returns a combined RGBA colour at a position in 0…1.
+The initial gradient runs from black to white with full opacity. Adding at
+an existing position updates that stop. Both endpoints stay fixed.
+
+```pascal
+Gradient.AddColor(0, GuiColor(25, 26, 74));
+Gradient.AddColor(0.62, GuiColor(231, 82, 93), ggmSmooth);
+Gradient.AddColor(1, GuiColor(254, 211, 105));
+Gradient.AddOpacity(0, 64);
+Gradient.AddOpacity(0.32, 255);
+Gradient.SelectStop(gglColor, 1);
+```
+
+Double-click above the ramp for opacity and below it for colour. Drag an
+interior stop or nudge it with Left and Right. Up and Down switch lanes.
+Delete removes an interior stop. Keys 1, 2 and 3 select linear, smooth
+or hold interpolation for the interval following the stop. Use `OnSelect`
+and `OnChange` to read `Stops[SelectedLane, SelectedIndex]`. The example
+links the colour wheel to `SetColor` only when a colour stop is selected.
+
+```xml
+<gradienteditor>
+  <color position="0" value="#191a4a" mode="smooth"/>
+  <color position="1" value="#fed369"/>
+  <opacity position="0" value="64" mode="linear"/>
+  <opacity position="0.32" value="255"/>
+</gradienteditor>
+```
+
+[Media editor examples](../Examples/01_test_lab/TestLab.Creative.pas)
+
+![Editing a gradient stop with the colour wheel and XY pad alongside](images/test-lab-grading-studio.png)
+
+## Emoji picker
+
+`TGuiEmojiPicker` is an embeddable panel with a search field, a category
+selector, a scrolling grid and a favourite button. Import
+`PasSDL3.GUI.Controls.Emoji` or either public facade. Test Lab places it
+beside the editors on **Text & editing**.
+
+![Studio emoji picker beside the title and memo](images/test-lab-emoji-studio.png)
+
+```pascal
+Picker:=TGuiEmojiPicker.Create;
+Panel.Add(Picker);
+Picker.Bounds:=GuiRect(590, 12, 394, 452);
+Picker.FontName:='inspector';
+Picker.EmojiFontName:='emoji-grid';
+Picker.Category:=gecSmileys;
+Picker.RecentLimit:=24;
+Picker.OnPick:=PickEmoji;
+```
+
+The example uses a 13-unit font for the interface and a 28-unit font for the
+grid. Register the named fonts with your host or use the default font by
+omitting the assignments. Apply the theme after creating the picker.
+
+The picker leaves the target editor to the application. Keep a reference to
+the last eligible edit or memo when focus moves to the picker. Clear that
+reference if the application frees the editor. In a form with a fixed editor,
+the handler can simply use that field.
+
+```pascal
+procedure TMyForm.PickEmoji(Sender: TGuiControl);
+begin
+  if TGuiEmojiPicker(Sender).InsertSelected(TitleEdit) then
+    Context.SetFocus(TitleEdit);
+end;
+```
+
+`InsertSelected` calls `TGuiEdit.InsertText` with the complete sequence. It
+replaces a selection or inserts at the caret in one undo step. If the editor
+is absent, disabled, read-only or lacks room for the entire emoji, the call
+returns `False` and preserves the existing text and selection. Use
+`SelectedEmoji` and `SelectedName` directly for other kinds of targets.
+
+| Action | Result |
+| --- | --- |
+| Browse | Choose a group from the dropdown. The nine groups run from `gecSmileys` through `gecFlags`. |
+| Type in the search field | Match English names across all groups, ignoring case, or paste a complete emoji. Clearing the search restores the current group. |
+| Click a tile or press Enter | Pick the selected sequence, update recent history and fire `OnPick`. Enter in the search field picks the first result. |
+| Arrow keys, Home, End, Page Up or Page Down | Navigate the focused grid without picking. |
+| Right-click, press Space in the grid or click the star | Toggle a favourite without inserting text. |
+
+`Count`, `EmojiAt(Index)`, `NameAt(Index)` and `SelectedIndex` refer to the
+current results. Indices start at zero. An empty grid has index `-1` and
+`PickSelected` does nothing. Set `Search.Text` or `Category` to change the view.
+
+Favourites and recent picks are local to the picker instance. Use
+`IsFavourite` and `SetFavourite` to inspect or seed favourites. The
+`gecRecent` view lists distinct picks newest first. `RecentLimit` defaults to
+24 and zero disables history. `ClearRecent` leaves favourites intact.
+
+Delphi XML accepts `category`, `query`, `emojiFont` and `recentLimit`.
+Category names are `smileys`, `people`, `nature`, `food`, `travel`, `activities`,
+`objects`, `symbols`, `flags`, `favourites` and `recent`.
+
+```xml
+<emojipicker name="picker" width="394" height="452" category="activities"
+  emojiFont="emoji-grid" recentLimit="24" query="video game"/>
+```
+
+The compiled catalogue contains 3,944 fully qualified sequences from the
+[Unicode 17 emoji keyboard data](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt).
+It works offline. [Font coverage](#emoji-font-fallback) determines which
+sequences display as a single colour glyph on a particular system.
+
+## Search edit
+
+![A thumbnail collection filtered by the search field](images/test-lab-search-dark.png)
+
+`TGuiSearchEdit` inherits text input, selection, clipboard, undo, emoji and
+composition support from `TGuiEdit`. Import `PasSDL3.GUI.Controls.Search`
+or either public facade. The edit uses the current theme's field style and
+the suggestion popup uses its list style. Set `SuggestionStyle` after applying
+the theme to customise the popup separately.
+
+```pascal
+Search:=TGuiSearchEdit.Create;
+Panel.Add(Search);
+Search.Bounds:=GuiRect(12, 8, 260, 28);
+Search.Placeholder:='Search stills';
+Search.SearchDelay:=250;
+Search.Suggestions.Add('Lighthouse');
+Search.Suggestions.Add('Last light');
+Search.OnSearch:=FilterStills;
+```
+
+Read `TGuiSearchEdit(Sender).Text` in the handler. Use `OnChange` for immediate
+feedback and `OnSearch` for work such as filtering. The editor waits for
+`SearchDelay` milliseconds after the last edit, then fires once on the next
+context paint. The default is 250 ms. Set it to zero for immediate searches.
+`SearchPending` indicates that a query is waiting.
+
+Clearing, submitting or leaving the field applies a pending query immediately.
+Assigning `Text` while the field lacks focus also applies immediately.
+`LoadText` silently replaces the query, resets undo and cancels pending work.
+`OnSubmit` fires on Enter or accepting a suggestion even if the current
+query has already run.
+
+Leave `Suggestions` empty for a plain search field. Otherwise, typing opens a
+scrollable list of case-insensitive substring matches in source order.
+`DropDownCount` limits the visible rows and defaults to six. The editor keeps
+keyboard focus. No row starts highlighted.
+
+| Action | Result |
+| --- | --- |
+| Down | Opens the matching suggestions or moves to the next row |
+| Up, Page Up, Page Down | Navigate the open list |
+| Enter | Accepts the highlighted suggestion or submits the typed query |
+| Click a suggestion | Replaces the query and submits it |
+| Escape | Cancels composition first, then dismisses suggestions, then clears the query on a subsequent press |
+| Click the clear icon or call `ClearSearch` | Clears the query and immediately restores unfiltered results in the gallery |
+
+Delphi XML accepts a pipe-separated list of suggestions.
+
+```xml
+<searchedit name="find" placeholder="Search stills" width="260" height="28"
+  searchDelay="250" dropDownCount="4" suggestions="Lighthouse|Last light"/>
+```
+
+The [Test Lab gallery](../Examples/01_test_lab/TestLab.Gallery.pas) filters
+the active collection by caption. Type `light` to see both matches. Select
+**Last light** to narrow the results to that still, or clear the search to
+restore the collection.
+
+## Numeric editor
+
+`TGuiNumericEdit` is available through the two public facades and
+`PasSDL3.GUI.Controls.Numeric`. It inherits the theme and text editing behaviour
+of `TGuiEdit`. The **Studio inspector** uses it for all eight Transform fields.
+
+```pascal
+Gain:=TGuiNumericEdit.Create;
+Panel.Add(Gain);
+Gain.Bounds:=GuiRect(16, 16, 96, 24);
+Gain.SetRange(-60, 12);
+Gain.Increment:=0.1;
+Gain.Decimals:=2;
+Gain.Suffix:=' dB';
+Gain.DefaultValue:=-6;
+Gain.ResetToDefault;
+```
+
+| Interaction | Result |
+| --- | --- |
+| Drag horizontally | After three logical pixels of movement, each pixel contributes one `Increment`. The value updates live. |
+| Up / Down | Increase or decrease by one increment. |
+| Hold Shift during a drag or arrow step | Use one tenth of the increment. |
+| Double-click, Enter, or F2 | Select the number for editing. Typing into an idle focused field also replaces its value. |
+| Enter while editing or move focus away | Commit valid input, clamp to bounds, or restore the last number on invalid input. |
+| Escape | Cancel the edit or restore the value from the start of a drag. |
+| Ctrl+click | Reset to `DefaultValue`, clamped to the current range. |
+
+`Value` is a finite `Double`. The initial range is 0–100, the increment is 1,
+and both the initial and reset values are 0. `Decimals` controls display precision
+(0–12, default 2). The field accepts a decimal point or comma and displays a
+point. `Suffix` is shown alongside the number and stays outside the edit buffer.
+`OnChange` reports changes to the numeric value, including assignments, live
+drags, and restoration after a cancelled drag. `Editing`, `Dragging`, and
+`InputValid` expose interaction state. Use `CommitEdit` or `CancelEdit` to
+resolve pending input from application code.
+
+Delphi XML uses a decimal point for numeric attributes.
+
+```xml
+<numericedit minValue="-60" maxValue="12" value="-3.25" defaultValue="-6"
+             increment="0.1" decimals="2" suffix=" dB"/>
+```
+
+## Colour picker
+
+Use `TGuiColorPicker` for an inspector field or a dialog. Assign
+`SelectedColor` with a `TGuiColor` and read it in `OnChange`. The event fires
+when the committed RGBA value changes, including while dragging. The control
+is exported by both public facades and by `PasSDL3.GUI.Controls.Colors`.
+
+```pascal
+Picker:=TGuiColorPicker.Create;
+Panel.Add(Picker);
+Picker.SelectedColor:=GuiColor(64, 162, 193, 192);
+Picker.OnChange:=ClipColorChanged;
+```
+
+Click the swatch or chevron to open the picker. Drag in the square for
+saturation and brightness, then use the Hue and Alpha strips. From the
+keyboard, F4 or Alt+Down opens the popup, Tab selects a part, and arrows
+adjust it. Hold Shift for larger steps. Escape closes the popup and keeps
+live changes. In the hex field, Enter commits six or eight hex digits
+(optionally prefixed with `#`). Escape or leaving the field discards an
+uncommitted edit. With `ShowAlpha=False`, editing RGB preserves the existing
+alpha. Delphi XML layouts accept
+`<colorpicker selectedColor="#40A2C1C0" showAlpha="true"/>`.
 
 ## Editing, tooltips, scrolling, and fonts
+
+### Text fields
+
+Use `TGuiLabel.Caption` for a static caption or `TGuiValueLabel` for a readout.
+Set `ValueText` and `UnitText` separately to change the value without rebuilding
+the label. [Text & editing](../Examples/01_test_lab/TestLab.App.pas) demonstrates
+alignment and wrapping alongside both editors.
 
 `TGuiEdit` supports selection, clipboard operations, password masking, read-only
 mode, Unicode character boundaries, and a bounded 128-state undo history.
@@ -666,18 +1932,20 @@ boundaries; source spaces and explicit line breaks are preserved.
 
 SDL IME composition is previewed separately from committed text. Native candidate
 windows and complex input methods still need interactive platform testing.
-Bidirectional layout/editing, advanced script shaping, and additional script-specific
-font sets/fallback are intentionally out of scope, not pending features. Editors
-retain ordinary Unicode text with source-order, left-to-right layout; available
-glyphs depend on the selected font. Full Unicode word breaking and rich text are
+Editors retain source-order, left-to-right layout. The [emoji font fallback](#emoji-font-fallback)
+supplies missing emoji glyphs for drawing and measurement. Full Unicode word breaking and rich text are
 not implemented. Ctrl-word operations retain ASCII word classification but
 step over complete graphemes, never splitting combining sequences.
+
+### Tooltips
 
 Set an interactive control's `Hint` to show a tooltip. `Context.TooltipDelay`
 defaults to 500 ms; `TooltipsEnabled` disables them. Long hints wrap at words and
 explicit line breaks within `Context.TooltipMaxWidth` (default 320 logical units).
 Tooltips are constrained to the GUI viewport; text taller than the available
 viewport is clipped.
+
+### Scroll box input
 
 `TGuiScrollBox.ScrollX` and `ScrollY` support both axes. Horizontal wheels and
 Shift+wheel scroll horizontally; horizontal scrollbars support dragging. Combo
@@ -686,6 +1954,8 @@ keyboard selection keeps the selected item visible.
 Popups with more than six items also show a draggable scrollbar. Clicking its
 track or dragging its thumb scrolls without selecting an item or closing the
 popup. Highlights extend beneath the dimmed lane; text stays clear of the thumb.
+
+### List boxes
 
 `TGuiListBox` supports wheel scrolling, thumb dragging, and Up/Down, Home/End,
 and PageUp/PageDown navigation. `ScrollY` and read-only `MaxScrollY` expose its
@@ -738,6 +2008,57 @@ The designer's Layers panel is a working example.
 
 ![Image list showing visibility, locks, layer previews, names and stacking positions](images/test-lab-image-list-dark.png)
 
+### Drag and drop between controls
+
+Within one `TGuiContext`, assign `OnPrepareDrag` on the source and
+`OnDragDrop` on a destination. The source sees a single left press before
+normal selection can scroll the view. Return `False` for blank space or
+actions that should keep their own mouse handling. For example, a gallery
+can send a stable item identifier and a caption for the floating preview.
+
+```pascal
+function TBrowser.PrepareTile(Sender: TGuiControl; const APress: TGuiEvent;
+  var AData: TGuiDragData): Boolean;
+var I: Integer;
+begin
+  I:=Gallery.ItemIndexAtPoint(APress.Position);
+  Result:=I >= 0;
+  if NOT Result then Exit;
+  AData.Key:=Photos[I].ID;
+  AData.Caption:=Gallery[I].Caption;
+end;
+
+function TBrowser.AcceptTile(Sender, ASource: TGuiControl; const AData: TGuiDragData;
+  const APosition: TGuiPoint): Boolean;
+begin
+  Result:=(ASource = Gallery) AND HasPhoto(AData.Key);
+end;
+
+procedure TBrowser.DropTile(Sender, ASource: TGuiControl; const AData: TGuiDragData;
+  const APosition: TGuiPoint);
+begin
+  AddPhotoAt(AData.Key, APosition);
+end;
+```
+
+Connect `Gallery.OnPrepareDrag:=PrepareTile`, `Stage.OnDragOver:=AcceptTile`
+and `Stage.OnDragDrop:=DropTile`. Positions use context coordinates.
+`TGuiDragData` carries string values `Key` and `Caption` plus a numeric
+`Tag`. Leave `Caption` empty to hide the preview.
+
+At eight logical pixels of motion the source receives `gekCancel` to end
+its ordinary press. The context looks for the nearest control under the
+pointer with a drop handler, walking up through parents. This can include
+the source itself. Optional `OnDragOver` checks acceptance on motion and
+again at release. The context exposes `Dragging` and the accepted
+`DragTarget`. Escape, focus loss and releasing outside an accepted target
+cancel the drag. Once a drag starts, `OnDragEnd` reports whether a drop
+completed if the source remains attached. Removing the source clears the
+drag without callbacks during destruction.
+
+For moving rows within a list, use `ReorderEnabled` and `OnReorder` to
+get insertion markers and edge scrolling.
+
 ### Thumbnail lists
 
 `TGuiThumbnailList` lays out images in a wrapping grid with captions below them.
@@ -755,6 +2076,12 @@ Gallery.AddItem('Lake mirror', Resources.ImageDrawable('lake')).Data:=Photo;
 Gallery.SelectedIndex:=0;
 ```
 
+`TGuiThumbnailList.ItemIndexAtPoint(Point)` and
+`TGuiListBox.ItemIndexAtPoint(Point)` take context coordinates and return
+a zero-based index or `-1` for a miss. The thumbnail test includes the
+caption, excludes tile gaps and the scrollbar, and accounts for scrolling.
+It leaves selection and scroll position unchanged.
+
 The list owns its items. The application owns the texture and the optional
 `Data` object. Captions, drawables, and data can be updated via `Items[Index]`.
 Use `DeleteItem` or `ClearItems` to remove entries. A selected item that is
@@ -766,15 +2093,38 @@ move by the viewport height. Only visible rows are drawn.
 Delphi XML accepts `<thumbnaillist thumbnailWidth="160" thumbnailHeight="90"
 selectedIndex="0"><item caption="Lake mirror"/></thumbnaillist>`. Assign the
 item drawables after loading. The **Thumbnail gallery** in the Test Lab shows
-how a collection selector and a size slider can drive the same list.
+how a collection selector, a [search field](#search-edit) and a size slider
+can drive the same list.
 
 ![Test Lab thumbnail gallery with a selected still and collection sidebar](images/test-lab-thumbnails-studio.png)
+
+### Layout containers
+
+Use `TGuiPanel` for a local coordinate space, `TGuiFrame` for a titled area
+with an optional footer, or `TGuiGroupBox` to label related controls. Set
+`Padding` on the parent and `Margin` on the children. Dock fixed edges with
+`Align` first and add the `gaClient` child last to fill the remaining area.
+Use `Anchors:=[ganRight, ganBottom]` to keep a button near the bottom right.
+
+`TGuiStackPanel` arranges children along one axis with `Spacing` between them.
+Use `TGuiGridPanel` for rows and columns. `TGuiTransparentPanel` and
+`TGuiTransparentStackPanel` let the underlying surface show through.
+For a resizable pane set `TGuiSplitter.TargetControl` and give that target
+appropriate `MinWidth` and `MaxWidth` values for a vertical divider.
 
 XML stack panels and toolbars accept `orientation` (`horizontal`/`vertical`),
 `spacing` and `autoSizeToContent`, preserving constructor defaults when omitted.
 Separators accept `orientation` and `thickness`. Thickness is finite/nonnegative;
 zero hides the line and oversized values are clipped to the control's cross-axis
 size. Stack spacing must be finite; negative spacing retains its existing zero clamp.
+
+### Buttons and switches
+
+Use `TGuiButton` or `TGuiRoundButton` for an action and `TGuiLinkLabel` for
+a text link. Handle the click in your application. For persistent state use
+`TGuiToggleButton`, `TGuiCheckBox` or `TGuiToggleSwitch`. Use `TGuiRadioButton`
+for mutually exclusive choices and [segmented buttons](#segmented-buttons)
+for a compact row of choices.
 
 `TGuiButton.AutoRepeat` is opt-in (default False). `RepeatDelay` defaults to 300 ms
 and `RepeatInterval` to 100 ms; the interval must be positive. Primary-pointer holds
@@ -823,6 +2173,13 @@ events. Custom input hosts should preserve `TGuiEvent.KeyRepeat`; repeated key-d
 events are ignored so they cannot restart a cancelled hold. XML supports
 `<delaybutton caption="Hold to confirm" delay="1500" checked="false"/>`.
 
+### Sliders and knobs
+
+`TGuiKnob` inherits the slider range and step settings. Set `InputMode` to
+`gkiCircular`, `gkiHorizontal` or `gkiVertical` to choose the gesture.
+`SetAngles(180, 360)` draws an upper semicircle. For a continuous dial,
+enable `Wrap` and use `OnWrapped` to count crossings.
+
 `TGuiSlider` supports horizontal/vertical orientation, finite `MinValue`,
 `MaxValue` and clamped `Value`, optional `StepSize`, and `SnapMode` (none,
 always, or release). `Live=False` previews a drag without committing until
@@ -847,6 +2204,8 @@ XML supports `<rangeslider minValue="0" maxValue="100" lowerValue="20"
 upperValue="80" stepSize="5" snapMode="release" live="false"
 orientation="horizontal" activeThumb="lower"/>`.
 
+### Check and switch lists
+
 `TGuiCheckListBox` adds independent `Checked[Index]`, three-state `State[Index]`,
 and `ItemEnabled[Index]` properties. `AllowGrayed` enables mixed-state cycling.
 Click a row or use Space/Enter to toggle; navigation only changes selection.
@@ -867,6 +2226,12 @@ of inherited `AllowGrayed`; an explicitly assigned `gcbGrayed` is displayed at t
 midpoint and resolves to checked on activation. XML uses `switchlistbox` with the
 same item/state attributes. The gallery places both list variants side by side.
 
+### Wheel picker
+
+For a visible list of mutually exclusive choices, populate `TGuiRadioGroup`
+with `AddItem`. Read `ItemIndex` in `OnChange`. A wheel is more compact for
+a sequence of values such as hours or minutes.
+
 `TGuiWheelPicker` presents a centered, vertically scrolling item wheel. Populate
 `Items`, select `ItemIndex`, and handle `OnChange`. Empty wheels have index -1;
 nonempty wheels always have a selected item. `VisibleItemCount` is odd (default 5,
@@ -883,6 +2248,8 @@ Override `PaintWheelItem` to customize row rendering using its fractional displa
 XML example: `<wheelpicker items="Low|Medium|High" itemIndex="1"
 visibleItemCount="3" wrap="false" flickEnabled="true" deceleration="20"
 settleDuration="150"/>`; `wrap="auto"` is the default.
+
+### Spin editor
 
 `TGuiSpinEdit` supports direct text editing by default. `Text` is the editable buffer;
 `Value` is the committed integer. With `Live=False` (default), Enter or focus loss
@@ -1014,6 +2381,13 @@ preview does not search or accept; committed Unicode text does. The SDL host ena
 text input for this read-only search mode, without making the combo editable.
 Set TypeAhead=False to opt out; XML supports `typeAhead` and `typeAheadTimeout`.
 
+### Tabs and pages
+
+Choose `TGuiTabButton` for a standalone tab. Connect `Down` and `OnChange`
+to your own content. Use `TGuiTabControl` for a strip that manages selection,
+or `TGuiPageControl` to manage the content as well. Call `AddPage('Preview')`
+and add the page's children to the returned `TGuiPage`.
+
 `TGuiTabControl.Items` preserves selected row identity across insertion, deletion
 before it, moves, exchanges and sorting, without using application Objects.
 Deleting the selected tab chooses its nearest remaining replacement; Clear resets
@@ -1074,6 +2448,17 @@ is applied before an explicit scroll offset, allowing an independently scrolled
 initial view. Invalid tab configuration raises an exception; failed XML loads
 clean up their partially created control tree.
 
+### Scrolling
+
+For a custom viewport, use a standalone `TGuiScrollBar`. Set `Orientation`
+and `PageSize`, then update the viewport in `OnChange`. For a tree of child
+controls, use a [scroll box](#scroll-box-input) to manage scrolling automatically.
+
+Thumb proportions use the actual visible content height, excluding padding and
+headers, rather than the track length. Resizing these controls clamps obsolete
+scroll offsets during painting. The shared `GuiScrollTrackRect` and
+`GuiVerticalScrollThumbRect` helpers keep painting and interaction geometry aligned.
+
 Scroll boxes reserve gutters instead of painting controls beneath their bars.
 Both axes share a clear corner, and scroll limits use the reduced viewport.
 `ViewportWidth`/`ViewportHeight` expose the most recently calculated visible area
@@ -1100,6 +2485,14 @@ remaining space, including the area above the scrollbar. Earlier column widths
 and text alignment are preserved; row text still stays clear of the thumb.
 The header attaches to the top frame with a bottom separator rather than an
 inset, separately rounded item background.
+
+### List view columns
+
+Use `TGuiTreeView` for expandable branches and `TGuiListView` for a table
+with a shared header. `TGuiHeaderControl` also works independently. For typed
+editing and virtual rows, see the [data grid](#data-grid).
+
+![Studio list view with a multi-row selection](images/test-lab-lists-studio.png)
 
 Header and list-view columns support dragging their dividers (four logical units
 of hit tolerance), with a 32-unit minimum width. A highlighted divider indicates
@@ -1130,11 +2523,31 @@ the focused row. `CellText[row,column]` reads/writes cells; changing an active s
 key repositions the row. `AddRow` maintains active ordering and returns the new
 row's current index. Row indices are therefore not permanent identifiers.
 
+### Menus
+
+For a short list of actions, call `TGuiDropDownButton.AddItem` for each
+caption and handle `OnSelect`. For nested commands, use a menu bar or a
+popup menu.
+
 `TGuiMenuBar.AddMenu` creates an owned `TGuiMenuItem` tree. Use `Add(caption,
 handler)` for commands/submenus and `AddSeparator` for separators. Items expose
 `Enabled`, `Checked`, and `AutoCheck`; handlers have the `TNotifyEvent` signature
 (`Sender: TObject`, the menu item). Menus own their descendants: do not free
 items separately. Existing `AddItem`/`Items` flat-selector usage remains valid.
+
+Top-level captions use `TextHorizontalAlign` and `TextVerticalAlign` within each
+`ItemWidth` slot. The bar defaults to left-aligned, vertically centered text and
+a visible border. To integrate it into a header, set these properties on the bar.
+
+```pascal
+Menu.TextHorizontalAlign:=ghtaCenter;
+Menu.ShowBarBorder:=False;
+```
+
+Popup commands keep their own alignment, borders and separators. The keyboard
+focus indicator remains visible on a borderless bar.
+
+![Default menu bars on the left and centered, borderless bars on the right in Dark, Reactor and Studio](images/menu-bar-styles.png)
 
 Click a caption to open; hover switches open menus and opens submenus. Tab can
 focus the bar; arrows navigate, Enter/Space activate, Home/End select first/last,
@@ -1160,12 +2573,39 @@ popup clears references from controls in that context. Command activation and
 Escape restore previous eligible focus. XML can construct `popupmenu`; command
 trees and target assignments are configured in Pascal.
 
+### Mouse cursors
+
 Controls expose `MouseCursorAt` and an optional `Cursor` override. Automatic
 cursors cover text editing, links, splitters, column dividers, window movement,
 and edge/corner resizing; captured drags retain their cursor outside the control.
 The SDL host lazily caches native cursors and falls back to the default when a
 platform cannot create one. Set `Host.ManageMouseCursor := False` to manage SDL
 cursors yourself. Real OS cursor appearance still requires interactive checking.
+
+### Dialog windows
+
+Add a modeless dialog to `Context.Layers[glkDialog]`. For a modal dialog,
+wrap it with `TGuiModalOverlay.CreateWithDialog(Dialog)`, size the overlay to
+`Context.Root.Bounds` and call `Context.ShowModal(Overlay)`. The
+[example](../Examples/01_test_lab/TestLab.App.pas) anchors the overlay to
+all four edges and defers disposal until event dispatch has finished.
+
+`TGuiDialog.AddButton` places actions in a right-aligned footer. The dialog
+measures visible buttons, including their margins, `ButtonPanel.Padding`
+and `ButtonPanel.Spacing`. Each button starts at 104 × 38 logical units.
+Set `MinWidth` for longer captions. When a row no longer fits, whole buttons
+wrap to the next row and the client area shrinks to make room. Widening
+the dialog restores the original layout.
+
+```pascal
+Dialog.AddButton('Save', True, gmrOk).StyleClass:='Primary';
+Dialog.AddButton('Discard', False, gmrNo);
+Dialog.AddButton('Cancel', False, gmrCancel);
+```
+
+Read `Dialog.ModalResult` in `OnClose` to distinguish the actions. Enter
+activates the focused button. An unhandled Escape in the active dialog
+invokes its cancel button, even when another button has focus.
 
 `TGuiDialog.WindowMode` defaults to `gdwmEmbedded`, preserving existing embedded
 layout and callback-only close behavior. Opt into `gdwmFixed` for window styling
@@ -1206,14 +2646,10 @@ and bottom buttons while retaining an accessible restore action. Restore keeps
 the previous normal/maximized state and restores eligible child focus. Maximize
 fills the parent and follows its size; restoring returns to the saved normal
 bounds. These states require window mode and `Align = gaNone`. Maximizing
-also works with fixed-size dialogs. For a palette that can move onto another
-monitor, use a `TGuiToolWindow` with desktop floating enabled.
-See [desktop floating](#desktop-floating).
+also works with fixed-size dialogs. To move a dialog onto another monitor,
+enable [desktop floating](#desktop-floating).
 
-Thumb proportions use the actual visible content height, excluding padding and
-headers, rather than the track length. Resizing these controls clamps obsolete
-scroll offsets during painting. The shared `GuiScrollTrackRect` and
-`GuiVerticalScrollThumbRect` helpers keep painting and interaction geometry aligned.
+### Fonts
 
 Register named fonts with `TGuiSDLTTFFontCollection.AddFont`, assign the collection
 to `Host.Canvas.Fonts`, and set `Control.FontName` to the registered name. Unknown
@@ -1222,7 +2658,42 @@ Text rendering caches up to 128 text/color/renderer entries per font. Each cache
 surface is limited to 65,536 pixels; larger strings are rendered transiently.
 `CacheHits` exposes reuse for diagnostics.
 
+### Emoji font fallback
+
+Use Unicode emoji in font-rendered text, including button captions,
+list rows, menus, tabs, tooltips, dialog titles, and editor contents. Named and
+embedded fonts use the same presentation rules. Ordinary text uses the selected
+font. A default emoji such as 😀 uses the emoji font when available. For symbols
+with both forms, U+FE0F requests emoji (♥️) and U+FE0E requests text (♥︎).
+Keycaps, flags, skin tones, and joined sequences are measured and drawn together.
+
+Each SDL_ttf renderer looks up its emoji face when created. Windows picks up Segoe UI Emoji from the Windows Fonts
+directory. Linux checks common Noto Color Emoji locations and macOS checks for
+Apple Color Emoji. Available glyphs and colours depend on the installed face.
+The renderer centres each fallback emoji's visible artwork on the primary font's
+capital letters, so transparent padding in the emoji font does not shift the icon.
+
+To choose the face explicitly, set `PASSDL3_GUI_EMOJI_FONT` to a font file before
+creating the renderers, or place `emoji.ttf` beside the executable. The environment
+path takes precedence over the executable-local file, followed by system fonts.
+If no fallback is available, rendering uses the primary font's usual missing-glyph
+symbol. The segment display and LED matrix use their own glyphs. Test Lab's **Text & editing** page shows 🎮 Sub Count in both editors.
+
+## Images and icons
+
+Use `TGuiImage.Texture` to show an SDL texture directly. For a sprite or an
+atlas region, assign a drawable to `TGuiIcon.Drawable` and set `Fit`.
+Stretch fills the box, contain preserves the whole image and cover fills the
+box by cropping. Keep each texture alive while its controls use it.
+
+The [Rendering & themes example](../Examples/01_test_lab/TestLab.App.pas)
+creates an atlas, obtains a named image from `TGuiResourceCatalog` and
+compares all three fits. Try resizing the window after toggling logical size
+to check coordinate conversion and clipping.
+
 ## Styling
+
+![The same controls in Dark, Reactor and Studio, from top to bottom](images/theme-comparison.png)
 
 `GuiDarkTheme` provides a restrained dark tool theme with rounded controls,
 muted panel borders, accent selection, and an inset keyboard-focus outline.
@@ -1232,8 +2703,8 @@ after building the control tree; reapply it when switching themes.
 `GuiStudioTheme` is a Resolve-inspired desktop preset with neutral charcoal
 surfaces, coral accents, slate selection, recessed fields, and flat headers.
 It recommends 13-unit type and 22-unit controls, with 24-unit rows/headers,
-2-unit field corners, square panels, and a one-unit focus outline without a halo. The factory
-and `Themes/Studio.gui-theme.ini` describe the same preset. Test Lab starts with
+4-unit field corners, square panels, and a one-unit focus outline without a halo. The factory
+and [Studio.gui-theme.ini](../Themes/Studio.gui-theme.ini) describe the same preset. Test Lab starts with
 Studio and exercises all three presets in its automated captures.
 
 ```pascal
@@ -1243,12 +2714,19 @@ Metrics.ControlCornerRadius:=2;
 Metrics.PanelCornerRadius:=0;
 Metrics.FocusWidth:=1;
 Theme.Metrics:=Metrics;
-Theme.SurfaceGradientStrength:=0; // flat inspector surfaces
+Theme.SurfaceGradientStrength:=0; // flat buttons and progress fills
+Theme.SurfaceHighlight:=GuiColor(255, 255, 255, 0); // omit inset highlights
+Theme.PopupShadow:=GuiColor(3, 5, 10, 96); // soften the shadow
 Context.Root.StyleClass:='Window';
 SaveButton.StyleClass:='Primary'; // filled accent action
 CancelButton.StyleClass:='Quiet'; // transparent until hovered/pressed
 GuiApplyTheme(Context.Root, Theme);
 ```
+
+Import `PasSDL3.GUI.Theme.Files` to persist a theme with
+`GuiSaveThemeToIni(FileName, Theme)`. Use
+`Theme:=GuiLoadThemeFromIni(FileName, GuiStudioTheme)` to load it over
+the Studio defaults, then call `GuiApplyTheme` on your control tree.
 
 Ordinary buttons use the neutral style. Existing `Surface`, `Card`, `Muted`,
 `Price`, and `Success` classes remain available. The two new button roles can
@@ -1287,6 +2765,10 @@ that size with your font collection and select it as the default; the theme does
 not own a font engine or load fonts. Test Lab's **Theme default** font choice uses
 13-unit text for Studio and 16 for Dark/Reactor. Its compact inspector has an
 explicit 13-unit font role so its fixed layout also works when comparing themes.
+For headings, set `TGuiFontSpec.Weight` to `gfwSemiBold`. When the requested
+file is `segoeui.ttf`, the SDL_ttf renderer tries the adjacent `seguisb.ttf`.
+For other families or a missing semibold face, it applies SDL_ttf bold to
+the requested font.
 
 `Theme.InputBorder` gives edit, memo, combo, and spin fields an independent outline
 colour. Studio uses a nearly black outline around a recessed dark fill. Compact
@@ -1311,17 +2793,23 @@ Transparent stroke/highlight colours omit those details. Hit areas and scrollbar
 lane width are unchanged. These geometry settings also exist on `TGuiStyle`, and
 all new theme settings round-trip through INI files.
 
-Dark/Reactor buttons and selected list rows use subtle vertical gradients; editable surfaces
-remain flat. `GuiGradientDrawable(TopColor, BottomColor)` and the canvas method
-`FillRoundedGradient` also support custom gradients with alpha. Hovered controls
-use `Style.HoverBorderColor`; selected rows have an accent marker distinct from
-the hover background. Gradients use the existing drawables API without changing
-image/nine-slice rendering.
+All three presets give buttons a subtle vertical gradient. Dark and Reactor
+also use gradients on selected rows. Studio keeps header and selection fills
+flat. Editable surfaces stay flat in all presets. `GuiGradientDrawable` and
+`FillRoundedGradient` support custom gradients with alpha.
 
-Keyboard/gamepad input reveals a focus outline and soft halo; mouse clicks hide
-that keyboard treatment while retaining input focus. Controls now opt in by
-default. Set `Control.ShowFocus := False` or `Context.ShowFocus := False` to
-suppress it for custom interfaces. `Style.FocusWidth` controls outline thickness.
+`SurfaceHighlight` controls the inset light on gradient buttons and circular
+slider handles. Texture and nine-slice buttons supply their own edges.
+`PopupShadow` controls the soft outer shadow on menus, dropdowns and floating
+dialogs within the host. Both settings accept `#RRGGBBAA` in the INI file's
+`[Colors]` section. Set alpha to zero to disable the effect. Files without
+these keys inherit the base theme. Numeric settings use a decimal point on
+save and accept either a point or comma on load.
+
+Keyboard and gamepad input reveal an inset focus outline. Mouse focus gives
+fields a tinted edge. Set `Control.ShowFocus := False` or
+`Context.ShowFocus := False` to suppress focus feedback. `Style.FocusWidth`
+controls outline thickness and `Style.FocusHaloStrength` adjusts the halo.
 
 Centered text uses a shared font cap-height reference (not each caption's ink
 bounds), so descenders do not shift adjacent baselines. Half-pixel positions use
@@ -1343,6 +2831,11 @@ new appearance. Check all three themes and keyboard focus as well as mouse state
 
 ## Verification
 
+The [contribution guide](../CONTRIBUTING.md) covers the portable checks. For
+native runs, initialize the binding submodule first. On Windows, keep both
+SDL DLLs in `Bin/Win64/` so the runner can copy them to the test output.
+Run the command for each installed toolchain.
+
 ```sh
 bash Tests/run-tests.sh Linux64
 bash Tests/run-tests.sh Win64
@@ -1356,7 +2849,10 @@ and software rendering for these checks. Output goes under `Bin/Tests` unless
 The tests cover ownership, focus, docking, Unicode deletion, editing history,
 multiline synchronization, popup/horizontal scrolling, tooltips, SDL coordinate
 conversion, virtual gamepad attachment, font failure recovery, cache reuse, and
-IME event routing. These checks do not replace interactive visual testing.
+IME event routing. Use the [interactive checklist](../Examples/01_test_lab/README.md#interpreting-failures-and-limitations)
+for physical gamepads, native IME candidate windows, clipboard integration,
+system cursors and mixed-DPI displays. See [capture instructions](../Examples/01_test_lab/README.md#unattended-runs)
+to compare render output across the three themes.
 
 Concrete controls are implemented in responsibility-based `Controls.*` units.
 `PasSDL3.GUI.Core` contains only base controls/contracts/helpers; `Context` owns

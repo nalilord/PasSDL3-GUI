@@ -452,6 +452,33 @@ begin
   end;
 end;
 
+procedure DrawSliderHandle(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStyle: TGuiStyle;
+  const AStates: TGuiControlVisualStates);
+var
+  Face: TGuiDrawable;
+  Halo: TGuiColor;
+  Radius: TGuiFloat;
+begin
+  Face:=GuiResolveBackgroundDrawable(AStyle, AStates);
+  Radius:=ARect.Width / 2;
+  if (Face.Kind = gdkBrush) AND (Face.Brush.Kind = gbkColor) AND (Face.Brush.Color.A > 0) AND
+    (AStyle.SurfaceHighlight.A > 0) AND NOT (gcvsDisabled IN AStates) then
+  begin
+    if (gcvsHovered IN AStates) OR (gcvsPressed IN AStates) then
+    begin
+      Halo:=AStyle.FocusedBorderColor;
+      Halo.A:=Round(Halo.A * 0.18);
+      ACanvas.FillRoundedRect(GuiInflateRect(ARect, GuiBox(-4)), Radius + 4, Halo);
+    end;
+    ACanvas.DrawSurface(Face, ARect, Radius);
+    ACanvas.DrawRoundedBorder(ARect, Radius, 1, AStyle.BorderColor);
+    if Radius >= 4 then
+      ACanvas.FillRect(GuiRect(ARect.Left + Radius / 2, ARect.Top + 1, Radius, 1), AStyle.SurfaceHighlight);
+    Exit;
+  end;
+  ACanvas.DrawSurface(Face, ARect, Radius);
+end;
+
 procedure TGuiSlider.PaintSelf(ACanvas: TGuiCanvas);
 var
   Rect: TGuiRect;
@@ -491,7 +518,7 @@ begin
     else ACanvas.FillRoundedRect(Fill,Style.CornerRadius,Style.DisabledTextColor);
   end;
   if Style.SliderThumbSize > 0 then
-    ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Thumb, Thumb.Width / 2)
+    DrawSliderHandle(ACanvas, Thumb, Style, States)
   else
   begin
     ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), Thumb, Style.CornerRadius);
@@ -819,7 +846,7 @@ States: TGuiControlVisualStates;
     end;
     R:=ThumbRect(AThumb);
     if Style.SliderThumbSize > 0 then
-      ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),R,R.Width/2)
+      DrawSliderHandle(ACanvas, R, Style, States)
     else
     begin
       ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),R,Style.CornerRadius);

@@ -75,6 +75,22 @@ type
       AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign);
       override;
   end;
+  TPixelLEDMatrix = class(TGuiLEDMatrix)
+  private
+    FTicks: UInt64;
+  public
+    property Ticks: UInt64 read FTicks write FTicks;
+  protected
+    function AnimationTime: UInt64; override;
+  end;
+  TPixelExpander = class(TGuiExpander)
+  private
+    FTicks: UInt64;
+  public
+    property Ticks: UInt64 read FTicks write FTicks;
+  protected
+    function AnimationTime: UInt64; override;
+  end;
   TPixelDelay = class(TGuiDelayButton)
   private
     FTicks: UInt64;
@@ -188,6 +204,16 @@ begin
   end;
 end;
 
+function TPixelLEDMatrix.AnimationTime: UInt64;
+begin
+  Result:=FTicks;
+end;
+
+function TPixelExpander.AnimationTime: UInt64;
+begin
+  Result:=Ticks;
+end;
+
 function TPixelActivityIndicator.AnimationTime: UInt64;
 begin
   Result:=Ticks;
@@ -221,6 +247,27 @@ begin
   Writeln('PASS: ', AMessage);
 end;
 
+procedure DesktopMouse(AHost: TGuiSDL3Host; AWindow: PSDL_Window; Kind: TSDL_EventType; X, Y: Single);
+var
+  Event: TSDL_Event;
+begin
+  Event:=Default(TSDL_Event);
+  Event.type_:=Kind;
+  if Kind = SDL_EVENT_MOUSE_MOTION then
+  begin
+    Event.motion.windowID:=SDL_GetWindowID(AWindow);
+    Event.motion.x:=X;
+    Event.motion.y:=Y;
+  end else
+  begin
+    Event.button.windowID:=SDL_GetWindowID(AWindow);
+    Event.button.button:=SDL_BUTTON_LEFT;
+    Event.button.x:=X;
+    Event.button.y:=Y;
+  end;
+  AHost.ProcessEvent(Event);
+end;
+
 procedure TestDesktopPalette(AHost: TGuiSDL3Host; AMain: PSDL_Window);
 var
   Workspace: TGuiPanel;
@@ -239,24 +286,7 @@ var
   Displays, Display: PSDL_DisplayID;
   Screen: TSDL_Rect;
   Count, I: Integer;
-  procedure Mouse(AWindow: PSDL_Window; Kind: TSDL_EventType; X, Y: Single);
-  begin
-    Event:=Default(TSDL_Event);
-    Event.type_:=Kind;
-    if Kind = SDL_EVENT_MOUSE_MOTION then
-    begin
-      Event.motion.windowID:=SDL_GetWindowID(AWindow);
-      Event.motion.x:=X;
-      Event.motion.y:=Y;
-    end else
-    begin
-      Event.button.windowID:=SDL_GetWindowID(AWindow);
-      Event.button.button:=SDL_BUTTON_LEFT;
-      Event.button.x:=X;
-      Event.button.y:=Y;
-    end;
-    AHost.ProcessEvent(Event);
-  end;
+
 begin
   Renderer:=AHost.Canvas.Renderer;
   Workspace:=TGuiPanel.Create;
@@ -282,8 +312,8 @@ begin
     Tool.FloatScope:=gtfsDesktop;
     { The host uses a 2x logical scale. No release or second press is sent
       while moving between the workspace and the native window. }
-    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
-    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 240, 100);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 240, 100);
     Window:=AHost.DesktopWindowFor(Tool);
     Check(Assigned(Window), 'Native palette appears as soon as its bounds cross the workspace during motion');
     Event:=Default(TSDL_Event);
@@ -292,28 +322,28 @@ begin
     Event.key.key:=SDLK_ESCAPE;
     AHost.ProcessEvent(Event);
     Check((Tool.Parent = Workspace) AND (Tool.Align = gaTop), 'Escape during tear-off restores original docking');
-    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_UP, 240, 100);
-    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
-    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 340, 100);
-    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_UP, 110, 96);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 240, 100);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 340, 100);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 110, 96);
     Check((Tool.Parent = Workspace) AND (Tool.Align = gaNone), 'Releasing a live tear-off inside the workspace embeds it again');
     Tool.DockTo(gaTop);
-    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
-    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 340, 100);
-    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_UP, 100, 26);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 340, 100);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 100, 26);
     Check((Tool.Parent = Workspace) AND (Tool.Align = gaTop), 'A continuous drag back to the top edge redocks on release');
-    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
-    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 334, 100);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 334, 100);
     Window:=AHost.DesktopWindowFor(Tool);
     Check(Assigned(Window), 'Second drag creates live desktop window before release');
     AHost.Render;
     SDL_SyncWindow(Window);
     SDL_GetWindowPosition(Window, @StartX, @StartY);
-    Mouse(AMain, SDL_EVENT_MOUSE_MOTION, 374, 122);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 374, 122);
     SDL_SyncWindow(Window);
     SDL_GetWindowPosition(Window, @WX, @WY);
     Check((WX = StartX + 40) AND (WY = StartY + 22), 'Held drag follows host capture at desktop scale');
-    Mouse(AMain, SDL_EVENT_MOUSE_BUTTON_UP, 374, 122);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 374, 122);
     Check((AHost.DesktopWindowFor(Tool) = Window) AND ((SDL_GetWindowFlags(Window) AND SDL_WINDOW_NOT_FOCUSABLE) = 0),
       'Release retains the same interactive desktop palette');
     Check(Assigned(Window) AND Tool.DesktopFloating AND (Window <> AMain), 'Dragging outside opens distinct SDL utility window');
@@ -324,22 +354,22 @@ begin
     Surface:=SDL_GetWindowSurface(Window);
     Check(Assigned(Surface) AND SDL_ReadSurfacePixel(Surface, Round(R.Left + R.Width / 2), Round(R.Top + R.Height / 2),
       @Pixel.R, @Pixel.G, @Pixel.B, @Pixel.A) AND (Pixel.G = 210), 'Detached window paints original renderer atlas');
-    Mouse(Window, SDL_EVENT_MOUSE_MOTION, R.Left + 8, R.Top + 8);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_MOTION, R.Left + 8, R.Top + 8);
     Check(Button.Hovered, 'Detached tooltip owner receives pointer hover');
     Event:=Default(TSDL_Event);
     Event.type_:=SDL_EVENT_WINDOW_MOUSE_LEAVE;
     Event.window.windowID:=ID;
     AHost.ProcessEvent(Event);
     Check(NOT Button.Hovered, 'Leaving detached SDL window clears hover and tooltip owner');
-    Mouse(Window, SDL_EVENT_MOUSE_MOTION, R.Left + 8, R.Top + 8);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_MOTION, R.Left + 8, R.Top + 8);
     Check(Button.Hovered, 'Detached tool starts a fresh hover on re-entry');
-    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_DOWN, R.Left + 8, R.Top + 8);
-    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_UP, R.Left + 8, R.Top + 8);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, R.Left + 8, R.Top + 8);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_UP, R.Left + 8, R.Top + 8);
     Check(Button.Down, 'Detached control receives its own window input');
     SDL_SyncWindow(Window);
     SDL_GetWindowPosition(Window, @StartX, @StartY);
-    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 18, 12);
-    Mouse(Window, SDL_EVENT_MOUSE_MOTION, 78, 42);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 18, 12);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_MOTION, 78, 42);
     SDL_SyncWindow(Window);
     SDL_GetWindowPosition(Window, @WX, @WY);
     Check((WX <> StartX) OR (WY <> StartY), 'Dragging the title actually moves the desktop window');
@@ -358,8 +388,8 @@ begin
       begin
         if (Display^ <> SDL_GetDisplayForWindow(AMain)) AND SDL_GetDisplayBounds(Display^, @Screen) then
         begin
-          Mouse(Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 18, 12);
-          Mouse(Window, SDL_EVENT_MOUSE_BUTTON_UP, Screen.x + 48 - WX, Screen.y + 42 - WY);
+          DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 18, 12);
+          DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_UP, Screen.x + 48 - WX, Screen.y + 42 - WY);
           SDL_SyncWindow(Window);
           Check((SDL_GetDisplayForWindow(Window) = Display^) AND Button.Down, 'Move the same live tool window to a second SDL display');
           Break;
@@ -370,8 +400,8 @@ begin
       SDL_free(Displays);
     end;
     Check(SDL_GetWindowPosition(AMain, @MX, @MY) AND SDL_GetWindowPosition(Window, @WX, @WY), 'Read both desktop window origins');
-    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 18, 12);
-    Mouse(Window, SDL_EVENT_MOUSE_BUTTON_UP, MX - WX + 294, MY - WY + 100);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 18, 12);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_UP, MX - WX + 294, MY - WY + 100);
     AHost.Render;
     Check((Tool.Parent = Workspace) AND (Tool.Align = gaRight) AND Button.Down, 'Desktop drop redocks live controls at allowed scaled edge');
     Check(SDL_GetWindowFromID(ID) = nil, 'Redock releases native peer');
@@ -397,6 +427,161 @@ begin
   finally
     Workspace.Free;
     SDL_DestroyTexture(Texture);
+  end;
+end;
+
+procedure TestDesktopDialog(AHost: TGuiSDL3Host; AMain: PSDL_Window);
+var
+  Workspace: TGuiPanel;
+  Dialog: TGuiDialog;
+  Overlay, Nested: TGuiModalOverlay;
+  Edit: TGuiEdit;
+  Window: PSDL_Window;
+  ID: TSDL_WindowID;
+  MX, MY, WX, WY: Integer;
+  WorkArea: TSDL_Rect;
+  Event: TSDL_Event;
+  procedure PressKey(AWindow: PSDL_Window; AKey: TSDL_Keycode);
+  begin
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_KEY_DOWN;
+    Event.key.windowID:=SDL_GetWindowID(AWindow);
+    Event.key.key:=AKey;
+    AHost.ProcessEvent(Event);
+  end;
+begin
+  Workspace:=TGuiPanel.Create;
+  AHost.Context.Root.Add(Workspace);
+  Workspace.Bounds:=GuiRect(0, 0, 160, 90);
+  Dialog:=TGuiDialog.Create;
+  Workspace.Add(Dialog);
+  try
+    Dialog.MinWidth:=0;
+    Dialog.MinHeight:=0;
+    Dialog.Bounds:=GuiRect(12, 8, 92, 68);
+    Dialog.WindowMode:=gdwmResizable;
+    Dialog.TitleButtons:=[gdbClose];
+    Edit:=TGuiEdit.Create;
+    Edit.Text:='Original';
+    Dialog.ClientPanel.Add(Edit);
+    AHost.Context.UpdateLayout;
+    Check(NOT AHost.FloatOnDesktop(Dialog, GuiPoint(30, 30)), 'Dialogs default to workspace floating');
+    Dialog.FloatScope:=gtfsDesktop;
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 60, 40);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 360, 40);
+    Check(Dialog.DesktopFloating, 'Dialog tears off while the mouse is held');
+    PressKey(AMain, SDLK_ESCAPE);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 360, 40);
+    Check((Dialog.Parent = Workspace) AND (Dialog.Bounds.Left = 12) AND (Dialog.Bounds.Top = 8),
+      'Escape restores original dialog placement');
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 60, 40);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 360, 40);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 360, 40);
+    Window:=AHost.DesktopWindowFor(Dialog);
+    Check(Assigned(Window) AND (Window <> AMain), 'Dialog release outside keeps a separate SDL window');
+    Check((SDL_GetWindowFlags(Window) AND SDL_WINDOW_RESIZABLE) <> 0, 'Resizable desktop dialog retains resize handles');
+    SDL_SetWindowSize(Window, 121, 76);
+    SDL_SyncWindow(Window);
+    AHost.Render;
+    Check((Dialog.Bounds.Width = 121) AND (Dialog.Bounds.Height = 76), 'Native resize arranges the live dialog');
+    Dialog.Minimize;
+    AHost.Render;
+    Check(Dialog.Bounds.Height = Dialog.TitleBarHeight + 2, 'Detached minimize collapses to skinned title');
+    Dialog.Restore;
+    AHost.Render;
+    Check(Dialog.Bounds.Height = 76, 'Detached restore recovers normal size');
+    if SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(Window), @WorkArea) then
+    begin
+      Dialog.Maximize;
+      AHost.Render;
+      Check((Dialog.Bounds.Width = WorkArea.w) AND (Dialog.Bounds.Height = WorkArea.h),
+        'Detached maximize fills the current monitor work area');
+      Dialog.Restore;
+      AHost.Render;
+      Check((Dialog.Bounds.Width = 121) AND (Dialog.Bounds.Height = 76), 'Restore from desktop maximize retains normal size');
+    end;
+    Dialog.FloatScope:=gtfsWorkspace;
+    Check((Dialog.Parent = Workspace) AND NOT Dialog.DesktopFloating AND (Edit.Text = 'Original') AND
+      (Dialog.Bounds.Width = 121), 'Scope change recalls the same contents at their resized width');
+    Dialog.FloatScope:=gtfsDesktop;
+    Check(Dialog.FloatOnDesktop, 'Reopen resized desktop dialog');
+    Window:=AHost.DesktopWindowFor(Dialog);
+    Check(SDL_GetWindowPosition(AMain, @MX, @MY) AND SDL_GetWindowPosition(Window, @WX, @WY),
+      'Read dialog and workspace origins');
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 14, 12);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_UP, MX - WX + 60, MY - WY + 44);
+    Check((Dialog.Parent = Workspace) AND (Dialog.Bounds.Left = 16) AND (Dialog.Bounds.Top = 10),
+      'Dropping detached dialog over scaled workspace restores pointer-relative placement');
+    Dialog.WindowMode:=gdwmFixed;
+    Dialog.ShowTitleBar:=False;
+    Check(Dialog.FloatOnDesktop, 'Fixed titleless dialog toggles onto desktop at its current position');
+    Dialog.ReturnToWorkspace;
+    Check((Dialog.Parent = Workspace) AND (Dialog.FloatScope = gtfsDesktop),
+      'Returning explicitly keeps desktop floating available');
+    Check(Dialog.FloatOnDesktop, 'Toggle the same fixed window back to desktop');
+    Window:=AHost.DesktopWindowFor(Dialog);
+    Check((SDL_GetWindowFlags(Window) AND SDL_WINDOW_RESIZABLE) = 0, 'Fixed desktop dialog keeps fixed frame');
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+    Event.window.windowID:=SDL_GetWindowID(Window);
+    AHost.ProcessEvent(Event);
+    Check((Dialog.Parent = Workspace) AND NOT Dialog.Visible AND (Dialog.ModalResult = gmrClose),
+      'Native close delivers dialog result and original ownership');
+    Dialog.Visible:=True;
+    Dialog.WindowMode:=gdwmEmbedded;
+    Check(NOT AHost.FloatOnDesktop(Dialog, GuiPoint(20, 20)), 'Embedded dialog remains part of its parent layout');
+    Dialog.WindowMode:=gdwmMovable;
+
+    Overlay:=TGuiModalOverlay.CreateWithDialog(Dialog);
+    try
+      AHost.Context.ShowModal(Overlay);
+      Check(AHost.FloatOnDesktop(Dialog, GuiPoint(50, 50)), 'Modal overlay allows its dialog to detach');
+      Check(Overlay.Dialog = Dialog, 'Overlay keeps access to its detached live dialog');
+      Window:=AHost.DesktopWindowFor(Dialog);
+      Nested:=TGuiModalOverlay.Create;
+      try
+        AHost.Context.ShowModal(Nested);
+        AHost.Render;
+        Check((SDL_GetWindowFlags(Window) AND SDL_WINDOW_HIDDEN) <> 0,
+          'A detached dialog yields the screen to a newer in-host modal');
+        PressKey(Window, SDLK_ESCAPE);
+        Check(Dialog.DesktopFloating AND Dialog.Visible AND (AHost.Context.ModalControl = Nested),
+          'Nested modal blocks keyboard input to the detached dialog');
+        AHost.Context.CloseModal(Nested);
+        AHost.Render;
+        Check((SDL_GetWindowFlags(Window) AND SDL_WINDOW_HIDDEN) = 0,
+          'Closing the newer modal reveals the same desktop window');
+      finally
+        Nested.Free;
+      end;
+      PressKey(Window, SDLK_ESCAPE);
+      Check((Dialog.Parent = Overlay) AND NOT Overlay.Visible AND (Dialog.ModalResult = gmrCancel) AND
+        (AHost.Context.ModalControl = nil), 'Escape closes detached modal through its original overlay');
+      Dialog.Visible:=True;
+      AHost.Context.ShowModal(Overlay);
+      Check(AHost.FloatOnDesktop(Dialog, GuiPoint(50, 50)), 'Reopened modal can float again');
+      AHost.Context.CloseModal(Overlay);
+      AHost.Render;
+      Check((Dialog.Parent = Overlay) AND NOT Dialog.DesktopFloating, 'Closing overlay recalls its desktop window');
+      AHost.Context.ShowModal(Dialog);
+      Check(AHost.FloatOnDesktop(Dialog, GuiPoint(50, 50)) AND (AHost.Context.ModalControl = Dialog),
+        'Direct modal preserves the owner input barrier while detached');
+      AHost.Context.CloseModal(Dialog);
+      AHost.Render;
+      Check(NOT Dialog.Visible AND NOT Dialog.DesktopFloating AND (AHost.Context.ModalControl = nil),
+        'Owner can dismiss direct desktop modal by original dialog identity');
+      Workspace.Add(Dialog);
+    finally
+      Overlay.Free;
+    end;
+    Dialog.Visible:=True;
+    Check(AHost.FloatOnDesktop(Dialog, GuiPoint(50, 50)), 'Detach before destroying original owner');
+    ID:=SDL_GetWindowID(AHost.DesktopWindowFor(Dialog));
+    FreeAndNil(Workspace);
+    AHost.Render;
+    Check(SDL_GetWindowFromID(ID) = nil, 'Destroying the dialog owner releases the native window');
+  finally
+    Workspace.Free;
   end;
 end;
 
@@ -471,6 +656,118 @@ begin
   CurrentStyle:=AControl.Style;
   GuiUpdateStyleDrawables(CurrentStyle);
   AControl.Style:=CurrentStyle;
+end;
+
+procedure TestColorPicker(ARenderer: PSDL_Renderer);
+var
+  Context: TGuiContext;
+  Canvas: TGuiSDL3Canvas;
+  Picker: TGuiColorPicker;
+  Probe: TTouchProbe;
+  R: TGuiRect;
+  C: TGuiColor;
+  Surface: PSDL_Surface;
+  Changes: Integer;
+
+  procedure Mouse(AKind: TGuiEventKind; X, Y: TGuiFloat);
+  var
+    Event: TGuiEvent;
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=AKind;
+    Event.Button:=gmbLeft;
+    Event.Position:=GuiPoint(X, Y);
+    Context.ProcessEvent(Event);
+  end;
+
+  procedure Key(ACode: Integer; AModifiers: TGuiEventModifiers = []);
+  var
+    Event: TGuiEvent;
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekKeyDown;
+    Event.KeyCode:=ACode;
+    Event.Modifiers:=AModifiers;
+    Context.ProcessEvent(Event);
+  end;
+
+begin
+  Context:=TGuiContext.Create;
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  Probe:=TTouchProbe.Create;
+  try
+    Context.Resize(400, 200);
+    Picker:=TGuiColorPicker.Create;
+    Picker.Bounds:=GuiRect(255, 170, 140, 24);
+    Context.Root.Add(Picker);
+    Picker.OnChange:=Probe.Clicked;
+    Picker.SelectedColor:=GuiColor(12, 34, 56, 78);
+    Picker.SelectedColor:=Picker.SelectedColor;
+    Check((Picker.Text = '#0C22384E') AND (Probe.Clicks = 1), 'Picker commits programmatic RGBA and ignores duplicate writes');
+    Context.SetFocus(Picker);
+    Picker.Text:='#AB00xz01';
+    Key(13);
+    Check((Picker.SelectedColor.R = 12) AND (Probe.Clicks = 1), 'Malformed hex never partially changes the colour');
+    Key(27);
+    Check(Picker.Text = '#0C22384E', 'Escape restores committed hex');
+    Picker.Text:='aBcDeF';
+    Key(13);
+    Check((Picker.Text = '#ABCDEFFF') AND (Probe.Clicks = 2), 'Six-digit hex commits opaque RGB');
+    Picker.Text:='#13572480';
+    Key(13);
+    Picker.ShowAlpha:=False;
+    Picker.Text:='aa33ee';
+    Key(13);
+    Check((Picker.SelectedColor.A = 128) AND (Picker.Text = '#AA33EE'), 'RGB-only editing preserves opacity');
+    Picker.ShowAlpha:=True;
+    Picker.SelectedColor:=GuiColor(255, 0, 0);
+    Mouse(gekMouseDown, 266, 182);
+    Mouse(gekMouseUp, 266, 182);
+    R:=Picker.PopupBounds;
+    Check(Picker.DroppedDown AND (R.Top < Picker.Bounds.Top) AND (R.Left + R.Width <= 400),
+      'Swatch opens above a lower-right anchor inside the viewport');
+    Context.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Check(Assigned(Surface) AND SDL_ReadSurfacePixel(Surface, Round(R.Left + R.Width - 16), Round(R.Top + 16), @C.R, @C.G, @C.B, @C.A)
+        AND (C.R > 220) AND (C.G < 20) AND (C.B < 20), 'Picker paints the current hue at high saturation and brightness');
+      Check(SDL_ReadSurfacePixel(Surface, Round(R.Left + 18), Round(R.Top + R.Height - 63), @C.R, @C.G, @C.B, @C.A)
+        AND (C.R < 30) AND (C.G < 30) AND (C.B < 30), 'Brightness gradient darkens even the desaturated edge');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Picker.SelectedColor:=GuiColor(0, 0, 0);
+    Mouse(gekMouseDown, R.Left + 50 + (R.Width - 61) / 3, R.Top + R.Height - 37);
+    Mouse(gekMouseUp, R.Left + 50 + (R.Width - 61) / 3, R.Top + R.Height - 37);
+    Mouse(gekMouseDown, R.Left + 12, R.Top + 12);
+    Mouse(gekMouseMove, R.Left + R.Width + 40, R.Top - 12);
+    Mouse(gekMouseUp, R.Left + R.Width + 40, R.Top - 12);
+    Check(Picker.Text = '#00FF00FF', 'Captured SV drag clamps at the edge and retains hue chosen while black');
+    Mouse(gekMouseDown, R.Left + 50, R.Top + R.Height - 16);
+    Mouse(gekMouseUp, R.Left + 50, R.Top + R.Height - 16);
+    Check(Picker.Text = '#00FF0000', 'Alpha strip reaches transparent without losing RGB');
+    Key($4000004F, [gemShift]);
+    Check(Picker.SelectedColor.A = 10, 'Keyboard adjusts active alpha in larger steps with Shift');
+    Mouse(gekMouseDown, 12, 12);
+    Mouse(gekMouseUp, 12, 12);
+    Check(NOT Picker.DroppedDown, 'Outside click dismisses colour overlay');
+    Context.SetFocus(Picker);
+    Key($4000003D);
+    Key(9);
+    Key($4000004F);
+    Check(Picker.DroppedDown AND (Picker.SelectedColor.B > 0), 'Keyboard can open the picker and reach hue with Tab');
+    Context.CancelInput;
+    Check(NOT Picker.DroppedDown, 'Window input cancellation closes colour picker');
+    Picker.ReadOnly:=True;
+    Changes:=Probe.Clicks;
+    Mouse(gekMouseDown, 266, 182);
+    Mouse(gekMouseUp, 266, 182);
+    Check(NOT Picker.DroppedDown AND (Changes = Probe.Clicks), 'Read-only picker prevents visual edits');
+  finally
+    Context.Free;
+    Canvas.Free;
+    Probe.Free;
+  end;
 end;
 
 procedure TestStylePixels(ARenderer: PSDL_Renderer);
@@ -575,8 +872,86 @@ begin
   end;
 end;
 
+procedure TestChatTailPixels(ARenderer: PSDL_Renderer);
+var
+  Canvas: TMetricPixelCanvas;
+  Chat: TGuiChatBox;
+  Surface: PSDL_Surface;
+  Side: Integer;
+  Normal: Byte;
+  function BlueAt(X, Y: Integer): Byte;
+  var C: TGuiColor;
+  begin
+    if NOT SDL_ReadSurfacePixel(Surface, X, Y, @C.R, @C.G, @C.B, @C.A) then raise Exception.Create('Cannot read chat pixel');
+    Result:=C.B;
+  end;
+  procedure CheckTip(AIndex, ADirection: Integer);
+  var
+    R: TGuiRect;
+    X, Y: Integer;
+  begin
+    R:=Chat.MessageRect(AIndex);
+    X:=Round(R.Left);
+    if ADirection > 0 then X:=X + Round(R.Width) - 1;
+    Y:=Round(R.Top);
+    Check((BlueAt(X + ADirection * 5, Y) > 200) AND (BlueAt(X + ADirection * 3, Y + 3) > 100) AND
+      (BlueAt(X, Y + 10) > 200), 'Selection follows the top, diagonal and side of the chat bubble');
+    Check((BlueAt(X - ADirection * 4, Y + 1) < 80) AND (BlueAt(X + ADirection * 3, Y - 1) < 80),
+      'No rounded selection seam inside the tail or fringe above it');
+  end;
+  function OutgoingBorderBlue: Byte;
+  var R: TGuiRect;
+  begin
+    Chat.Paint(Canvas);
+    R:=Chat.MessageRect(1);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read outgoing chat border');
+    try
+      Result:=BlueAt(Round(R.Left + R.Width) + 4, Round(R.Top));
+      Check(Result = BlueAt(Round(R.Left + R.Width) - 1, Round(R.Top) + 10), 'Tail and body share the outline colour');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  end;
+begin
+  Canvas:=TMetricPixelCanvas.Create(ARenderer);
+  Chat:=TGuiChatBox.Create;
+  try
+    Chat.Bounds:=GuiRect(10, 10, 340, 170);
+    GuiApplyTheme(Chat, GuiStudioTheme);
+    Chat.AddIncoming('Incoming');
+    Chat.AddOutgoing('Outgoing');
+    for Side:=0 to 1 do
+    begin
+      Chat.SelectedIndex:=Side;
+      Chat.Paint(Canvas);
+      Surface:=SDL_RenderReadPixels(ARenderer, nil);
+      Check(Assigned(Surface), 'Read selected chat bubble');
+      try
+        CheckTip(Side, Side * 2 - 1);
+      finally
+        SDL_DestroySurface(Surface);
+      end;
+    end;
+    Chat.SelectedIndex:=-1;
+    Normal:=OutgoingBorderBlue;
+    Chat.SelectionColor:=GuiColor(82, 211, 169);
+    Chat.SelectedIndex:=1;
+    Check(OutgoingBorderBlue = 169, 'Custom selection colour reaches the chat tail');
+    Chat.ShowSelection:=False;
+    Check((OutgoingBorderBlue = Normal) AND (Chat.SelectedIndex = 1), 'Hiding the outline restores the ordinary bubble border');
+    Chat.ShowSelection:=True;
+    Chat.SelectionColor:=GuiColor(0, 0, 0, 0);
+    Check(OutgoingBorderBlue = Chat.Style.FocusedBorderColor.B, 'Zero alpha restores the theme selection colour');
+  finally
+    Chat.Free;
+    Canvas.Free;
+  end;
+end;
+
 procedure TestStudioPixels(ARenderer: PSDL_Renderer);
 var
+  Button: TGuiButton;
   Canvas: TGuiSDL3Canvas;
   List: TGuiListBox;
   Table: TGuiListView;
@@ -597,6 +972,7 @@ begin
   Table:=TGuiListView.Create;
   Header:=TGuiHeaderControl.Create;
   Dialog:=TGuiDialog.Create;
+  Button:=TGuiButton.Create;
   try
     Theme:=GuiStudioTheme;
     Theme.SurfaceGradientStrength:=0;
@@ -652,7 +1028,36 @@ begin
     finally
       SDL_DestroySurface(Surface);
     end;
+    SDL_SetRenderDrawColor(ARenderer, 150, 150, 150, 255);
+    SDL_RenderClear(ARenderer);
+    Theme:=GuiStudioTheme;
+    Button.Bounds:=GuiRect(10, 10, 80, 30);
+    GuiApplyTheme(Button, Theme);
+    Button.Paint(Canvas);
+    Dialog.Bounds:=GuiRect(10, 70, 150, 70);
+    GuiApplyTheme(Dialog, Theme);
+    Dialog.Paint(Canvas);
+    Theme.SurfaceHighlight:=GuiColor(255, 255, 255, 0);
+    Theme.PopupShadow:=GuiColor(0, 0, 0, 0);
+    Button.Bounds:=GuiRect(210, 10, 80, 30);
+    GuiApplyTheme(Button, Theme);
+    Button.Paint(Canvas);
+    Dialog.Bounds:=GuiRect(210, 70, 150, 70);
+    GuiApplyTheme(Dialog, Theme);
+    Dialog.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read surface effect pixels');
+    try
+      Check((PixelAt(50, 11).R > PixelAt(250, 11).R) AND (PixelAt(50, 20).R = PixelAt(250, 20).R),
+        'Button highlight affects only the top inset');
+      Check((PixelAt(162, 100).R < PixelAt(166, 100).R) AND (PixelAt(166, 100).R < 150) AND
+        (PixelAt(362, 100).R = 150), 'Dialog shadows fade towards the outside and accept transparent overrides');
+      Check(PixelAt(90, 140).R < PixelAt(90, 144).R, 'Shadow starts at the bottom edge without a gap');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
   finally
+    Button.Free;
     Dialog.Free;
     Header.Free;
     Table.Free;
@@ -1070,6 +1475,81 @@ begin
     end;
   finally
     Timeline.Free;
+    Canvas.Free;
+  end;
+end;
+
+procedure TestLEDMatrixPixels(ARenderer: PSDL_Renderer);
+var
+  Canvas: TGuiSDL3Canvas;
+  Display: TPixelLEDMatrix;
+  Surface: PSDL_Surface;
+  function Red(X, Y: Integer): Byte;
+  var C: TGuiColor;
+  begin
+    if NOT SDL_ReadSurfacePixel(Surface, X, Y, @C.R, @C.G, @C.B, @C.A) then raise Exception.Create('Cannot read LED');
+    Result:=C.R;
+  end;
+  procedure Capture;
+  begin
+    Display.Paint(Canvas);
+    if Assigned(Surface) then SDL_DestroySurface(Surface);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    if NOT Assigned(Surface) then raise Exception.Create('Cannot capture LED matrix');
+  end;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  Display:=TPixelLEDMatrix.Create;
+  Surface:=nil;
+  try
+    Display.Bounds:=GuiRect(10, 10, 90, 90);
+    Display.ColumnCount:=7;
+    Display.ActiveColor:=GuiColor(240, 80, 0);
+    Display.InactiveColor:=GuiColor(20, 0, 0);
+    Display.DisplayColor:=GuiColor(0, 0, 0);
+    Display.DotSize:=0.8;
+    Display.Glow:=0;
+    Display.Text:='A';
+    Capture;
+    Check((Red(35, 25) = 20) AND (Red(45, 25) = 240) AND (Red(75, 55) = 240), 'Centred LED glyph and inactive dots');
+    Check((Red(41, 21) = 0) AND (Red(43, 21) > 0) AND (Red(43, 21) < 240), 'Round LEDs have antialiased corners');
+    Display.DotShape:=glsSquare;
+    Display.Brightness:=0.5;
+    Capture;
+    Check(Red(41, 21) = 130, 'Square corners and half brightness');
+    Display.Brightness:=1;
+    Display.Glow:=1;
+    Capture;
+    Check(Red(40, 25) > 0, 'Glow lights the space between dots');
+    Display.Glow:=0;
+    Display.TextHorizontalAlign:=ghtaRight;
+    Display.ShowInactive:=False;
+    Capture;
+    Check((Red(45, 25) = 0) AND (Red(75, 25) = 240), 'Right alignment with hidden inactive LEDs');
+    Display.Text:='A ';
+    Display.TextHorizontalAlign:=ghtaLeft;
+    Display.AutoScroll:=True;
+    Display.ScrollSpeed:=10;
+    Display.Ticks:=3000;
+    Capture;
+    Check((Red(25, 25) = 0) AND (Red(35, 25) = 240), 'Ticker starts at the first glyph');
+    Display.Ticks:=3100;
+    Capture;
+    Check((Red(25, 25) = 240) AND (Red(55, 25) = 0), 'Ticker advances exactly one column after 100 ms');
+    Display.Ticks:=4800;
+    Capture;
+    Check((Red(25, 25) = 0) AND (Red(35, 25) = 240), 'Ticker wraps after seven blank columns');
+    Display.Ticks:=5100;
+    Display.RestartScroll;
+    Capture;
+    Check((Red(25, 25) = 0) AND (Red(35, 25) = 240), 'Restart scroll resets the phase');
+    Display.LampTest:=True;
+    Display.Enabled:=False;
+    Capture;
+    Check((Red(25, 25) = 72) AND (Red(85, 85) = 72), 'Disabled LED matrix dims the entire lamp test');
+  finally
+    if Assigned(Surface) then SDL_DestroySurface(Surface);
+    Display.Free;
     Canvas.Free;
   end;
 end;
@@ -2993,6 +3473,122 @@ begin
   end;
 end;
 
+procedure TestExpanderPixels(ARenderer: PSDL_Renderer);
+var
+  Section: TPixelExpander;
+  Body, Action: TGuiPanel;
+  Parent: TGuiTransparentPanel;
+  Canvas: TGuiSDL3Canvas;
+  Surface: PSDL_Surface;
+  SavedX, SavedY: Single;
+
+  function RedAt(X, Y: Integer): Byte;
+  var
+    C: TGuiColor;
+  begin
+    if NOT SDL_ReadSurfacePixel(Surface, X, Y, @C.R, @C.G, @C.B, @C.A) then raise Exception.Create('Read expander pixel');
+    Result:=C.R;
+  end;
+
+begin
+  SDL_GetRenderScale(ARenderer, @SavedX, @SavedY);
+  SDL_SetRenderScale(ARenderer, 1, 1);
+  Parent:=TGuiTransparentPanel.Create;
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  try
+    Parent.Bounds:=GuiRect(0, 0, 120, 110);
+    Section:=TPixelExpander.Create;
+    Parent.Add(Section);
+    Section.Bounds:=GuiRect(4, 4, 110, 0);
+    Section.HeaderHeight:=24;
+    SetStyleDrawable(Section, sdsBackground, GuiColorDrawable(GuiColor(50, 0, 0)));
+    Body:=TGuiPanel.Create;
+    Section.Add(Body);
+    Body.Bounds:=GuiRect(0, 0, 120, 60);
+    Body.BackgroundColor:=GuiColor(125, 0, 0);
+    Action:=TGuiPanel.Create;
+    Section.HeaderActions.Add(Action);
+    Action.Bounds:=GuiRect(0, 0, 24, 16);
+    Action.BackgroundColor:=GuiColor(200, 0, 0);
+    Section.Animated:=True;
+    Section.AnimationDuration:=100;
+    Section.Expanded:=False;
+    Section.Ticks:=50;
+    Parent.Arrange(Parent.Bounds);
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    Parent.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read animated section');
+    try
+      Check((RedAt(38, 15) = 50) AND (RedAt(94, 15) = 200), 'Header and action remain visible during collapse');
+      Check((RedAt(38, 28) = 125) AND (RedAt(38, 57) = 125) AND (RedAt(38, 58) = 0) AND (RedAt(114, 40) = 0),
+        'Halfway collapse clips the body at the measured height and width');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  finally
+    Parent.Free;
+    Canvas.Free;
+    SDL_SetRenderScale(ARenderer, SavedX, SavedY);
+  end;
+end;
+
+procedure TestSegmentedButtonPixels(ARenderer: PSDL_Renderer);
+var
+  B: TGuiSegmentedButton;
+  Canvas: TGuiSDL3Canvas;
+  S: PSDL_Surface;
+  SavedX, SavedY: Single;
+
+  function RedAt(X, Y: Integer): Byte;
+  var
+    C: TGuiColor;
+  begin
+    if NOT SDL_ReadSurfacePixel(S, X, Y, @C.R, @C.G, @C.B, @C.A) then raise Exception.Create('Read segment pixel');
+    Result:=C.R;
+  end;
+
+begin
+  SDL_GetRenderScale(ARenderer, @SavedX, @SavedY);
+  SDL_SetRenderScale(ARenderer, 1, 1);
+  B:=TGuiSegmentedButton.Create;
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  try
+    B.Bounds:=GuiRect(10, 10, 91, 24);
+    B.AddItem('');
+    B.AddItem('');
+    B.AddItem('');
+    B.SelectedIndex:=1;
+    SetStyleFloat(B, sfsBorderWidth, 1);
+    SetStyleFloat(B, sfsCornerRadius, 5);
+    SetStyleDrawable(B, sdsBackground, GuiColorDrawable(GuiColor(30, 0, 0)));
+    SetStyleDrawable(B, sdsCheckedBackground, GuiColorDrawable(GuiColor(100, 0, 0)));
+    SetStyleColor(B, scsBorderColor, GuiColor(150, 0, 0));
+    SetStyleColor(B, scsCheckedBorderColor, GuiColor(240, 0, 0));
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    B.Paint(Canvas);
+    S:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(S), 'Read segmented button rendering');
+    try
+      Check((RedAt(10, 10) = 0) AND (RedAt(10, 22) = 150) AND (RedAt(100, 22) = 150) AND (RedAt(101, 22) = 0),
+        'Segment strip rounds the outer corners and covers the entire width');
+      Check((RedAt(39, 22) = 30) AND (RedAt(40, 22) = 240) AND (RedAt(41, 22) = 100) AND
+        (RedAt(70, 22) = 100) AND (RedAt(71, 22) = 240) AND (RedAt(72, 22) = 30),
+        'Segment neighbours share exactly one divider at each edge');
+      Check((RedAt(40, 10) = 240) AND (RedAt(71, 10) = 240) AND (RedAt(71, 33) = 240) AND (RedAt(41, 11) = 100),
+        'Selected outline meets the dividers at square interior corners');
+    finally
+      SDL_DestroySurface(S);
+    end;
+  finally
+    B.Free;
+    Canvas.Free;
+    SDL_SetRenderScale(ARenderer, SavedX, SavedY);
+  end;
+end;
+
 procedure TestSpeedButtonPixels(ARenderer: PSDL_Renderer);
 var B: TGuiSpeedButton;
 Canvas: TGuiSDL3Canvas;
@@ -3607,7 +4203,9 @@ begin
       'SDL composition scalar ranges still map to native Unicode offsets');
     Key(27);
     Check(Edit.CompositionText='','Escape still cancels Unicode composition');
-    Memo.Bounds:=GuiRect(10,20,110,80);
+    { A joined emoji can be one glyph or several missing-glyph boxes. Fit
+      one actual word plus padding so the wrap assertion is font independent. }
+    Memo.Bounds:=GuiRect(10,20,Ceil(Canvas.MeasureText(S).Width) + Memo.Padding.Left + Memo.Padding.Right + 2,80);
     Memo.WordWrap:=True;
     Memo.Text:=S+' '+S+#10+Accent;
     Memo.PrepareTextLayout(Canvas);
@@ -3934,6 +4532,281 @@ begin
   end;
 end;
 
+procedure TestControlEmoji(ARenderer: PSDL_Renderer; AFont: TGuiSDLTTFFontRenderer; AFace: PTTF_Font);
+var
+  Canvas: TGuiSDL3Canvas;
+  Context: TGuiContext;
+  Button: TGuiButton;
+  List: TGuiListBox;
+  Tabs: TGuiTabControl;
+  Popup: TGuiPopupMenu;
+  Dialog: TGuiDialog;
+  Event: TGuiEvent;
+  Surface: PSDL_Surface;
+  Heart, TextHeart: String;
+  White: TSDL_Color;
+  Bytes: UTF8String;
+
+  function HasRedInk(ALeft, ATop, AWidth, AHeight: Integer): Boolean;
+  var
+    X, Y: Integer;
+    C: TGuiColor;
+  begin
+    for Y:=ATop to ATop + AHeight - 1 do
+      for X:=ALeft to ALeft + AWidth - 1 do
+      begin
+        if NOT SDL_ReadSurfacePixel(Surface, X, Y, @C.R, @C.G, @C.B, @C.A) then raise Exception.Create('Cannot read emoji artwork');
+        if (C.A > 100) AND (C.R > 140) AND (C.G < C.R DIV 2) AND (C.B < C.R DIV 2) then Exit(True);
+      end;
+    Result:=False;
+  end;
+
+  procedure CheckAdvance(const ASequence: UnicodeString; ABase: Cardinal; const AName: String);
+  var
+    S: String;
+    W, H: Integer;
+    Encoded: UTF8String;
+    Expected: TGuiFloat;
+  begin
+    if NOT TTF_FontHasGlyph(AFace, ABase) then Exit;
+    S:=String(UTF8Encode(ASequence));
+    Encoded:=UTF8String(S);
+    Check(TTF_GetStringSize(AFace, PAnsiChar(Encoded), Length(Encoded), @W, @H), 'Measure emoji sequence in reference face');
+    Expected:=W;
+    if NOT TTF_FontIsScalable(AFace) then Expected:=Round(W * AFont.Spec.PointSize / TTF_GetFontHeight(AFace));
+    Check(AFont.MeasureText(S).Width = Expected, 'Shared renderer uses the emoji advance for ' + AName);
+  end;
+
+begin
+  CheckAdvance(#$D83D#$DE00, $1F600, 'grinning face');
+  if TTF_FontHasGlyph(AFace, $20E3) then CheckAdvance('1' + #$FE0F#$20E3, Ord('1'), 'keycap');
+  if NOT TTF_FontHasGlyph(AFace, $2665) then Exit;
+  CheckAdvance(#$2665#$FE0F, $2665, 'heart suit');
+  Heart:=String(UTF8Encode(UnicodeString(#$2665#$FE0F)));
+  TextHeart:=String(UTF8Encode(UnicodeString(#$2665#$FE0E)));
+  Bytes:=UTF8String(Heart);
+  FillChar(White, SizeOf(White), 255);
+  Surface:=TTF_RenderText_Blended(AFace, PAnsiChar(Bytes), Length(Bytes), White);
+  Check(Assigned(Surface), 'Render reference heart for control pixel checks');
+  try
+    if NOT HasRedInk(0, 0, Surface.w, Surface.h) then
+    begin
+      Writeln('SKIP: configured emoji face has no red heart artwork for colour pixel checks');
+      Exit;
+    end;
+  finally
+    SDL_DestroySurface(Surface);
+  end;
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  Context:=TGuiContext.Create;
+  try
+    Canvas.FontRenderer:=AFont;
+    Context.Resize(400, 200);
+    Button:=TGuiButton.Create;
+    Context.Root.Add(Button);
+    Button.Bounds:=GuiRect(0, 0, 140, 36);
+    Button.Caption:=Heart + ' Favourite';
+    List:=TGuiListBox.Create;
+    Context.Root.Add(List);
+    List.Bounds:=GuiRect(0, 40, 140, 50);
+    List.AddItem(Heart);
+    Tabs:=TGuiTabControl.Create;
+    Context.Root.Add(Tabs);
+    Tabs.Bounds:=GuiRect(0, 94, 140, 36);
+    Tabs.AutoSizeTabs:=True;
+    Tabs.AddTab(Heart);
+    Dialog:=TGuiDialog.Create;
+    Context.Root.Add(Dialog);
+    Dialog.Bounds:=GuiRect(155, 95, 260, 160);
+    Dialog.Title:=Heart + ' Favourites';
+    Button.Hint:=Heart + ' Add favourite';
+    Context.TooltipDelay:=0;
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekMouseMove;
+    Event.Position:=GuiPoint(125, 19);
+    Context.ProcessEvent(Event);
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    Context.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read tooltip pixels');
+    try
+      Check(HasRedInk(144, 43, 30, 25), 'Hover tooltip paints the emoji heart');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    Context.TooltipsEnabled:=False;
+    Popup:=TGuiPopupMenu.Create;
+    Context.Root.Add(Popup);
+    Popup.Menu.Add(Heart + ' &Favourite');
+    Popup.PopupAt(GuiPoint(180, 0));
+    SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+    SDL_RenderClear(ARenderer);
+    Context.Paint(Canvas);
+    Canvas.DrawText(TextHeart, GuiRect(0, 152, 100, 34), GuiColor(255, 255, 255));
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    Check(Assigned(Surface), 'Read emoji control pixels');
+    try
+      Check(HasRedInk(8, 4, 122, 28), 'Button caption paints the emoji heart');
+      Check(HasRedInk(5, 43, 125, 40), 'List row paints the emoji heart');
+      Check(HasRedInk(4, 97, 128, 28), 'Auto-sized tab paints the emoji heart');
+      Check(HasRedInk(205, 5, 125, 24), 'Popup menu caption paints the emoji heart');
+      Check(HasRedInk(162, 97, 122, 28), 'Dialog title paints the emoji heart');
+      if TTF_FontHasGlyph(AFont.Font, $2665) then Check(NOT HasRedInk(0, 152, 100, 34), 'Text presentation retains the primary heart');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  finally
+    Context.Free;
+    Canvas.Free;
+  end;
+end;
+
+procedure TestEmojiFallback(ARenderer: PSDL_Renderer; AFont, AMemoryFont: TGuiSDLTTFFontRenderer);
+var
+  Canvas: TGuiSDL3Canvas;
+  Edit: TGuiEdit;
+  Memo: TGuiMemo;
+  Face, Primary: PTTF_Font;
+  Path, Bytes: UTF8String;
+  Emoji, Missing: String;
+  W, H: Integer;
+  SavedX, SavedY, Advance: Single;
+
+  procedure CheckEditor(Editor: TGuiEdit; const Name: String);
+  var
+    Blank, Before, After: PSDL_Surface;
+    X, Y, Changed: Integer;
+    C, D: TGuiColor;
+    StartX: TGuiFloat;
+
+    function InkCenterY(ALeft, ARight: Integer): Single;
+    var
+      PX, PY, FirstRow, LastRow: Integer;
+      Bg, Ink: TGuiColor;
+    begin
+      FirstRow:=36;
+      LastRow:=-1;
+      for PY:=0 to 35 do
+        for PX:=ALeft to ARight - 1 do
+        begin
+          if NOT SDL_ReadSurfacePixel(Blank, PX, PY, @Bg.R, @Bg.G, @Bg.B, @Bg.A) OR
+            NOT SDL_ReadSurfacePixel(After, PX, PY, @Ink.R, @Ink.G, @Ink.B, @Ink.A) then raise Exception.Create('Cannot measure editor ink');
+          if Max(Abs(Integer(Bg.R) - Ink.R), Max(Abs(Integer(Bg.G) - Ink.G), Abs(Integer(Bg.B) - Ink.B))) > 12 then
+          begin
+            FirstRow:=Min(FirstRow, PY);
+            LastRow:=Max(LastRow, PY);
+            Break;
+          end;
+        end;
+      Check(LastRow >= FirstRow, Name + ' has visible ink in the measured span');
+      Result:=(FirstRow + LastRow) / 2;
+    end;
+  begin
+    Editor.Bounds:=GuiRect(0, 0, 160, 36);
+    Editor.Text:='';
+    Editor.Paint(Canvas);
+    Blank:=SDL_RenderReadPixels(ARenderer, nil);
+    Editor.Text:=Missing + ' Sub Count';
+    Editor.Paint(Canvas);
+    Before:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Editor.Text:=Emoji + ' Sub Count';
+      Editor.Paint(Canvas);
+      After:=SDL_RenderReadPixels(ARenderer, nil);
+      try
+        Check(Assigned(Blank) AND Assigned(Before) AND Assigned(After), Name + ' pixel readback');
+        Changed:=0;
+        for Y:=4 to 31 do
+          for X:=8 to 8 + Ceil(Advance) - 1 do
+          begin
+            if NOT SDL_ReadSurfacePixel(Before, X, Y, @C.R, @C.G, @C.B, @C.A) OR
+              NOT SDL_ReadSurfacePixel(After, X, Y, @D.R, @D.G, @D.B, @D.A) then raise Exception.Create('Cannot compare emoji pixels');
+            if (C.R <> D.R) OR (C.G <> D.G) OR (C.B <> D.B) then Inc(Changed);
+          end;
+        Check(Changed > 10, Name + ' paints the controller glyph in place of the missing-glyph box');
+        Check(Abs(InkCenterY(8, 8 + Round(Advance)) - InkCenterY(8 + Round(Advance), 155)) <= 1,
+          Name + ' vertically centers the controller within one pixel of Sub Count');
+      finally
+        SDL_DestroySurface(After);
+      end;
+    finally
+      SDL_DestroySurface(Before);
+      SDL_DestroySurface(Blank);
+    end;
+    Editor.CaretIndex:=0;
+    StartX:=Editor.TextInputRect(Canvas).Left;
+    Editor.SetSelection(0, Length(Emoji));
+    Check((Editor.SelectedText = Emoji) AND (Abs(Editor.TextInputRect(Canvas).Left - StartX - Advance) <= 1),
+      Name + ' selects one controller and places the caret at its rendered advance');
+  end;
+
+begin
+  Path:=UTF8String(GuiDefaultEmojiFontFile);
+  if Path = '' then
+  begin
+    Writeln('SKIP: controller glyph pixels require an installed emoji font or PASSDL3_GUI_EMOJI_FONT');
+    Exit;
+  end;
+  Face:=TTF_OpenFont(PAnsiChar(Path), AFont.Spec.PointSize);
+  try
+    if Assigned(Face) then
+    begin
+      SDL_GetRenderScale(ARenderer, @SavedX, @SavedY);
+      SDL_SetRenderScale(ARenderer, 1, 1);
+      try
+        TestControlEmoji(ARenderer, AFont, Face);
+      finally
+        SDL_SetRenderScale(ARenderer, SavedX, SavedY);
+      end;
+    end;
+    if NOT Assigned(Face) OR NOT TTF_FontHasGlyph(Face, $1F3AE) then
+    begin
+      Writeln('SKIP: configured emoji font does not supply the controller glyph');
+      Exit;
+    end;
+    Path:=UTF8String(AFont.Spec.FileName);
+    Primary:=TTF_OpenFont(PAnsiChar(Path), AFont.Spec.PointSize);
+    try
+      Check(Assigned(Primary), 'Read primary font for emoji comparison');
+      if TTF_FontHasGlyph(Primary, $1F3AE) then
+      begin
+        Writeln('SKIP: selected primary font already contains the controller glyph');
+        Exit;
+      end;
+    finally
+      TTF_CloseFont(Primary);
+    end;
+    Emoji:=String(UTF8Encode(UnicodeString(#$D83C#$DFAE)));
+    Missing:=String(UTF8Encode(UnicodeString(#$DBFF#$DFFF)));
+    Bytes:=UTF8String(Emoji);
+    Check(TTF_GetStringSize(Face, PAnsiChar(Bytes), Length(Bytes), @W, @H), 'Measure controller from the emoji face');
+    Advance:=W;
+    if NOT TTF_FontIsScalable(Face) then Advance:=Round(W * AFont.Spec.PointSize / TTF_GetFontHeight(Face));
+    Check((Abs(AFont.MeasureText(Emoji).Width - Advance) <= 1) AND
+      (Abs(AMemoryFont.MeasureText(Emoji).Width - Advance) <= 1), 'File and memory fonts measure the resolved emoji at editor size');
+    Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+    Edit:=TGuiEdit.Create;
+    Memo:=TGuiMemo.Create;
+    SDL_GetRenderScale(ARenderer, @SavedX, @SavedY);
+    try
+      SDL_SetRenderScale(ARenderer, 1, 1);
+      Canvas.FontRenderer:=AFont;
+      CheckEditor(Edit, 'Edit');
+      Canvas.FontRenderer:=AMemoryFont;
+      Memo.WordWrap:=True;
+      CheckEditor(Memo, 'Memo');
+    finally
+      SDL_SetRenderScale(ARenderer, SavedX, SavedY);
+      Memo.Free;
+      Edit.Free;
+      Canvas.Free;
+    end;
+  finally
+    if Assigned(Face) then TTF_CloseFont(Face);
+  end;
+end;
+
 procedure TestTextPlacement(ARenderer: PSDL_Renderer; AFont: TGuiSDLTTFFontRenderer);
 var
   P1, P2: TGuiPoint;
@@ -3981,6 +4854,7 @@ var
   Renderer: PSDL_Renderer;
   Host: TGuiSDL3Host;
   Font, BadFont, MemoryFont: TGuiSDLTTFFontRenderer;
+  CacheHitsBefore: UInt64;
   FontBytes: Pointer;
   FontByteCount: NativeUInt;
   FontFileUtf8: UTF8String;
@@ -4016,13 +4890,16 @@ begin
     Check(Assigned(Window), 'Hidden test window');
     Renderer:=SDL_CreateRenderer(Window, 'software');
     Check(Assigned(Renderer), 'Software renderer');
+    TestColorPicker(Renderer);
     TestStylePixels(Renderer);
     TestStudioPixels(Renderer);
+    TestChatTailPixels(Renderer);
     TestReorderConnectorPixels(Renderer);
     TestPrecisionControlPixels(Renderer);
     TestVUMeterPixels(Renderer);
     TestTimelinePixels(Renderer);
     TestDesignerPixels(Renderer);
+    TestLEDMatrixPixels(Renderer);
     TestSegmentDisplayPixels(Renderer);
     TestPolygonAntialiasing(Renderer);
     TestActivityAndSwitchPixels(Renderer);
@@ -4030,6 +4907,8 @@ begin
     TestOptionButtonBounds(Renderer);
     TestMarqueePixels(Renderer);
     TestDeterminateProgressPixels(Renderer);
+    TestExpanderPixels(Renderer);
+    TestSegmentedButtonPixels(Renderer);
     TestSpeedButtonPixels(Renderer);
     TestToolbarPixels(Renderer);
     TestTabButtonPixels(Renderer);
@@ -4068,6 +4947,7 @@ begin
     Host.ProcessEvent(Event);
     Check(Host.Context.HoveredControl = Button, 'Mouse input converts to renderer coordinates');
     TestDesktopPalette(Host, Window);
+    TestDesktopDialog(Host, Window);
     TestTouchHost(Host,Window,Button);
     Event.motion.windowID:=SDL_GetWindowID(Window) + 1;
     Event.motion.x:=0;
@@ -4103,6 +4983,7 @@ begin
     SDL_free(FontBytes);
     FontBytes:=nil;
     Check(MemoryFont.MeasureText('embedded').Width>0,'Copied memory font survives source release');
+    TestEmojiFallback(Renderer, Font, MemoryFont);
     MemoryFont.Free;
     MemoryFont:=nil;
     FillChar(InvalidFontData,SizeOf(InvalidFontData),0);
@@ -4124,10 +5005,11 @@ begin
     end;
     Check(Failed AND (TTF_WasInit > 0) AND (Font.MeasureText('alive').Width > 0), 'Failed font construction preserves live fonts');
     Host.FontRenderer:=Font;
+    CacheHitsBefore:=Font.CacheHits;
     for I:=1 to 3 do
       Font.DrawText(Renderer, 'cache test', GuiRect(0, 0, 100, 30), GuiColor(255, 255, 255), ghtaLeft, gvtaCenter);
     Check(SDL_RenderPresent(Renderer), 'Repeated cached text renders');
-    Check(Font.CacheHits = 2, 'Unchanged text reuses cached rasterization and texture');
+    Check(Font.CacheHits = CacheHitsBefore + 2, 'Unchanged text reuses cached rasterization and texture');
     TestUnicodeEditing(Renderer,Font);
     TestCompositionReplacement(Renderer,Font);
     TestMemoComposition(Renderer,Font);

@@ -16,6 +16,31 @@ uses
   PasSDL3.GUI.Core,
   PasSDL3.GUI.Controls.Containers,
   PasSDL3.GUI.Controls.Text,
+  PasSDL3.GUI.Controls.Numeric,
+  PasSDL3.GUI.Controls.Notifications,
+  PasSDL3.GUI.Controls.Timecode,
+  PasSDL3.GUI.Controls.Curves,
+  PasSDL3.GUI.Controls.Nodes,
+  PasSDL3.GUI.Controls.DataGrid,
+  PasSDL3.GUI.Controls.Hotkeys,
+  PasSDL3.GUI.Controls.Tags,
+  PasSDL3.GUI.Controls.Breadcrumb,
+  PasSDL3.GUI.Controls.Commands,
+  PasSDL3.GUI.Controls.Dates,
+  PasSDL3.GUI.Controls.FontPicker,
+  PasSDL3.GUI.Controls.Code,
+  PasSDL3.GUI.Controls.Chat,
+  PasSDL3.GUI.Controls.RichText,
+  PasSDL3.GUI.Controls.Keyframes,
+  PasSDL3.GUI.Controls.Waveform,
+  PasSDL3.GUI.Controls.Pads,
+  PasSDL3.GUI.Controls.ColorWheel,
+  PasSDL3.GUI.Controls.Gradients,
+  PasSDL3.GUI.Controls.Files,
+  PasSDL3.GUI.Controls.Search,
+  PasSDL3.GUI.Controls.Emoji,
+  PasSDL3.GUI.Controls.Colors,
+  PasSDL3.GUI.Controls.Inspector,
   PasSDL3.GUI.Controls.Buttons,
   PasSDL3.GUI.Controls.Lists,
   PasSDL3.GUI.Controls.ImageList,
@@ -93,12 +118,26 @@ begin
   Value:=Trim(Attr(ANode, AName, ''));
   if SameText(Value, 'auto') then Exit(ADefault);
   if (Length(Value) <> 7) AND (Length(Value) <> 9) then
-    raise EArgumentException.Create('Expected a VU color in #RRGGBB or #RRGGBBAA format');
-  if Value[1] <> '#' then raise EArgumentException.Create('Expected # before VU color');
+    raise EArgumentException.Create('Expected a color in #RRGGBB or #RRGGBBAA format');
+  if Value[1] <> '#' then raise EArgumentException.Create('Expected # before color');
   for I:=2 to Length(Value) do
     if NOT CharInSet(Value[I], ['0'..'9', 'a'..'f', 'A'..'F']) then
-      raise EArgumentException.Create('Invalid VU color digit');
+      raise EArgumentException.Create('Invalid color digit');
   Result:=GuiColorFromHex(Value, GuiColor(0, 0, 0, 0));
+end;
+
+function DecimalValue(const S: String): TGuiFloat;
+var Settings: TFormatSettings;
+begin
+  Settings:=FormatSettings;
+  Settings.DecimalSeparator:='.';
+  Settings.ThousandSeparator:=#0;
+  if NOT TryStrToFloat(S, Result, Settings) OR IsNan(Result) OR IsInfinite(Result) then raise EArgumentException.Create('Expected a finite decimal');
+end;
+
+function ParseDate(const S: String): TDateTime;
+begin
+  if NOT GuiTryParseDate(S, Result) then raise EArgumentException.Create('Expected a valid yyyy-mm-dd date');
 end;
 
 procedure TGuiXmlLoader.ApplyCommonAttributes(AControl: TGuiControl; const ANode: IXMLNode);
@@ -110,9 +149,22 @@ var
   Meter: TGuiVUMeter;
   ChannelColors: TGuiVUChannelColors;
   Suffix: String;
+  Matrix: TGuiLEDMatrix;
   Segment: TGuiSegmentDisplay;
+  Segments: TGuiSegmentedButton;
+  Expander: TGuiExpander;
   Timeline: TGuiTimeline;
   Designer: TGuiDesignerSurface;
+  Modifiers: TGuiEventModifiers;
+  Cal: TGuiCalendar;
+  StartDate, LastDate: TDateTime;
+  Picker: TGuiFontPicker;
+  Timecode: TGuiTimecodeEdit;
+  Numeric: TGuiNumericEdit;
+  Search: TGuiSearchEdit;
+  Emoji: TGuiEmojiPicker;
+  Category: TGuiEmojiCategory;
+  NumberFormat: TFormatSettings;
   I: Integer;
 begin
   if NOT Assigned(AControl) then
@@ -131,6 +183,23 @@ begin
 
   CaptionValue:=Attr(ANode, 'caption', Attr(ANode, 'text', AControl.Caption));
   AControl.Caption:=CaptionValue;
+  if AControl IS TGuiPropertyInspector then
+  begin
+    if ANode.HasAttribute('labelWidth') then TGuiPropertyInspector(AControl).LabelWidth:=StrToFloat(Attr(ANode, 'labelWidth', ''));
+    if ANode.HasAttribute('rowHeight') then TGuiPropertyInspector(AControl).RowHeight:=StrToFloat(Attr(ANode, 'rowHeight', ''));
+  end;
+  if AControl IS TGuiExpander then
+  begin
+    Expander:=TGuiExpander(AControl);
+    if ANode.HasAttribute('headerHeight') then Expander.HeaderHeight:=StrToFloat(Attr(ANode, 'headerHeight', ''));
+    if ANode.HasAttribute('contentHeight') then Expander.ContentHeight:=StrToFloat(Attr(ANode, 'contentHeight', ''));
+    DelayValue:=StrToInt64(Attr(ANode, 'animationDuration', IntToStr(Expander.AnimationDuration)));
+    if (DelayValue <= 0) OR (DelayValue > High(Cardinal)) then
+      raise EArgumentException.Create('Invalid expander animation duration');
+    Expander.AnimationDuration:=Cardinal(DelayValue);
+    Expander.Expanded:=AttrBool(ANode, 'expanded', True);
+    Expander.Animated:=AttrBool(ANode, 'animated', False);
+  end;
   if AControl IS TGuiStackPanel then
   begin
     if ANode.HasAttribute('orientation') then
@@ -245,6 +314,11 @@ begin
     TGuiRadioGroup(AControl).ItemHeight:=StrToFloat(Attr(ANode,'itemHeight','34'));
     TGuiRadioGroup(AControl).ItemIndex:=StrToInt(Attr(ANode,'itemIndex','0'));
   end;
+  if AControl IS TGuiColorPicker then
+  begin
+    TGuiColorPicker(AControl).ShowAlpha:=AttrBool(ANode, 'showAlpha', True);
+    TGuiColorPicker(AControl).SelectedColor:=AttrColor(ANode, 'selectedColor', TGuiColorPicker(AControl).SelectedColor);
+  end;
   if AControl IS TGuiWheelPicker then
   begin
     TGuiWheelPicker(AControl).Items.Text:=StringReplace(Attr(ANode,'items',''),'|',#10,[rfReplaceAll]);
@@ -264,6 +338,47 @@ begin
   begin
     TGuiRadioButton(AControl).GroupName:=Attr(ANode,'groupName','');
     TGuiRadioButton(AControl).Checked:=AttrBool(ANode,'checked',False);
+  end;
+  if AControl IS TGuiSegmentedButton then
+  begin
+    Segments:=TGuiSegmentedButton(AControl);
+    Segments.MultiSelect:=AttrBool(ANode, 'multiSelect', False);
+    Segments.Items.Text:=StringReplace(Attr(ANode, 'items', ''), '|', #10, [rfReplaceAll]);
+    RowValues:=TStringList.Create;
+    try
+      RowValues.Text:=StringReplace(Attr(ANode, 'itemEnabled', ''), '|', #10, [rfReplaceAll]);
+      if ANode.HasAttribute('itemEnabled') AND (RowValues.Count <> Segments.Items.Count) then
+        raise EArgumentException.Create('Segment enabled flags must match the item count');
+      for I:=0 to RowValues.Count - 1 do
+      begin
+        AlignValue:=LowerCase(Trim(RowValues[I]));
+        if AlignValue = 'false' then Segments.ItemEnabled[I]:=False
+        else if AlignValue <> 'true' then raise EArgumentException.Create('Invalid segment enabled flag');
+      end;
+      if ANode.HasAttribute('selectedIndex') then
+      begin
+        I:=StrToInt(Attr(ANode, 'selectedIndex', ''));
+        if NOT Segments.ItemEnabled[I] AND NOT (Segments.MultiSelect AND (I = -1)) then
+          raise EArgumentException.Create('Invalid or disabled segment index');
+        Segments.SelectedIndex:=I;
+      end;
+      if ANode.HasAttribute('selected') then
+      begin
+        if NOT Segments.MultiSelect OR ANode.HasAttribute('selectedIndex') then
+          raise EArgumentException.Create('Segment selection flags require multiSelect without selectedIndex');
+        RowValues.Text:=StringReplace(Attr(ANode, 'selected', ''), '|', #10, [rfReplaceAll]);
+        if RowValues.Count <> Segments.Items.Count then
+          raise EArgumentException.Create('Segment selection flags must match the item count');
+        for I:=0 to RowValues.Count - 1 do
+        begin
+          AlignValue:=LowerCase(Trim(RowValues[I]));
+          if (AlignValue = 'true') AND Segments.ItemEnabled[I] then Segments.Selected[I]:=True
+          else if AlignValue <> 'false' then raise EArgumentException.Create('Invalid segment selection');
+        end;
+      end;
+    finally
+      RowValues.Free;
+    end;
   end;
   if AControl IS TGuiSpeedButton then
   begin
@@ -309,6 +424,31 @@ begin
     else if AlignValue = 'stretch' then Timeline.ThumbnailMode:=gtmStretch
     else if AlignValue = 'tile' then Timeline.ThumbnailMode:=gtmTile
     else if AlignValue <> 'left' then raise EArgumentException.Create('Invalid timeline thumbnail mode');
+  end;
+  if AControl IS TGuiLEDMatrix then
+  begin
+    Matrix:=TGuiLEDMatrix(AControl);
+    Matrix.Text:=Attr(ANode, 'text', Matrix.Caption);
+    Matrix.ColumnCount:=StrToInt(Attr(ANode, 'columnCount', '59'));
+    AlignValue:=LowerCase(Attr(ANode, 'dotShape', 'round'));
+    if AlignValue = 'round' then Matrix.DotShape:=glsRound
+    else if AlignValue = 'square' then Matrix.DotShape:=glsSquare
+    else raise EArgumentException.Create('Expected round or square LED dots');
+    AlignValue:=LowerCase(Attr(ANode, 'textAlign', 'center'));
+    if AlignValue = 'left' then Matrix.TextHorizontalAlign:=ghtaLeft
+    else if AlignValue = 'center' then Matrix.TextHorizontalAlign:=ghtaCenter
+    else if AlignValue = 'right' then Matrix.TextHorizontalAlign:=ghtaRight
+    else raise EArgumentException.Create('Expected left, center or right LED alignment');
+    Matrix.DotSize:=DecimalValue(Attr(ANode, 'dotSize', '0.76'));
+    Matrix.Brightness:=DecimalValue(Attr(ANode, 'brightness', '1'));
+    Matrix.Glow:=DecimalValue(Attr(ANode, 'glow', '0.45'));
+    Matrix.ScrollSpeed:=DecimalValue(Attr(ANode, 'scrollSpeed', '12'));
+    Matrix.AutoScroll:=AttrBool(ANode, 'autoScroll', False);
+    Matrix.ShowInactive:=AttrBool(ANode, 'showInactive', True);
+    Matrix.LampTest:=AttrBool(ANode, 'lampTest', False);
+    Matrix.ActiveColor:=AttrColor(ANode, 'activeColor', Matrix.ActiveColor);
+    Matrix.InactiveColor:=AttrColor(ANode, 'inactiveColor', Matrix.InactiveColor);
+    Matrix.DisplayColor:=AttrColor(ANode, 'displayColor', Matrix.DisplayColor);
   end;
   if AControl IS TGuiSegmentDisplay then
   begin
@@ -451,9 +591,163 @@ begin
   end;
   if AControl IS TGuiEdit then
   begin
-    if NOT (AControl IS TGuiSpinEdit) AND NOT (AControl IS TGuiComboBox) then TGuiEdit(AControl).Text:=CaptionValue;
+    if NOT (AControl IS TGuiSpinEdit) AND NOT (AControl IS TGuiComboBox) AND
+      NOT (AControl IS TGuiColorPicker) AND NOT (AControl IS TGuiNumericEdit) AND NOT (AControl IS TGuiDatePicker) then
+      TGuiEdit(AControl).Text:=CaptionValue;
     TGuiEdit(AControl).ReadOnly:=AttrBool(ANode, 'readOnly', TGuiEdit(AControl).ReadOnly);
-    TGuiEdit(AControl).Placeholder:=Attr(ANode, 'placeholder', '');
+    TGuiEdit(AControl).Placeholder:=Attr(ANode, 'placeholder', TGuiEdit(AControl).Placeholder);
+  end;
+  if (AControl IS TGuiCalendar) OR (AControl IS TGuiDatePicker) then
+  begin
+    if AControl IS TGuiDatePicker then Cal:=TGuiDatePicker(AControl).Calendar else Cal:=TGuiCalendar(AControl);
+    Cal.RangeMode:=AttrBool(ANode, 'range', False);
+    Cal.SetLimits(ParseDate(Attr(ANode, 'minDate', '0001-01-01')), ParseDate(Attr(ANode, 'maxDate', '9999-12-31')));
+    StartDate:=Cal.SelectedDate;
+    if ANode.HasAttribute('date') then StartDate:=ParseDate(Attr(ANode, 'date', ''));
+    LastDate:=StartDate;
+    if ANode.HasAttribute('endDate') then LastDate:=ParseDate(Attr(ANode, 'endDate', ''));
+    if NOT Cal.TrySelect(StartDate, LastDate) then raise EArgumentException.Create('Invalid date selection');
+    RowValues:=TStringList.Create;
+    try
+      RowValues.Text:=StringReplace(Attr(ANode, 'disabledDates', ''), '|', #10, [rfReplaceAll]);
+      for I:=0 to RowValues.Count - 1 do Cal.DisableDate(ParseDate(RowValues[I]));
+    finally
+      RowValues.Free;
+    end;
+  end;
+  if AControl IS TGuiTimePicker then
+    if NOT TGuiTimePicker(AControl).TrySetTime(Attr(ANode, 'time', '00:00:00')) then raise EArgumentException.Create('Invalid time');
+  if AControl IS TGuiFontPicker then
+  begin
+    Picker:=TGuiFontPicker(AControl);
+    Picker.PreviewText:=Attr(ANode, 'preview', Picker.PreviewText);
+    RowValues:=TStringList.Create;
+    try
+      RowValues.Text:=StringReplace(Attr(ANode, 'families', Attr(ANode, 'family', 'body')), '|', #10, [rfReplaceAll]);
+      for I:=0 to RowValues.Count - 1 do Picker.AddFamily(RowValues[I]);
+      Picker.SelectFont(Attr(ANode, 'family', Picker.Family), StrToInt(Attr(ANode, 'size', '18')),
+        AttrBool(ANode, 'bold', False), AttrBool(ANode, 'italic', False));
+    finally
+      RowValues.Free;
+    end;
+  end;
+  if AControl IS TGuiCodeEditor then
+  begin
+    TGuiCodeEditor(AControl).IndentSize:=StrToInt(Attr(ANode, 'indentSize', '2'));
+    TGuiCodeEditor(AControl).TokenColors[gctKeyword]:=AttrColor(ANode, 'keywordColor', TGuiCodeEditor(AControl).TokenColors[gctKeyword]);
+  end;
+  if AControl IS TGuiXYPad then
+  begin
+    TGuiXYPad(AControl).GridDivisions:=StrToInt(Attr(ANode, 'gridDivisions', '8'));
+    TGuiXYPad(AControl).SnapEnabled:=AttrBool(ANode, 'snap', False);
+    TGuiXYPad(AControl).Value:=GuiPoint(DecimalValue(Attr(ANode, 'valueX', '0.5')), DecimalValue(Attr(ANode, 'valueY', '0.5')));
+  end;
+  if AControl IS TGuiPanControl then
+  begin
+    TGuiPanControl(AControl).CenterDetent:=DecimalValue(Attr(ANode, 'centerDetent', '0.045'));
+    TGuiPanControl(AControl).Value:=DecimalValue(Attr(ANode, 'value', '0'));
+  end;
+  if AControl IS TGuiColorWheel then
+    TGuiColorWheel(AControl).SelectedColor:=AttrColor(ANode, 'selectedColor', TGuiColorWheel(AControl).SelectedColor);
+  if AControl IS TGuiKeyframeEditor then
+  begin
+    TGuiKeyframeEditor(AControl).Duration:=StrToInt64(Attr(ANode, 'duration', '10000'));
+    TGuiKeyframeEditor(AControl).SnapInterval:=StrToInt64(Attr(ANode, 'snapInterval', '100'));
+    TGuiKeyframeEditor(AControl).PlayheadTime:=StrToInt64(Attr(ANode, 'playhead', '0'));
+    TGuiKeyframeEditor(AControl).ShowCurve:=AttrBool(ANode, 'showCurve', True);
+  end;
+  if AControl IS TGuiWaveform then
+  begin
+    TGuiWaveform(AControl).SetSamples([], StrToInt(Attr(ANode, 'sampleRate', '48000')));
+  end;
+  if AControl IS TGuiHotkeyEdit then
+  begin
+    Modifiers:=[];
+    if AttrBool(ANode, 'ctrl', False) then Include(Modifiers, gemCtrl);
+    if AttrBool(ANode, 'shift', False) then Include(Modifiers, gemShift);
+    if AttrBool(ANode, 'alt', False) then Include(Modifiers, gemAlt);
+    TGuiHotkeyEdit(AControl).SetShortcut(StrToInt(Attr(ANode, 'key', '0')), Modifiers);
+  end;
+  if AControl IS TGuiTagEdit then
+  begin
+    RowValues:=TStringList.Create;
+    try
+      RowValues.Text:=StringReplace(Attr(ANode, 'tags', ''), '|', #10, [rfReplaceAll]);
+      TGuiTagEdit(AControl).DefaultColor:=AttrColor(ANode, 'tagColor', TGuiTagEdit(AControl).DefaultColor);
+      for I:=0 to RowValues.Count - 1 do TGuiTagEdit(AControl).AddTag(RowValues[I]);
+    finally
+      RowValues.Free;
+    end;
+  end;
+  if AControl IS TGuiBreadcrumb then
+    TGuiBreadcrumb(AControl).Items.Text:=StringReplace(Attr(ANode, 'items', ''), '|', #10, [rfReplaceAll]);
+  if AControl IS TGuiFileBrowser then
+  begin
+    AlignValue:=LowerCase(Attr(ANode, 'view', 'details'));
+    if AlignValue = 'thumbnails' then TGuiFileBrowser(AControl).View:=gfvThumbnails
+    else if AlignValue <> 'details' then raise EArgumentException.Create('Unknown file view');
+    if ANode.HasAttribute('directory') then TGuiFileBrowser(AControl).Directory:=Attr(ANode, 'directory', '');
+  end;
+  if AControl IS TGuiNotificationCenter then
+  begin
+    DelayValue:=StrToInt64(Attr(ANode, 'defaultTimeout', '4000'));
+    if (DelayValue < 0) OR (DelayValue > High(Cardinal)) then raise EArgumentException.Create('Invalid notification timeout');
+    TGuiNotificationCenter(AControl).DefaultTimeout:=Cardinal(DelayValue);
+  end;
+  if AControl IS TGuiTimecodeEdit then
+  begin
+    Timecode:=TGuiTimecodeEdit(AControl);
+    Timecode.SetFrameRate(StrToInt(Attr(ANode, 'numerator', '25')), StrToInt(Attr(ANode, 'denominator', '1')), AttrBool(ANode, 'dropFrame', False));
+    if ANode.HasAttribute('timecode') then
+    begin
+      if NOT Timecode.TrySetTimecode(Attr(ANode, 'timecode', '')) then raise EArgumentException.Create('Invalid timecode');
+    end
+    else Timecode.FrameNumber:=StrToInt64(Attr(ANode, 'frame', '0'));
+  end;
+  if AControl IS TGuiCurveEditor then
+  begin
+    TGuiCurveEditor(AControl).GridDivisions:=StrToInt(Attr(ANode, 'gridDivisions', '10'));
+    TGuiCurveEditor(AControl).SnapEnabled:=AttrBool(ANode, 'snapEnabled', False);
+    TGuiCurveEditor(AControl).ShowPreview:=AttrBool(ANode, 'showPreview', False);
+    NumberFormat:=FormatSettings;
+    NumberFormat.DecimalSeparator:='.';
+    NumberFormat.ThousandSeparator:=#0;
+    TGuiCurveEditor(AControl).PreviewTime:=StrToFloat(Attr(ANode, 'previewTime', '0'), NumberFormat);
+  end;
+  if AControl IS TGuiNodeEditor then
+  begin
+    TGuiNodeEditor(AControl).GridSize:=StrToInt(Attr(ANode, 'gridSize', '24'));
+    TGuiNodeEditor(AControl).ShowGrid:=AttrBool(ANode, 'showGrid', True);
+  end;
+  if AControl IS TGuiEmojiPicker then
+  begin
+    Emoji:=TGuiEmojiPicker(AControl);
+    Emoji.EmojiFontName:=Attr(ANode, 'emojiFont', '');
+    Emoji.RecentLimit:=StrToInt(Attr(ANode, 'recentLimit', IntToStr(Emoji.RecentLimit)));
+    AlignValue:=LowerCase(Attr(ANode, 'category', 'smileys'));
+    if AlignValue = 'smileys' then Category:=gecSmileys
+    else if AlignValue = 'people' then Category:=gecPeople
+    else if AlignValue = 'nature' then Category:=gecNature
+    else if AlignValue = 'food' then Category:=gecFood
+    else if AlignValue = 'travel' then Category:=gecTravel
+    else if AlignValue = 'activities' then Category:=gecActivities
+    else if AlignValue = 'objects' then Category:=gecObjects
+    else if AlignValue = 'symbols' then Category:=gecSymbols
+    else if AlignValue = 'flags' then Category:=gecFlags
+    else if AlignValue = 'favourites' then Category:=gecFavourites
+    else if AlignValue = 'recent' then Category:=gecRecent
+    else raise EArgumentException.Create('Unknown emoji category');
+    Emoji.Category:=Category;
+    Emoji.Search.Text:=Attr(ANode, 'query', '');
+  end;
+  if AControl IS TGuiSearchEdit then
+  begin
+    Search:=TGuiSearchEdit(AControl);
+    DelayValue:=StrToInt64(Attr(ANode, 'searchDelay', IntToStr(Search.SearchDelay)));
+    if (DelayValue < 0) OR (DelayValue > High(Cardinal)) then raise EArgumentException.Create('Invalid search delay');
+    Search.SearchDelay:=Cardinal(DelayValue);
+    Search.DropDownCount:=StrToInt(Attr(ANode, 'dropDownCount', IntToStr(Search.DropDownCount)));
+    Search.Suggestions.Text:=StringReplace(Attr(ANode, 'suggestions', ''), '|', #10, [rfReplaceAll]);
   end;
   if AControl IS TGuiButton then
   begin
@@ -467,6 +761,19 @@ begin
     DelayValue:=StrToInt64(Attr(ANode,'pressAndHoldInterval','800'));
     if (DelayValue<=0) OR (DelayValue>High(Cardinal)) then raise EArgumentException.Create('Invalid button hold interval');
     TGuiButton(AControl).PressAndHoldInterval:=Cardinal(DelayValue);
+  end;
+  if AControl IS TGuiNumericEdit then
+  begin
+    Numeric:=TGuiNumericEdit(AControl);
+    NumberFormat:=FormatSettings;
+    NumberFormat.DecimalSeparator:='.';
+    NumberFormat.ThousandSeparator:=#0;
+    Numeric.SetRange(StrToFloat(Attr(ANode, 'minValue', '0'), NumberFormat), StrToFloat(Attr(ANode, 'maxValue', '100'), NumberFormat));
+    Numeric.Decimals:=StrToInt(Attr(ANode, 'decimals', '2'));
+    Numeric.Increment:=StrToFloat(Attr(ANode, 'increment', '1'), NumberFormat);
+    Numeric.Suffix:=Attr(ANode, 'suffix', '');
+    Numeric.DefaultValue:=StrToFloat(Attr(ANode, 'defaultValue', '0'), NumberFormat);
+    Numeric.Value:=StrToFloat(Attr(ANode, 'value', '0'), NumberFormat);
   end;
   if AControl IS TGuiSpinEdit then
   begin
@@ -596,6 +903,9 @@ begin
   if Kind = 'panel' then
     Result:=TGuiPanel.Create
   else
+  if Kind = 'propertyinspector' then
+    Result:=TGuiPropertyInspector.Create
+  else
   if Kind = 'scrollbox' then
     Result:=TGuiScrollBox.Create
   else
@@ -617,6 +927,81 @@ begin
   if Kind = 'valuelabel' then
     Result:=TGuiValueLabel.Create
   else
+  if Kind = 'notificationcenter' then
+    Result:=TGuiNotificationCenter.Create
+  else
+  if Kind = 'timecodeedit' then
+    Result:=TGuiTimecodeEdit.Create
+  else
+  if Kind = 'curveeditor' then
+    Result:=TGuiCurveEditor.Create
+  else
+  if Kind = 'nodeeditor' then
+    Result:=TGuiNodeEditor.Create
+  else
+  if Kind = 'datagrid' then
+    Result:=TGuiDataGrid.Create
+  else
+  if Kind = 'hotkeyedit' then
+    Result:=TGuiHotkeyEdit.Create
+  else
+  if Kind = 'tagedit' then
+    Result:=TGuiTagEdit.Create
+  else
+  if Kind = 'breadcrumb' then
+    Result:=TGuiBreadcrumb.Create
+  else
+  if Kind = 'commandpalette' then
+    Result:=TGuiCommandPalette.Create
+  else
+  if Kind = 'calendar' then
+    Result:=TGuiCalendar.Create
+  else
+  if Kind = 'datepicker' then
+    Result:=TGuiDatePicker.Create
+  else
+  if Kind = 'timepicker' then
+    Result:=TGuiTimePicker.Create
+  else
+  if Kind = 'fontpicker' then
+    Result:=TGuiFontPicker.Create
+  else
+  if Kind = 'codeeditor' then
+    Result:=TGuiCodeEditor.Create
+  else
+  if Kind = 'chatbox' then
+    Result:=TGuiChatBox.Create
+  else
+  if Kind = 'richtext' then
+    Result:=TGuiRichText.Create
+  else
+  if Kind = 'keyframeeditor' then
+    Result:=TGuiKeyframeEditor.Create
+  else
+  if Kind = 'waveform' then
+    Result:=TGuiWaveform.Create
+  else
+  if Kind = 'xypad' then
+    Result:=TGuiXYPad.Create
+  else
+  if Kind = 'pancontrol' then
+    Result:=TGuiPanControl.Create
+  else
+  if Kind = 'colorwheel' then
+    Result:=TGuiColorWheel.Create
+  else
+  if Kind = 'gradienteditor' then
+    Result:=TGuiGradientEditor.Create
+  else
+  if Kind = 'filebrowser' then
+    Result:=TGuiFileBrowser.Create
+  else
+  if Kind = 'emojipicker' then
+    Result:=TGuiEmojiPicker.Create
+  else
+  if Kind = 'searchedit' then
+    Result:=TGuiSearchEdit.Create
+  else
   if Kind = 'edit' then
     Result:=TGuiEdit.Create
   else
@@ -628,6 +1013,9 @@ begin
   else
   if Kind = 'roundbutton' then
     Result:=TGuiRoundButton.Create
+  else
+  if Kind = 'segmentedbutton' then
+    Result:=TGuiSegmentedButton.Create
   else
   if Kind = 'speedbutton' then
     Result:=TGuiSpeedButton.Create
@@ -650,6 +1038,9 @@ begin
   if Kind = 'radiobutton' then
     Result:=TGuiRadioButton.Create
   else
+  if Kind = 'expander' then
+    Result:=TGuiExpander.Create
+  else
   if Kind = 'groupbox' then
     Result:=TGuiGroupBox.Create
   else
@@ -661,6 +1052,9 @@ begin
   else
   if Kind = 'listbox' then
     Result:=TGuiListBox.Create
+  else
+  if Kind = 'colorpicker' then
+    Result:=TGuiColorPicker.Create
   else
   if Kind = 'wheelpicker' then
     Result:=TGuiWheelPicker.Create
@@ -710,6 +1104,9 @@ begin
   if Kind = 'timeline' then
     Result:=TGuiTimeline.Create
   else
+  if Kind = 'ledmatrix' then
+    Result:=TGuiLEDMatrix.Create
+  else
   if Kind = 'segmentdisplay' then
     Result:=TGuiSegmentDisplay.Create
   else
@@ -718,6 +1115,9 @@ begin
   else
   if Kind = 'scope' then
     Result:=TGuiScope.Create
+  else
+  if Kind = 'numericedit' then
+    Result:=TGuiNumericEdit.Create
   else
   if Kind = 'spinedit' then
     Result:=TGuiSpinEdit.Create
@@ -769,6 +1169,16 @@ procedure TGuiXmlLoader.LoadChildren(AParent: TGuiControl; const ANode: IXMLNode
 var
   I, J: Integer;
   ChildNode, ItemNode: IXMLNode;
+  Keys: TGuiKeyframeEditor;
+  Gradient: TGuiGradientEditor;
+  Index: Integer;
+  Position: TGuiFloat;
+  CurveMode: TGuiCurveInterpolation;
+  GradientMode: TGuiGradientMode;
+  Palette: TGuiCommandPalette;
+  Grid: TGuiDataGrid;
+  GridType: TGuiGridDataType;
+  Values: array of String;
   ChildControl: TGuiControl;
   Timeline: TGuiTimeline;
   Track: TGuiTimelineTrack;
@@ -779,7 +1189,151 @@ var
   Column: TGuiImageListColumn;
   ColumnKind: TGuiImageListColumnKind;
   Thumbnails: TGuiThumbnailList;
+  Inspector: TGuiPropertyInspector;
+  Status: TGuiChatStatus;
 begin
+  if AParent IS TGuiChatBox then
+  begin
+    TGuiChatBox(AParent).Selectable:=AttrBool(ANode, 'selectable', True);
+    TGuiChatBox(AParent).ShowSelection:=AttrBool(ANode, 'showSelection', True);
+    TGuiChatBox(AParent).SelectionColor:=AttrColor(ANode, 'selectionColor', GuiColor(0, 0, 0, 0));
+    TGuiChatBox(AParent).ShowTails:=AttrBool(ANode, 'showTails', True);
+    TGuiChatBox(AParent).ShowAvatars:=AttrBool(ANode, 'showAvatars', True);
+    TGuiChatBox(AParent).ShowPattern:=AttrBool(ANode, 'showPattern', False);
+    TGuiChatBox(AParent).SenderFontName:=Attr(ANode, 'senderFont', '');
+    TGuiChatBox(AParent).DetailFontName:=Attr(ANode, 'detailFont', '');
+    TGuiChatBox(AParent).EmojiFontName:=Attr(ANode, 'emojiFont', '');
+    TGuiChatBox(AParent).IncomingColor:=AttrColor(ANode, 'incomingColor', GuiColor(0, 0, 0, 0));
+    TGuiChatBox(AParent).OutgoingColor:=AttrColor(ANode, 'outgoingColor', GuiColor(0, 0, 0, 0));
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      Kind:=LowerCase(ChildNode.NodeName);
+      if Kind = 'incoming' then
+        TGuiChatBox(AParent).AddIncoming(Attr(ChildNode, 'text', ChildNode.Text), Attr(ChildNode, 'sender', ''), Attr(ChildNode, 'time', ''))
+      else if Kind = 'outgoing' then
+      begin
+        Kind:=LowerCase(Attr(ChildNode, 'status', 'none'));
+        if Kind = 'sent' then Status:=gcsSent
+        else if Kind = 'delivered' then Status:=gcsDelivered
+        else if Kind = 'read' then Status:=gcsRead
+        else if Kind = 'none' then Status:=gcsNone
+        else raise EArgumentException.Create('Invalid delivery status');
+        TGuiChatBox(AParent).AddOutgoing(Attr(ChildNode, 'text', ChildNode.Text), Attr(ChildNode, 'time', ''), Status);
+      end
+      else if Kind = 'notice' then TGuiChatBox(AParent).AddNotice(Attr(ChildNode, 'text', ChildNode.Text))
+      else raise EArgumentException.Create('Chat box expects incoming, outgoing or notice children');
+    end;
+    Exit;
+  end;
+  if AParent IS TGuiRichText then
+  begin
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      if SameText(ChildNode.NodeName, 'br') then TGuiRichText(AParent).AddText(#10)
+      else if SameText(ChildNode.NodeName, 'span') then
+        TGuiRichText(AParent).AddSpan(Attr(ChildNode, 'text', ChildNode.Text), Attr(ChildNode, 'font', ''),
+          AttrColor(ChildNode, 'color', GuiColor(0, 0, 0, 0)), Attr(ChildNode, 'link', ''), AttrBool(ChildNode, 'underline', False))
+      else raise EArgumentException.Create('Rich text expects span and br children');
+    end;
+    Exit;
+  end;
+  if AParent IS TGuiKeyframeEditor then
+  begin
+    Keys:=TGuiKeyframeEditor(AParent);
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      if NOT SameText(ChildNode.NodeName, 'track') then raise EArgumentException.Create('Expected a keyframe track');
+      Index:=Keys.AddTrack(Attr(ChildNode, 'caption', ''));
+      for J:=0 to ChildNode.ChildNodes.Count - 1 do
+      begin
+        ItemNode:=ChildNode.ChildNodes[J];
+        if ItemNode.NodeType <> ntElement then Continue;
+        if NOT SameText(ItemNode.NodeName, 'key') then raise EArgumentException.Create('Expected a key');
+        Kind:=LowerCase(Attr(ItemNode, 'mode', 'bezier'));
+        if Kind = 'bezier' then CurveMode:=gciBezier
+        else if Kind = 'hold' then CurveMode:=gciHold
+        else if Kind = 'linear' then CurveMode:=gciLinear
+        else raise EArgumentException.Create('Unknown keyframe interpolation');
+        if Keys.AddKey(Index, StrToInt64(Attr(ItemNode, 'time', '0')), DecimalValue(Attr(ItemNode, 'value', '0')), CurveMode) < 0 then
+          raise EArgumentException.Create('Overlapping keyframes');
+      end;
+    end;
+    Exit;
+  end;
+  if AParent IS TGuiGradientEditor then
+  begin
+    Gradient:=TGuiGradientEditor(AParent);
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      Kind:=LowerCase(Attr(ChildNode, 'mode', 'linear'));
+      if Kind = 'linear' then GradientMode:=ggmLinear
+      else if Kind = 'hold' then GradientMode:=ggmHold
+      else if Kind = 'smooth' then GradientMode:=ggmSmooth
+      else raise EArgumentException.Create('Unknown gradient interpolation');
+      Position:=DecimalValue(Attr(ChildNode, 'position', ''));
+      if (Position < 0) OR (Position > 1) then raise EArgumentException.Create('Stop outside gradient');
+      if SameText(ChildNode.NodeName, 'color') then
+        Gradient.AddColor(Position, AttrColor(ChildNode, 'value', GuiColor(0, 0, 0)), GradientMode)
+      else if SameText(ChildNode.NodeName, 'opacity') then
+      begin
+        Index:=StrToInt(Attr(ChildNode, 'value', '255'));
+        if (Index < 0) OR (Index > 255) then raise EArgumentException.Create('Opacity outside 0..255');
+        Gradient.AddOpacity(Position, Index, GradientMode);
+      end
+      else raise EArgumentException.Create('Expected a colour or opacity stop');
+    end;
+    Exit;
+  end;
+  if AParent IS TGuiCommandPalette then
+  begin
+    Palette:=TGuiCommandPalette(AParent);
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      if NOT SameText(ChildNode.NodeName, 'command') then raise EArgumentException.Create('Palette expects command children');
+      J:=Palette.AddCommand(Attr(ChildNode, 'id', ''), Attr(ChildNode, 'caption', ''), Attr(ChildNode, 'shortcut', ''), Attr(ChildNode, 'keywords', ''));
+      Palette.CommandEnabled[J]:=AttrBool(ChildNode, 'enabled', True);
+    end;
+    Exit;
+  end;
+  if AParent IS TGuiDataGrid then
+  begin
+    Grid:=TGuiDataGrid(AParent);
+    Grid.ReadOnly:=AttrBool(ANode, 'readOnly', False);
+    Grid.Filter:=Attr(ANode, 'filter', '');
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      ChildNode:=ANode.ChildNodes[I];
+      if ChildNode.NodeType <> ntElement then Continue;
+      if SameText(ChildNode.NodeName, 'column') then
+      begin
+        Kind:=LowerCase(Attr(ChildNode, 'type', 'text'));
+        if Kind = 'text' then GridType:=ggdText
+        else if Kind = 'integer' then GridType:=ggdInteger
+        else if Kind = 'float' then GridType:=ggdFloat
+        else if Kind = 'boolean' then GridType:=ggdBoolean
+        else raise EArgumentException.Create('Unknown grid column type');
+        Grid.AddColumn(Attr(ChildNode, 'caption', ''), StrToInt(Attr(ChildNode, 'width', '120')), GridType, AttrBool(ChildNode, 'readOnly', False));
+      end
+      else if SameText(ChildNode.NodeName, 'row') then
+      begin
+        SetLength(Values, Grid.ColumnCount);
+        for J:=0 to High(Values) do Values[J]:=Attr(ChildNode, 'c' + IntToStr(J), '');
+        Grid.AddRow(Values);
+      end
+      else raise EArgumentException.Create('Grid expects columns and rows');
+    end;
+    Exit;
+  end;
   if AParent IS TGuiThumbnailList then
   begin
     Thumbnails:=TGuiThumbnailList(AParent);
@@ -900,18 +1454,35 @@ begin
     if ChildNode.NodeType <> ntElement then
       Continue;
 
+    if (AParent IS TGuiExpander) AND SameText(ChildNode.NodeName, 'headerActions') then
+    begin
+      LoadChildren(TGuiExpander(AParent).HeaderActions, ChildNode);
+      Continue;
+    end;
+    Inspector:=nil;
+    if (AParent IS TGuiExpander) AND (AParent.Parent IS TGuiPropertyInspector) then
+      Inspector:=TGuiPropertyInspector(AParent.Parent);
     ChildControl:=CreateControlForNode(ChildNode);
     if NOT Assigned(ChildControl) then
+    begin
+      if Assigned(Inspector) OR (AParent IS TGuiPropertyInspector) then raise EArgumentException.Create('Unknown inspector child');
       Continue;
+    end;
 
     try
       ApplyCommonAttributes(ChildControl, ChildNode);
+      if Assigned(Inspector) then
+      begin
+        if (ChildControl IS TGuiNumericEdit) AND NOT ChildNode.HasAttribute('defaultValue') then
+          TGuiNumericEdit(ChildControl).DefaultValue:=TGuiNumericEdit(ChildControl).Value;
+        Inspector.AddProperty(TGuiExpander(AParent), ChildControl.Name, Attr(ChildNode, 'label', ChildControl.Name), ChildControl);
+        if NOT ChildControl.Visible then Inspector.SetPropertyVisible(ChildControl.Name, False);
+      end
+      else AParent.Add(ChildControl);
     except
       ChildControl.Free;
       raise;
     end;
-    AParent.Add(ChildControl);
-
     if Assigned(FOnControlCreated) then
       FOnControlCreated(Self, ChildControl, ChildNode);
 

@@ -3,7 +3,7 @@
 Issues and pull requests are welcome. Keep changes focused, preserve Delphi and
 Free Pascal compatibility, and include regression coverage for behavior changes.
 
-Initialize the binding submodule after cloning:
+Follow the [setup guide](README.md#quick-start) and initialize the binding submodule after cloning.
 
 ```sh
 git submodule update --init --recursive
@@ -14,15 +14,15 @@ submodule pointer here only after that binding revision is available upstream.
 
 ## Before opening a pull request
 
-Run the source-policy checks:
+Run the source checks from the repository root.
 
 ```sh
 node Tools/check-pascal-style.js
 bash Tests/test-unit-dependencies.sh
 ```
 
-When the required compiler and SDL runtime are available, run both complete
-suites:
+Run the native suites for the available toolchains. The Win64 runner copies
+`SDL3.dll` and `SDL3_ttf.dll` from `Bin/Win64/` into the test output.
 
 ```sh
 bash Tests/run-tests.sh Win64
@@ -30,11 +30,18 @@ bash Tests/run-tests.sh Linux64
 ```
 
 Use an unused `OUTPUT_ROOT` when retaining fresh build evidence. The XML loader
-is Delphi-only; that exclusion is intentional on FPC.
+is available on Delphi only.
+
+## Documenting a control
+
+- Register new public visual classes in the [API test](Tests/AllPublicApiTests.dpr) and [Test Lab](Examples/01_test_lab/TestLab.App.pas).
+- Link the class, its implementation and its example in the [control index](Docs/CONTROLS.md). Describe ownership, input and defaults in the [developer guide](Docs/DEVELOPER_GUIDE.md).
+- Update the [unit map](Docs/ARCHITECTURE.md#unit-ownership) for new units. Keep the [Test Lab section map](Examples/01_test_lab/README.md#section-map) in capture order.
+- Use [Test Lab capture mode](Examples/01_test_lab/README.md#unattended-runs) for visual changes. Keep raw BMPs under `Bin/`. For the [gallery](Docs/GALLERY.md), export representative PNGs to `Docs/images/` at native resolution and include descriptive alt text.
 
 ## Code and architecture
 
-- Follow the [code style guide](Docs/CODE_STYLE.md); the automated checker covers
+- Follow the [code style guide](Docs/CODE_STYLE.md). The automated checker covers
   the mechanical rules.
 - Put concrete controls in their responsibility-based `Controls.*` owner.
 - Foundation units must not depend on concrete control categories or aggregate

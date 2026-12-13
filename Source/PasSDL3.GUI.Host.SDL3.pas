@@ -41,7 +41,7 @@ type
     FCursors: array[TGuiMouseCursor] of PSDL_Cursor;
     FCursorTried: array[TGuiMouseCursor] of Boolean;
     function RequestDesktop(AControl: TGuiControl; const AOrigin: TGuiPoint): Boolean;
-    function OpenDesktop(ATool: TGuiToolWindow; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
+    function OpenDesktop(ADialog: TGuiDialog; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
     procedure CollectDesktopWindows;
     procedure SyncMouseCursor;
     procedure SyncTextInput;
@@ -53,8 +53,8 @@ type
   public
     constructor Create(ARenderer: PSDL_Renderer; AContext: TGuiContext = nil);
     destructor Destroy; override;
-    function FloatOnDesktop(ATool: TGuiToolWindow; const ADesktopPosition: TGuiPoint): Boolean;
-    function DesktopWindowFor(ATool: TGuiToolWindow): PSDL_Window;
+    function FloatOnDesktop(ADialog: TGuiDialog; const ADesktopPosition: TGuiPoint): Boolean;
+    function DesktopWindowFor(ADialog: TGuiDialog): PSDL_Window;
     procedure CancelInput;
     function ProcessEvent(const ASdlEvent: TSDL_Event): Boolean;
     procedure Resize(AWidth, AHeight: TGuiFloat);
@@ -121,13 +121,19 @@ var
   Offset: TGuiPoint;
   StartAlign: TGuiAlign;
   StartBounds: TGuiRect;
-  Tool: TGuiToolWindow;
+  Dialog: TGuiDialog;
   Continuing: Boolean;
 begin
   Result:=False;
-  if NOT (AControl IS TGuiToolWindow) OR NOT Assigned(FWindow) OR NOT SDL_GetWindowPosition(FWindow, @X, @Y) then Exit;
-  Tool:=TGuiToolWindow(AControl);
-  Continuing:=Tool.GetWorkspaceDrag(StartAlign, StartBounds, Offset);
+  if NOT (AControl IS TGuiDialog) OR NOT Assigned(FWindow) then Exit;
+  if NOT SDL_GetWindowPosition(FWindow, @X, @Y) then
+  begin
+    if String(SDL_GetCurrentVideoDriver) <> 'wayland' then Exit;
+    X:=0;
+    Y:=0;
+  end;
+  Dialog:=TGuiDialog(AControl);
+  Continuing:=Dialog.GetWorkspaceDrag(StartAlign, StartBounds, Offset);
   { Finger events are normalized against their originating window through
     release. Let that path finish before changing contexts. }
   if Continuing AND FTouchActive then Exit;
@@ -135,26 +141,29 @@ begin
   { Convert the grab point, then subtract the offset in the new window's
     local units. The host can have a different logical render scale. }
   if NOT SDL_RenderCoordinatesToWindow(FCanvas.Renderer, AOrigin.X + Offset.X, AOrigin.Y + Offset.Y, @WX, @WY) then Exit;
-  Result:=OpenDesktop(Tool, GuiPoint(X + WX - Offset.X, Y + WY - Offset.Y), Continuing);
+  Result:=OpenDesktop(Dialog, GuiPoint(X + WX - Offset.X, Y + WY - Offset.Y), Continuing);
   if Result AND Continuing then FContext.ClearHover;
 end;
 
-function TGuiSDL3Host.FloatOnDesktop(ATool: TGuiToolWindow; const ADesktopPosition: TGuiPoint): Boolean;
+function TGuiSDL3Host.FloatOnDesktop(ADialog: TGuiDialog; const ADesktopPosition: TGuiPoint): Boolean;
 begin
-  Result:=OpenDesktop(ATool, ADesktopPosition, False);
+  Result:=OpenDesktop(ADialog, ADesktopPosition, False);
 end;
 
-function TGuiSDL3Host.OpenDesktop(ATool: TGuiToolWindow; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
+function TGuiSDL3Host.OpenDesktop(ADialog: TGuiDialog; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
 var
   Peer: TGuiSDLDesktopWindow;
 begin
   Result:=False;
-  if NOT Assigned(FWindow) OR NOT Assigned(ATool) OR NOT Assigned(ATool.Parent) OR
-    NOT ATool.HasContext(FContext) OR (ATool.FloatScope <> gtfsDesktop) OR ATool.DesktopFloating OR
-    Assigned(FContext.ModalControl) then Exit;
+  if NOT Assigned(FWindow) OR NOT Assigned(ADialog) OR NOT Assigned(ADialog.Parent) OR
+    NOT ADialog.HasContext(FContext) OR (ADialog.FloatScope <> gtfsDesktop) OR ADialog.DesktopFloating OR
+    NOT ADialog.Visible OR NOT ADialog.Enabled then Exit;
+  if NOT (ADialog IS TGuiToolWindow) AND ((ADialog.WindowMode = gdwmEmbedded) OR
+    (ADialog.Align <> gaNone) OR (ADialog.WindowState <> gdsNormal)) then Exit;
+  if NOT FContext.AllowsModalInput(ADialog) then Exit;
   Peer:=TGuiSDLDesktopWindow.Create(FCanvas, FContext);
   try
-    if NOT Peer.Open(ATool, APosition, AContinueDrag) then Exit;
+    if NOT Peer.Open(ADialog, APosition, AContinueDrag) then Exit;
     FDesktopWindows.Add(Peer);
     Peer:=nil;
     Result:=True;
@@ -163,17 +172,17 @@ begin
   end;
 end;
 
-function TGuiSDL3Host.DesktopWindowFor(ATool: TGuiToolWindow): PSDL_Window;
+function TGuiSDL3Host.DesktopWindowFor(ADialog: TGuiDialog): PSDL_Window;
 var
   I: Integer;
   Peer: TGuiSDLDesktopWindow;
 begin
   Result:=nil;
-  if NOT Assigned(ATool) then Exit;
+  if NOT Assigned(ADialog) then Exit;
   for I:=0 to FDesktopWindows.Count - 1 do
   begin
     Peer:=TGuiSDLDesktopWindow(FDesktopWindows[I]);
-    if Peer.Tool = ATool then Exit(Peer.Window);
+    if Peer.Dialog = ADialog then Exit(Peer.Window);
   end;
 end;
 
@@ -185,8 +194,8 @@ begin
   for I:=FDesktopWindows.Count - 1 downto 0 do
   begin
     Peer:=TGuiSDLDesktopWindow(FDesktopWindows[I]);
-    if Assigned(Peer.Tool) AND NOT Peer.Tool.Visible then Peer.ReturnToWorkspace;
-    if NOT Assigned(Peer.Tool) then
+    Peer.SyncVisibility;
+    if NOT Assigned(Peer.Dialog) then
     begin
       FDesktopWindows.Delete(I);
       Peer.Free;

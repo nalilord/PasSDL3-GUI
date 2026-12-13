@@ -169,6 +169,8 @@ type
     FHeaderBackground: TGuiDrawable;
     FSelectionIndicatorWidth: TGuiFloat;
     FFocusHaloStrength: TGuiFloat;
+    FSurfaceHighlight: TGuiColor;
+    FPopupShadow: TGuiColor;
     FSliderTrackSize: TGuiFloat;
     FSliderThumbSize: TGuiFloat;
     FSliderShowFill: Boolean;
@@ -206,6 +208,8 @@ type
     property Selection: TGuiDrawable read FSelection write FSelection;
     property HeaderBackground: TGuiDrawable read FHeaderBackground write FHeaderBackground;
     property SelectionIndicatorWidth: TGuiFloat read FSelectionIndicatorWidth write FSelectionIndicatorWidth;
+    property SurfaceHighlight: TGuiColor read FSurfaceHighlight write FSurfaceHighlight;
+    property PopupShadow: TGuiColor read FPopupShadow write FPopupShadow;
     property FocusHaloStrength: TGuiFloat read FFocusHaloStrength write FFocusHaloStrength;
     property SliderTrackSize: TGuiFloat read FSliderTrackSize write FSliderTrackSize;
     property SliderThumbSize: TGuiFloat read FSliderThumbSize write FSliderThumbSize;
@@ -459,6 +463,8 @@ begin
   Result.HeaderBackground:=GuiEmptyDrawable;
   Result.SelectionIndicatorWidth:=2;
   Result.FocusHaloStrength:=0.18;
+  Result.SurfaceHighlight:=GuiColor(0, 0, 0, 0);
+  Result.PopupShadow:=GuiColor(0, 0, 0, 0);
   Result.SliderTrackSize:=4;
   Result.SliderThumbSize:=0;
   Result.SliderShowFill:=True;
