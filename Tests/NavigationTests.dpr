@@ -48,6 +48,50 @@ begin
   FID:=AID;
 end;
 
+procedure TestPaletteFirstLayout;
+var C: TGuiContext;
+    Palette: TGuiCommandPalette;
+    I: Integer;
+    R: TGuiRect;
+    P: TGuiPoint;
+    Offset: TGuiFloat;
+begin
+  C:=TGuiContext.Create;
+  try
+    C.Resize(640, 480);
+    Palette:=TGuiCommandPalette.Create;
+    C.Root.Add(Palette);
+    for I:=0 to 29 do Palette.AddCommand(IntToStr(I), 'Command ' + IntToStr(I));
+    Palette.Bounds:=GuiRect(30, 40, 400, 180);
+    Palette.StartSearch;
+    Check(Palette.Results.ScrollY = 0, 'Selecting a command before layout does not invent a scroll offset');
+    C.UpdateLayout;
+    R:=Palette.Results.AbsoluteBounds;
+    P:=GuiPoint(R.Left + 20, R.Top + Palette.Results.Padding.Top + 1);
+    Check((Palette.Results.MaxScrollY > 0) AND (Palette.SelectedID = '0') AND
+      (Palette.Results.ScrollY = 0) AND (Palette.Results.ItemIndexAtPoint(P) = 0), 'Populating before layout keeps the first result at the top');
+    Send(C, gekMouseWheel, P, -1);
+    Offset:=Palette.Results.ScrollY;
+    Palette.Bounds:=GuiRect(30, 40, 420, 180);
+    C.UpdateLayout;
+    Check((Offset > 0) AND (Palette.Results.ScrollY = Offset), 'Layout preserves manual palette scrolling');
+    Palette.StartSearch;
+    Check((Palette.SelectedID = '0') AND (Palette.Results.ScrollY = 0), 'Restarting search after scrolling shows the first result');
+    Palette.Bounds:=GuiRect(30, 40, 400, 0);
+    C.UpdateLayout;
+    for I:=0 to 8 do Palette.CommandEnabled[I]:=False;
+    Palette.StartSearch;
+    C.UpdateLayout;
+    Palette.Bounds:=GuiRect(30, 40, 400, 180);
+    C.UpdateLayout;
+    Check((Palette.SelectedID = '9') AND (Palette.Results.ScrollY = 10 * Palette.Results.ItemHeight -
+      (Palette.Results.Bounds.Height - Palette.Results.Padding.Top - Palette.Results.Padding.Bottom)),
+      'First enabled result scrolls just into view after zero-height layout');
+  finally
+    C.Free;
+  end;
+end;
+
 procedure Run;
 var C: TGuiContext;
     H: TGuiHotkeyEdit;
@@ -183,6 +227,7 @@ end;
 begin
   try
     Run;
+    TestPaletteFirstLayout;
   except
     on E: Exception do
     begin

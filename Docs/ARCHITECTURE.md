@@ -22,6 +22,14 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Loader.XML` | Optional [Delphi layout loader](DEVELOPER_GUIDE.md#xml-layouts) |
 | `PasSDL3.GUI.Core` | `TGuiControl`, `TGuiContainer`, `TGuiPopupControl`, base events/layout state, the context-services contract, and shared scroll/focus helpers |
 | `PasSDL3.GUI.Context` | `TGuiContext`, layer controls/kinds, focus, capture, modal state, routing, tooltips, and scheduled interaction updates |
+| `PasSDL3.GUI.Diagnostics` | Frame timings, rendering counters and resource estimates |
+| `PasSDL3.GUI.DevTools` | Optional host observer, visual picker, hierarchy, input trace and control-level paint samples |
+| `PasSDL3.GUI.DevTools.Theme` | Live subtree preview and theme history using Theme.Files and History |
+| `PasSDL3.GUI.DevTools.Resources` | Snapshot of named regions, shared textures and SDL_ttf cache metadata |
+| `PasSDL3.GUI.Builder` | Keyed creation and reconciliation of direct children |
+| `PasSDL3.GUI.Actions` | Shared actions, non-owning links and scoped shortcut registration |
+| `PasSDL3.GUI.History` | Bounded command history and replay |
+| `PasSDL3.GUI.Bindings` | Typed properties, editor synchronization, drag transactions and form generation |
 | `PasSDL3.GUI.Controls.Colors` | Hex and visual colour picker with opacity editing |
 | `PasSDL3.GUI.Controls.Containers` | Panels, frames, stack/grid/scroll containers, expanders, group boxes, transparent containers, and splitter |
 | `PasSDL3.GUI.Controls.Text` | Labels, value labels, edit, memo, spin edit, and editor state |
@@ -32,7 +40,16 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Controls.Timecode` | Segmented timecode editing, drop-frame labels and rational frame conversions |
 | `PasSDL3.GUI.Controls.Curves` | Normalized curve points, interpolation, tangent dragging and value preview |
 | `PasSDL3.GUI.Controls.Nodes` | Owned graph nodes, typed sockets, links, grouping and interactive routing |
-| `PasSDL3.GUI.Controls.DataGrid` | Typed columns, stored and virtual rows, view mapping and in-place editing |
+| `PasSDL3.GUI.Controls.Transforms` | Edit vectors, linked scale and rotation |
+| `PasSDL3.GUI.Controls.Plots` | Plot samples and distributions |
+| `PasSDL3.GUI.Controls.Console` | Enter commands and browse logs |
+| `PasSDL3.GUI.Controls.Textures` | Inspect texture pixels and channels |
+| `PasSDL3.GUI.Controls.Prompts` | Confirm, validate or report progress |
+| `PasSDL3.GUI.Controls.Feedback` | Show illustrated help and labelled states |
+| `PasSDL3.GUI.Controls.DataGrid` | Typed columns, stored and virtual rows, provider queries, view mapping and in-place editing |
+| `PasSDL3.GUI.Data` and `PasSDL3.GUI.Data.Pages` | Virtual list and tree records, bounded asynchronous page cache and thread-safe request completion |
+| `PasSDL3.GUI.Selection` | Shared keyed selection and per-view range anchors, pointer gestures and edge scrolling |
+| `PasSDL3.GUI.Columns` | Layout persistence by ID, visible columns, frozen regions and horizontal scrolling |
 | `PasSDL3.GUI.Controls.Hotkeys` | Shortcut capture and formatting with focused menu-key handling |
 | `PasSDL3.GUI.Controls.Tags` | Coloured tags and keyboard selection built on the search editor |
 | `PasSDL3.GUI.Controls.Breadcrumb` | Path segments and an overflow combo for hidden ancestors |
@@ -66,9 +83,14 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Timeline.Model` | Platform-independent tracks, clips, millisecond spans, media references, snapshots, and persistence |
 | `PasSDL3.GUI.Controls.Designer` | Composition drawing, ruler and guide interaction, selection, resize handles, snapping, zoom/pan, and edit history |
 | `PasSDL3.GUI.Designer.Model` | Platform-independent elements, bounds, layer ordering, guides, appearance, snapshots, and persistence |
+| `PasSDL3.GUI.Docking.Model` | Panel IDs, split tree, tab order, minimum sizes and drop previews |
+| `PasSDL3.GUI.Docking.Workspaces` | Named layout snapshots, stream and file persistence, display recovery |
+| `PasSDL3.GUI.Controls.Docking` | Shared document strip and docking workspace, client hosts and tab interaction |
 | `PasSDL3.GUI.Controls.Dialogs` | Dialogs, modal overlay, window modes, dockable tool windows, and the desktop peer contract |
 | `PasSDL3.GUI.Theme` / `.Theme.Files` | Theme data/application and optional INI persistence |
 | `PasSDL3.GUI.Host.SDL3` / adapters | SDL event, rendering, clipboard, font, and host integration |
+| `PasSDL3.GUI.Controls.TitleBar` / `.Controls.Ribbon` | Portable title strip, hit regions, tabs, responsive groups, gallery and action layout |
+| `PasSDL3.GUI.Window` / `.Window.Win32` | SDL application window creation, attachment and placement. Win32 adapter for native caption messages |
 | `PasSDL3.GUI.Host.SDL3.Desktop` | Native SDL utility windows for detached palettes, cross-window dragging and redocking |
 
 Use `PasSDL3.GUI` in applications that want the complete public facade. Use the
@@ -119,6 +141,8 @@ part of the behavioral contract and must be preserved by overrides.
 
 ## Ownership and lifetime
 
+An optional [application window](../Examples/04_folio/README.md#application-window) owns its host and title strip. Only the creating constructor owns the SDL window and renderer. The platform adapter detaches before the host and renderer are released. A ribbon owns its tabs and their groups. A group owns its editors and buttons. Application actions can outlive any number of these views.
+
 `Parent.Add(Child)` transfers child ownership. `Remove` detaches without freeing;
 `Clear` frees all children. Destruction of an attached control detaches it and clears
 context references. A context owns its root and layers. An SDL host owns a context
@@ -128,6 +152,18 @@ Fonts, font collections, textures, and the SDL renderer remain caller-owned. Fre
 font caches/collections before their renderer. Resource regions refer to textures;
 they do not own native SDL textures. Event handlers and `Data` are non-owning
 references unless a more specific API explicitly says otherwise.
+
+Controls report value changes through an optional `TGuiValueLink` in Core.
+The concrete adapters live in Bindings. Context dispatch wraps `HandleEvent`
+with the link's before and after hooks. Custom hosts should forward events to
+`TGuiContext.ProcessEvent` to preserve focus, capture and edit transactions.
+The application owns the builder, bindings, models and actions. Each model
+owns its properties and command history. See [binding lifetime](DEVELOPER_GUIDE.md#binding-an-inspector).
+
+Each [docking workspace](DEVELOPER_GUIDE.md#docking-workspaces) owns its layout,
+named snapshots and a dialog host per registered document. Hosts retain the same
+client controls during floating and redocking. Layout restoration swaps the model,
+so keep stable panel IDs across restores and look up the new nodes when needed.
 
 ## Public field migration
 

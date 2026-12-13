@@ -11,6 +11,7 @@ const AGGREGATES = new Set(['pasSDL3.gui'.toLowerCase(), 'pasSDL3.gui.controls'.
 const FOUNDATION_UNITS = new Set([
   'pasSDL3.gui.core',
   'pasSDL3.gui.types',
+  'pasSDL3.gui.diagnostics',
   'pasSDL3.gui.text',
   'pasSDL3.gui.grapheme',
   'pasSDL3.gui.graph',
@@ -22,6 +23,12 @@ const FOUNDATION_UNITS = new Set([
 const EXTRACTED_CATEGORIES = new Set([
   'pasSDL3.gui.controls.containers',
   'pasSDL3.gui.controls.text',
+  'pasSDL3.gui.controls.transforms',
+  'pasSDL3.gui.controls.plots',
+  'pasSDL3.gui.controls.console',
+  'pasSDL3.gui.controls.textures',
+  'pasSDL3.gui.controls.prompts',
+  'pasSDL3.gui.controls.feedback',
   'pasSDL3.gui.controls.numeric',
   'pasSDL3.gui.controls.search',
   'pasSDL3.gui.controls.notifications',
@@ -51,6 +58,7 @@ const EXTRACTED_CATEGORIES = new Set([
   'pasSDL3.gui.controls.menus',
   'pasSDL3.gui.controls.bars',
   'pasSDL3.gui.controls.dialogs',
+  'pasSDL3.gui.controls.docking',
   'pasSDL3.gui.controls.range',
   'pasSDL3.gui.controls.colors',
   'pasSDL3.gui.controls.inspector',

@@ -26,6 +26,26 @@ bash "$task_root/Tests/test-style-check.sh"
 bash "$task_root/Tests/test-unit-dependencies.sh"
 build_and_run Tests/GraphemeTests.dpr GraphemeTests
 build_and_run Tests/PublicApiTests.dpr PublicApiTests
+build_and_run Tests/BuilderTests.dpr BuilderTests
+build_and_run Tests/BindingTests.dpr BindingTests
+build_and_run Tests/ActionTests.dpr ActionTests
+build_and_run Tests/Win11ThemeTests.dpr Win11ThemeTests
+build_and_run Tests/AppWindowTests.dpr AppWindowTests
+build_and_run Tests/RibbonTests.dpr RibbonTests
+if [[ "$platform" == Win64 ]]; then build_and_run Tests/RibbonXmlTests.dpr RibbonXmlTests; fi
+build_and_run Examples/04_folio/Folio.dpr Folio -self-test
+build_and_run Tests/DockLayoutTests.dpr DockLayoutTests
+build_and_run Tests/DockingTests.dpr DockingTests
+build_and_run Tests/DevToolsTests.dpr DevToolsTests
+build_and_run Tests/SelectionTests.dpr SelectionTests
+build_and_run Tests/ColumnTests.dpr ColumnTests
+build_and_run Tests/PageTests.dpr PageTests
+build_and_run Tests/FeedbackTests.dpr FeedbackTests
+build_and_run Tests/PromptTests.dpr PromptTests
+build_and_run Tests/TextureViewerTests.dpr TextureViewerTests
+build_and_run Tests/ConsoleTests.dpr ConsoleTests
+build_and_run Tests/PlotTests.dpr PlotTests
+build_and_run Tests/TransformTests.dpr TransformTests
 build_and_run Tests/AllPublicApiTests.dpr AllPublicApiTests
 build_and_run Tests/FoundationBoundaryTests.dpr FoundationBoundaryTests
 build_and_run Tests/NotificationTests.dpr NotificationTests

@@ -168,6 +168,7 @@ type
     FSelection: TGuiDrawable;
     FHeaderBackground: TGuiDrawable;
     FSelectionIndicatorWidth: TGuiFloat;
+    FInputUnderline: TGuiColor;
     FFocusHaloStrength: TGuiFloat;
     FSurfaceHighlight: TGuiColor;
     FPopupShadow: TGuiColor;
@@ -210,6 +211,7 @@ type
     property SelectionIndicatorWidth: TGuiFloat read FSelectionIndicatorWidth write FSelectionIndicatorWidth;
     property SurfaceHighlight: TGuiColor read FSurfaceHighlight write FSurfaceHighlight;
     property PopupShadow: TGuiColor read FPopupShadow write FPopupShadow;
+    property InputUnderline: TGuiColor read FInputUnderline write FInputUnderline;
     property FocusHaloStrength: TGuiFloat read FFocusHaloStrength write FFocusHaloStrength;
     property SliderTrackSize: TGuiFloat read FSliderTrackSize write FSliderTrackSize;
     property SliderThumbSize: TGuiFloat read FSliderThumbSize write FSliderThumbSize;
@@ -259,7 +261,11 @@ type
     gekGamepadButtonUp,
     gekGamepadAxis,
     gekTextEditing,
-    gekCancel
+    gekCancel,
+    gekDropBegin,
+    gekDropPosition,
+    gekDropFile,
+    gekDropComplete
   );
 
   TGuiMouseButton = (
@@ -462,6 +468,7 @@ function GuiButtonStyle: TGuiStyle;
 begin
   Result.HeaderBackground:=GuiEmptyDrawable;
   Result.SelectionIndicatorWidth:=2;
+  Result.InputUnderline:=GuiColor(0, 0, 0, 0);
   Result.FocusHaloStrength:=0.18;
   Result.SurfaceHighlight:=GuiColor(0, 0, 0, 0);
   Result.PopupShadow:=GuiColor(0, 0, 0, 0);

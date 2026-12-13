@@ -49,19 +49,25 @@ type
     constructor Create; override;
   end;
 
-  TGuiToolGlyph = (gtgNone, gtgMove, gtgCrop, gtgGrid, gtgZoomIn, gtgZoomOut);
+  TGuiToolGlyph = (gtgNone, gtgMove, gtgCrop, gtgGrid, gtgZoomIn, gtgZoomOut,
+    gtgNew, gtgSave, gtgUndo, gtgRedo, gtgFavorite, gtgDelete, gtgSearch, gtgPaste, gtgCopy, gtgCut);
 
   TGuiToolButton = class(TGuiSpeedButton)
   private
     FGlyph: TGuiToolGlyph;
+    FShowCaption: Boolean;
     FOverflowed: Boolean;
     FMenuItem: TGuiMenuItem;
+    procedure SetShowCaption(AValue: Boolean);
     function CommandVisible: Boolean;
   protected
+    procedure DrawGlyph(ACanvas: TGuiCanvas; const R: TGuiRect; const Ink: TGuiColor); virtual;
+    procedure ActionChanged(Sender: TObject); override;
     procedure SetParent(AParent: TGuiControl); override;
     function GetVisible: Boolean; override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
+    property ShowCaption: Boolean read FShowCaption write SetShowCaption;
     property Glyph: TGuiToolGlyph read FGlyph write FGlyph;
     property Overflowed: Boolean read FOverflowed;
   end;
@@ -95,6 +101,7 @@ type
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   end;
 
+procedure GuiDrawToolGlyph(ACanvas: TGuiCanvas; AGlyph: TGuiToolGlyph; const ARect: TGuiRect; const AInk: TGuiColor);
 procedure GuiDrawToolBarDivider(ACanvas: TGuiCanvas; const ARect: TGuiRect;
   ADockEdge: TGuiAlign; const AColor: TGuiColor);
 
@@ -226,6 +233,25 @@ begin
   GuiDrawToolBarDivider(ACanvas, Rect, Edge, Style.BorderColor);
 end;
 
+procedure TGuiToolButton.ActionChanged(Sender: TObject);
+begin
+  inherited;
+  if Assigned(Action) then
+  begin
+    Hint:=Action.Caption;
+    if Action.ShortcutText <> '' then Hint:=Hint + ' (' + Action.ShortcutText + ')';
+  end;
+  if NOT FShowCaption then Caption:='';
+end;
+
+procedure TGuiToolButton.SetShowCaption(AValue: Boolean);
+begin
+  if FShowCaption = AValue then Exit;
+  FShowCaption:=AValue;
+  if Assigned(Action) then ActionChanged(Action);
+  InvalidateLayout;
+end;
+
 function TGuiToolButton.CommandVisible: Boolean;
 begin
   Result:=inherited GetVisible;
@@ -243,23 +269,138 @@ begin
   Result:=CommandVisible AND NOT FOverflowed;
 end;
 
+procedure TGuiToolButton.DrawGlyph(ACanvas: TGuiCanvas; const R: TGuiRect; const Ink: TGuiColor);
+begin
+  GuiDrawToolGlyph(ACanvas, FGlyph, R, Ink);
+end;
+
 procedure TGuiToolButton.PaintSelf(ACanvas: TGuiCanvas);
 var
   R: TGuiRect;
-  X, Y: TGuiFloat;
+  States: TGuiControlVisualStates;
   Ink: TGuiColor;
-  procedure Line(X1, Y1, X2, Y2: Integer);
-  begin
-    ACanvas.DrawLine(GuiPoint(X + X1, Y + Y1), GuiPoint(X + X2, Y + Y2), 1.5, Ink);
-  end;
+  X, W: TGuiFloat;
 begin
+  if FShowCaption AND (Caption <> '') AND (FGlyph <> gtgNone) AND (Icon.Kind = gdkNone) then
+  begin
+    R:=AbsoluteBounds;
+    States:=VisualStates;
+    Ink:=GuiResolveTextColor(Style, States);
+    PaintButtonFace(ACanvas, R, States);
+    if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, R, Style);
+    W:=Min(ACanvas.MeasureText(Caption).Width, Max(0, R.Width - 30));
+    X:=R.Left + Max(0, (R.Width - W - 23) / 2);
+    ACanvas.PushClipRect(R);
+    try
+      DrawGlyph(ACanvas, GuiRect(X, R.Top + R.Height / 2 - 8, 16, 16), Ink);
+      DrawControlText(ACanvas, Caption, GuiRect(X + 23, R.Top, W, R.Height), Ink, ghtaLeft, gvtaCenter);
+    finally
+      ACanvas.PopClipRect;
+    end;
+    Exit;
+  end;
   inherited;
   if (FGlyph = gtgNone) OR (Icon.Kind <> gdkNone) then Exit;
   R:=AbsoluteBounds;
-  X:=Floor(R.Left + R.Width / 2);
-  Y:=Floor(R.Top + R.Height / 2);
-  Ink:=GuiResolveTextColor(Style, VisualStates);
-  case FGlyph of
+  DrawGlyph(ACanvas, GuiRect(R.Left + R.Width / 2 - 8, R.Top + R.Height / 2 - 8, 16, 16),
+    GuiResolveTextColor(Style, VisualStates));
+end;
+
+procedure GuiDrawToolGlyph(ACanvas: TGuiCanvas; AGlyph: TGuiToolGlyph; const ARect: TGuiRect; const AInk: TGuiColor);
+var
+  X, Y, S, Stroke: TGuiFloat;
+  D: Integer;
+  procedure Line(X1, Y1, X2, Y2: Integer);
+  begin
+    ACanvas.DrawLine(GuiPoint(X + X1 * S, Y + Y1 * S), GuiPoint(X + X2 * S, Y + Y2 * S), Stroke, AInk);
+  end;
+begin
+  S:=Min(ARect.Width, ARect.Height) / 16;
+  if (S <= 0) OR (AGlyph = gtgNone) then Exit;
+  X:=Floor(ARect.Left + ARect.Width / 2);
+  Y:=Floor(ARect.Top + ARect.Height / 2);
+  Stroke:=Max(1, 1.5 * Sqrt(S));
+  case AGlyph of
+    gtgNew:
+    begin
+      Line(-6, 0, 6, 0);
+      Line(0, -6, 0, 6);
+    end;
+    gtgSave:
+    begin
+      Line(-7, -7, 3, -7);
+      Line(3, -7, 7, -3);
+      Line(7, -3, 7, 7);
+      Line(7, 7, -7, 7);
+      Line(-7, 7, -7, -7);
+      Line(-3, -7, -3, -2);
+      Line(-3, -2, 2, -2);
+      Line(2, -2, 2, -7);
+      Line(-4, 7, -4, 2);
+      Line(-4, 2, 4, 2);
+      Line(4, 2, 4, 7);
+    end;
+    gtgUndo, gtgRedo:
+    begin
+      D:=1;
+      if AGlyph = gtgRedo then D:=-1;
+      Line(-7 * D, -2, 2 * D, -2);
+      Line(2 * D, -2, 5 * D, -1);
+      Line(5 * D, -1, 7 * D, 2);
+      Line(7 * D, 2, 7 * D, 6);
+      Line(-7 * D, -2, -3 * D, -6);
+      Line(-7 * D, -2, -3 * D, 2);
+    end;
+    gtgFavorite:
+    begin
+      Line(0, -7, 2, -2);
+      Line(2, -2, 7, -2);
+      Line(7, -2, 3, 2);
+      Line(3, 2, 4, 7);
+      Line(4, 7, 0, 4);
+      Line(0, 4, -4, 7);
+      Line(-4, 7, -3, 2);
+      Line(-3, 2, -7, -2);
+      Line(-7, -2, -2, -2);
+      Line(-2, -2, 0, -7);
+    end;
+    gtgDelete:
+    begin
+      Line(-7, -4, 7, -4);
+      Line(-2, -6, 2, -6);
+      Line(-5, -4, -4, 7);
+      Line(5, -4, 4, 7);
+      Line(-4, 7, 4, 7);
+      Line(-1, -1, -1, 4);
+      Line(1, -1, 1, 4);
+    end;
+    gtgCopy, gtgPaste:
+    begin
+      if AGlyph = gtgPaste then
+      begin
+        ACanvas.DrawRoundedBorder(GuiRect(X - 6 * S, Y - 5 * S, 12 * S, 12 * S), 2 * S, Stroke, AInk);
+        ACanvas.DrawRoundedBorder(GuiRect(X - 3 * S, Y - 7 * S, 6 * S, 4 * S), S, Stroke, AInk);
+        Line(-3, 0, 3, 0);
+        Line(-3, 3, 1, 3);
+      end else
+      begin
+        ACanvas.DrawRoundedBorder(GuiRect(X - 3 * S, Y - 3 * S, 10 * S, 10 * S), S, Stroke, AInk);
+        Line(-6, 3, -6, -6);
+        Line(-6, -6, 3, -6);
+      end;
+    end;
+    gtgCut:
+    begin
+      Line(-3, 3, 5, -7);
+      Line(3, 3, -5, -7);
+      ACanvas.DrawRoundedBorder(GuiRect(X - 6 * S, Y + 2 * S, 5 * S, 5 * S), 2.5 * S, Stroke, AInk);
+      ACanvas.DrawRoundedBorder(GuiRect(X + 1 * S, Y + 2 * S, 5 * S, 5 * S), 2.5 * S, Stroke, AInk);
+    end;
+    gtgSearch:
+    begin
+      ACanvas.DrawRoundedBorder(GuiRect(X - 7 * S, Y - 7 * S, 11 * S, 11 * S), 5.5 * S, Stroke, AInk);
+      Line(2, 2, 7, 7);
+    end;
     gtgMove:
     begin
       Line(-7, 0, 7, 0);
@@ -282,16 +423,16 @@ begin
     end;
     gtgGrid:
     begin
-      ACanvas.DrawBorder(GuiRect(X - 6, Y - 6, 13, 13), 1.5, Ink);
+      ACanvas.DrawBorder(GuiRect(X - 6 * S, Y - 6 * S, 13 * S, 13 * S), Stroke, AInk);
       Line(-6, 0, 6, 0);
       Line(0, -6, 0, 6);
     end;
     gtgZoomIn, gtgZoomOut:
     begin
-      ACanvas.DrawRoundedBorder(GuiRect(X - 7, Y - 7, 11, 11), 5, 1.5, Ink);
+      ACanvas.DrawRoundedBorder(GuiRect(X - 7 * S, Y - 7 * S, 11 * S, 11 * S), 5 * S, Stroke, AInk);
       Line(2, 2, 7, 7);
       Line(-5, -2, 1, -2);
-      if FGlyph = gtgZoomIn then Line(-2, -5, -2, 1);
+      if AGlyph = gtgZoomIn then Line(-2, -5, -2, 1);
     end;
   end;
 end;
@@ -444,6 +585,7 @@ begin
       Tool.FMenuItem:=nil;
       if NOT Tool.Overflowed then Continue;
       Tool.FMenuItem:=FMenu.Menu.Add(StringReplace(Tool.Name, '&', '&&', [rfReplaceAll]), MenuClicked);
+      if Assigned(Tool.Action) then Tool.FMenuItem.Action:=Tool.Action;
       Tool.FMenuItem.Checked:=Tool.Down;
       Tool.FMenuItem.Enabled:=Tool.Enabled;
     end;

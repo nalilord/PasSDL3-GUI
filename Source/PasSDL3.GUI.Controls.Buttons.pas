@@ -11,6 +11,7 @@ uses
   SysUtils,
   Math,
   PasSDL3.GUI.Types,
+  PasSDL3.GUI.Actions,
   PasSDL3.GUI.StateStrings,
   PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Core;
@@ -36,6 +37,9 @@ type
     end;
   private
     FActivationGuard: PActivationGuard;
+    FActionLink: TGuiActionLink;
+    function GetAction: TGuiAction;
+    procedure SetAction(AValue: TGuiAction);
     procedure BeginActivation(var AGuard: TActivationGuard);
     procedure EndActivation(var AGuard: TActivationGuard);
   private
@@ -58,6 +62,8 @@ type
     procedure SetRepeatDelay(AValue: Cardinal);
     procedure SetRepeatInterval(AValue: Cardinal);
   protected
+    procedure ActionChanged(Sender: TObject); virtual;
+    procedure DoClick; override;
     function AnimationTime: UInt64; virtual;
     function SupportsAutoRepeat: Boolean; virtual;
     function VisualStates: TGuiControlVisualStates; virtual;
@@ -71,6 +77,7 @@ type
     procedure BeforeFocusedActivation(var AEvent: TGuiEvent); override;
     function SuppressReleaseClick: Boolean; override;
     destructor Destroy; override;
+    property Action: TGuiAction read GetAction write SetAction;
     property AutoRepeat: Boolean read FAutoRepeat write SetAutoRepeat;
     property RepeatDelay: Cardinal read FRepeatDelay write SetRepeatDelay;
     property RepeatInterval: Cardinal read FRepeatInterval write SetRepeatInterval;
@@ -167,8 +174,8 @@ type
     procedure SetMultiSelect(AValue: Boolean);
     function NextEnabled(AStart, AStep: Integer): Integer;
     procedure ItemsChanged(Sender: TObject);
-    function SegmentStates(AIndex: Integer): TGuiControlVisualStates;
   protected
+    function SegmentStates(AIndex: Integer): TGuiControlVisualStates;
     function SupportsAutoRepeat: Boolean; override;
     procedure DoClick; override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
@@ -270,6 +277,40 @@ type
 
 implementation
 
+function TGuiButton.GetAction: TGuiAction;
+begin
+  if Assigned(FActionLink) then Result:=FActionLink.Action else Result:=nil;
+end;
+
+procedure TGuiButton.SetAction(AValue: TGuiAction);
+begin
+  if NOT Assigned(FActionLink) then FActionLink:=TGuiActionLink.Create(ActionChanged);
+  FActionLink.Action:=AValue;
+end;
+
+procedure TGuiButton.ActionChanged(Sender: TObject);
+begin
+  if Assigned(Action) then
+  begin
+    Caption:=Action.Caption;
+    Icon:=Action.Icon;
+    Enabled:=Action.Enabled;
+    if Self IS TGuiSpeedButton then TGuiSpeedButton(Self).FDown:=Action.Checked;
+  end else
+  begin
+    Icon:=GuiEmptyDrawable;
+    Enabled:=False;
+    if Self IS TGuiSpeedButton then TGuiSpeedButton(Self).FDown:=False;
+  end;
+  InvalidateLayout;
+end;
+
+procedure TGuiButton.DoClick;
+begin
+  if NOT Assigned(Action) then inherited
+  else if Enabled then Action.Execute;
+end;
+
 constructor TGuiButton.Create;
 begin
   inherited Create;
@@ -293,6 +334,7 @@ end;
 function TGuiButton.VisualStates: TGuiControlVisualStates;
 begin
   Result:=[gcvsNormal];
+  if Assigned(Action) AND Action.Checked then Include(Result, gcvsChecked);
   if Hovered then Include(Result,gcvsHovered);
   if Pressed then Include(Result,gcvsPressed);
   if Focused then Include(Result,gcvsFocused);
@@ -482,7 +524,7 @@ begin
     SetLength(FSelection, N);
     Changed:=True;
   end;
-  if Changed AND Assigned(FOnChange) then FOnChange(Self);
+  if Changed AND AcceptBoundValue AND Assigned(FOnChange) then FOnChange(Self);
 end;
 
 function TGuiSegmentedButton.SegmentRect(AIndex: Integer): TGuiRect;
@@ -699,6 +741,11 @@ begin
   if NOT Enabled then Exit;
   BeginActivation(Guard);
   try
+  if Assigned(Action) then
+  begin
+    inherited;
+    Exit;
+  end;
   if FGroupIndex>0 then
   begin
     if NOT FDown then Down:=True else if FAllowAllUp then Down:=False;
@@ -726,6 +773,7 @@ end;
 destructor TGuiButton.Destroy;
 var Guard: PActivationGuard;
 begin
+  FActionLink.Free;
   Guard:=FActivationGuard;
   while Assigned(Guard) do
   begin
@@ -987,7 +1035,7 @@ begin
   FPointerDown:=False;
   FDragging:=False;
   FChecked:=AValue;
-  if Changed AND Assigned(FOnChange) then FOnChange(Self);
+  if Changed AND AcceptBoundValue AND Assigned(FOnChange) then FOnChange(Self);
 end;
 
 function TGuiToggleSwitch.GetPosition: TGuiFloat;
@@ -1182,7 +1230,7 @@ begin
     raise EArgumentOutOfRangeException.Create('Invalid checkbox state');
   if FState=AValue then Exit;
   FState:=AValue;
-  if Assigned(FOnChange) then FOnChange(Self);
+  if AcceptBoundValue AND Assigned(FOnChange) then FOnChange(Self);
 end;
 
 function TGuiCheckBox.NextState: TGuiCheckBoxState;

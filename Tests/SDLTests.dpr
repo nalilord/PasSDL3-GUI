@@ -5,9 +5,9 @@ program SDLTests;
   {$APPTYPE CONSOLE}
 {$ENDIF}
 uses
-  SysUtils, Math, SDL3, SDL3_ttf, PasSDL3.GUI.Types, PasSDL3.GUI.Context,
-  PasSDL3.GUI.Core, PasSDL3.GUI.Theme,
-  PasSDL3.GUI.Controls,
+  Classes, SysUtils, Math, SDL3, SDL3_ttf, PasSDL3.GUI.Types, PasSDL3.GUI.Context,
+  PasSDL3.GUI.Core, PasSDL3.GUI.Theme, PasSDL3.GUI.Diagnostics, PasSDL3.GUI.Actions,
+  PasSDL3.GUI.Controls, PasSDL3.GUI.DevTools, PasSDL3.GUI.DevTools.Resources, PasSDL3.GUI.Resources,
   PasSDL3.GUI.Renderer.SDL3,
   PasSDL3.GUI.Grapheme,
   PasSDL3.GUI.Input.SDL3,
@@ -325,8 +325,13 @@ begin
     DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 240, 100);
     DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
     DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 340, 100);
-    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 110, 96);
-    Check((Tool.Parent = Workspace) AND (Tool.Align = gaNone), 'Releasing a live tear-off inside the workspace embeds it again');
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 240, 64);
+    Check(Tool.DesktopFloating, 'A palette crossing the right edge stays detached with the pointer inside');
+    Tool.DockTo(gaTop);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 340, 100);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 90, 64);
+    Check((Tool.Parent = Workspace) AND (Tool.Align = gaNone), 'A palette fitting exactly against the right and bottom edges embeds again');
     Tool.DockTo(gaTop);
     DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 36);
     DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 340, 100);
@@ -349,12 +354,31 @@ begin
     Check(Assigned(Window) AND Tool.DesktopFloating AND (Window <> AMain), 'Dragging outside opens distinct SDL utility window');
     Check((SDL_GetWindowFlags(Window) AND SDL_WINDOW_BORDERLESS) <> 0, 'Desktop tool uses skinned borderless chrome');
     ID:=SDL_GetWindowID(Window);
+    AHost.Profiling:=True;
     AHost.Render;
+    Check((AHost.FrameStats.DesktopCount = 1) AND (AHost.FrameStats.Readbacks = 1) AND
+      (AHost.FrameStats.SurfaceBytes > 0) AND (AHost.FrameStats.TransientBytes > 0),
+      'Profiler reports live desktop target, readback and temporary surface');
     R:=Button.AbsoluteBounds;
     Surface:=SDL_GetWindowSurface(Window);
     Check(Assigned(Surface) AND SDL_ReadSurfacePixel(Surface, Round(R.Left + R.Width / 2), Round(R.Top + R.Height / 2),
       @Pixel.R, @Pixel.G, @Pixel.B, @Pixel.A) AND (Pixel.G = 210), 'Detached window paints original renderer atlas');
+    Tool.DesktopOnDemand:=True;
+    AHost.Render;
+    Check((AHost.FrameStats.Readbacks = 0) AND (AHost.FrameStats.DesktopCount = 1) AND (AHost.FrameStats.SurfaceBytes > 0),
+      'Idle palette skips transfers while reporting retained resources');
+    Tool.InvalidateDesktop;
+    AHost.Render;
+    Check(AHost.FrameStats.Readbacks = 1, 'External changes request a fresh presentation');
+    AHost.Render;
+    Check(AHost.FrameStats.Readbacks = 0, 'Presentation consumes one invalidation');
+    Button.InvalidateLayout;
+    AHost.Render;
+    Check(AHost.FrameStats.Readbacks = 1, 'Layout invalidation wakes the idle palette');
     DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_MOTION, R.Left + 8, R.Top + 8);
+    AHost.Render;
+    Check(AHost.FrameStats.Readbacks = 1, 'Hover wakes on-demand presentation for tooltips');
+    Tool.DesktopOnDemand:=False;
     Check(Button.Hovered, 'Detached tooltip owner receives pointer hover');
     Event:=Default(TSDL_Event);
     Event.type_:=SDL_EVENT_WINDOW_MOUSE_LEAVE;
@@ -405,6 +429,9 @@ begin
     AHost.Render;
     Check((Tool.Parent = Workspace) AND (Tool.Align = gaRight) AND Button.Down, 'Desktop drop redocks live controls at allowed scaled edge');
     Check(SDL_GetWindowFromID(ID) = nil, 'Redock releases native peer');
+    Check((AHost.FrameStats.DesktopCount = 0) AND (AHost.FrameStats.SurfaceBytes = 0) AND (AHost.FrameStats.Readbacks = 0),
+      'Redocking releases monitored desktop resources');
+    AHost.Profiling:=False;
     Check(AHost.FloatOnDesktop(Tool, GuiPoint(50, 60)), 'Programmatic desktop placement');
     Window:=AHost.DesktopWindowFor(Tool);
     Event:=Default(TSDL_Event);
@@ -430,11 +457,337 @@ begin
   end;
 end;
 
+procedure TestDockingDesktop(AHost: TGuiSDL3Host; AMain: PSDL_Window);
+var
+  Dock: TGuiDockSpace;
+  Client: TGuiPanel;
+  Name: TGuiEdit;
+  Host: TGuiDialog;
+  Window: PSDL_Window;
+  Event: TSDL_Event;
+  R: TGuiRect;
+  Scale: TGuiFloat;
+  MX, MY, WX, WY: Integer;
+  ID: TSDL_WindowID;
+
+  procedure InspectDesktop;
+  var
+    Tools: TGuiDevTools;
+    Lines: TStringList;
+    Catalog: TGuiResourceCatalog;
+    R: TGuiRect;
+  begin
+    Tools:=TGuiDevTools.Create(AHost.Context);
+    Lines:=TStringList.Create;
+    Catalog:=TGuiResourceCatalog.Create;
+    AHost.Profiling:=True;
+    try
+      R:=Name.AbsoluteBounds;
+      Tools.Picking:=True;
+      DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, Round(R.Left + 5), Round(R.Top + 5));
+      DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_UP, Round(R.Left + 5), Round(R.Top + 5));
+      Check((Tools.Selected = Name) AND NOT Tools.Picking, 'Runtime picker selects original editor in the detached context');
+      AHost.Render;
+      Tools.DescribeFrame(AHost.FrameStats, Lines);
+      Check((Tools.SelectedPrimitives > 0) AND (Tools.SelectedBatches > 0) AND (Pos('TGuiEdit', Tools.PaintSamples.Text) > 0) AND
+        (Pos('Selected', Lines.Text) > 0), 'Selected desktop control contributes its own paint cost to frame inspection');
+      Catalog.RegisterRegion('left', Pointer(1), GuiRect(0, 0, 10, 10));
+      Catalog.RegisterRegion('right', Pointer(1), GuiRect(10, 0, 10, 10));
+      GuiDescribeResources(Catalog, AHost.Canvas.Fonts, AHost.FontRenderer, Lines);
+      FreeAndNil(Catalog);
+      Check((Pos('1 textures    2 registered regions', Lines.Text) > 0) AND (Pos('right', Lines.Text) > 0),
+        'Resource snapshots group atlas regions and retain no borrowed handles');
+    finally
+      Tools.Free;
+      Catalog.Free;
+      Lines.Free;
+      AHost.Profiling:=False;
+    end;
+    Check(NOT Assigned(AHost.Context.Observer) AND NOT Assigned(AHost.ContextForWindow(Window).Observer) AND
+      NOT Assigned(AHost.FrameStats.OnPaintSample), 'Detaching tools removes desktop and paint hooks');
+  end;
+
+  procedure Tear;
+  begin
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 48, 28);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 480, 100);
+    Window:=AHost.DesktopWindowFor(Host);
+    Check(Assigned(Window) AND Host.DesktopFloating AND AHost.WantsMouse(AMain), 'Tab becomes a live native window during drag');
+  end;
+
+begin
+  Dock:=TGuiDockSpace.Create;
+  AHost.Context.Root.Add(Dock);
+  try
+    Dock.FloatScope:=gtfsDesktop;
+    Dock.Bounds:=GuiRect(0, 0, 196, 96);
+    Client:=Dock.AddPanel('viewer', 'Viewer');
+    Name:=TGuiEdit.Create;
+    Name.Text:='Original';
+    Client.Add(Name);
+    Name.Bounds:=GuiRect(1, 1, 80, 24);
+    Dock.AddPanel('edit', 'Edit', 'viewer');
+    Host:=Dock.Windows['viewer'];
+    Dock.Panels['viewer'].FloatingBounds:=GuiRect(8, 8, 140, 80);
+    Dock.Select('edit');
+    AHost.Render;
+    Tear;
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_KEY_DOWN;
+    Event.key.key:=SDLK_ESCAPE;
+    Event.key.windowID:=SDL_GetWindowID(AMain);
+    AHost.ProcessEvent(Event);
+    AHost.Render;
+    Check(Dock.Panels['viewer'].Docked AND NOT Host.DesktopFloating AND (Dock.SelectedID = 'edit') AND NOT Host.Visible,
+      'Escape on a native tear-off restores the original active tab');
+    Dock.Select('viewer');
+    AHost.Context.SetFocus(Name);
+    Dock.SaveLayout('Inside');
+    Tear;
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 480, 100);
+    AHost.Render;
+    Check(Host.DesktopFloating AND NOT AHost.WantsMouse(AMain) AND (Host.ClientPanel = Client), 'Release retains the same live detached document');
+    SDL_SyncWindow(Window);
+    Check(Host.DesktopPlacement(R, Scale) AND (R.Width = 140) AND (R.Height = 80) AND (Scale > 0),
+      'Detached placement includes SDL dimensions and display scale');
+    Check(Host.RestoreDesktopPlacement(GuiRect(-20000, -20000, 140, 80), Scale), 'SDL peer recovers an offscreen placement');
+    Check(Host.DesktopPlacement(R, Scale) AND (R.Left > -20000) AND (R.Top > -20000), 'Recovery uses a reachable monitor work area');
+    InspectDesktop;
+    Dock.SaveLayout('Outside');
+    Dock.RestoreLayout('Inside');
+    AHost.Render;
+    Check(NOT Host.DesktopFloating AND Host.Visible AND (Name.Text = 'Original'), 'Restoring embedded workspace recalls native document');
+    Dock.RestoreLayout('Outside');
+    AHost.Render;
+    Window:=AHost.DesktopWindowFor(Host);
+    Check(Assigned(Window) AND Host.DesktopFloating AND (Host.ClientPanel = Client), 'Restoring desktop workspace reopens the original document');
+    SDL_SyncWindow(Window);
+    Check(SDL_GetWindowPosition(AMain, @MX, @MY) AND SDL_GetWindowPosition(Window, @WX, @WY), 'Read scaled workspace and peer origins');
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 20, 12);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_MOTION, MX - WX + 180, MY - WY + 28);
+    Check(Dock.Dragging AND (Dock.PreviewBounds.Width > 0), 'Desktop title drag shows an in-host target preview');
+    SDL_SyncWindow(Window);
+    SDL_GetWindowPosition(Window, @WX, @WY);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_UP, MX - WX + 180, MY - WY + 28);
+    AHost.Render;
+    Check(NOT Host.DesktopFloating AND Dock.Panels['viewer'].Docked AND NOT Dock.Dragging AND (Host.ClientPanel = Client),
+      'Desktop drop on the tab strip redocks through scaled coordinates');
+    Dock.Detach('viewer', GuiRect(16, 16, 130, 80), True);
+    Window:=AHost.DesktopWindowFor(Host);
+    AHost.ContextForWindow(Window).SetFocus(Name);
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_KEY_DOWN;
+    Event.key.key:=Ord('w');
+    Event.key.mod_:=SDL_KMOD_CTRL;
+    Event.key.windowID:=SDL_GetWindowID(Window);
+    AHost.ProcessEvent(Event);
+    AHost.Render;
+    Check(NOT Host.DesktopFloating AND NOT Dock.Panels['viewer'].Visible, 'Ctrl+W closes a focused native document');
+    Dock.Detach('viewer', GuiRect(16, 16, 130, 80), True);
+    Window:=AHost.DesktopWindowFor(Host);
+    ID:=SDL_GetWindowID(Window);
+    FreeAndNil(Dock);
+    AHost.Render;
+    Check(SDL_GetWindowFromID(ID) = nil, 'Destroying DockSpace releases detached documents and anchors');
+  finally
+    Dock.Free;
+  end;
+end;
+
+type
+  TFileDropProbe = class
+    FCalls: Integer;
+    FPaths: TGuiFilePaths;
+    FTarget: TGuiControl;
+    FPoint: TGuiPoint;
+    function Accept(Sender: TGuiControl; const APosition: TGuiPoint): Boolean;
+    procedure Receive(Sender: TGuiControl; const APaths: TGuiFilePaths; const APosition: TGuiPoint);
+  end;
+
+function TFileDropProbe.Accept(Sender: TGuiControl; const APosition: TGuiPoint): Boolean;
+begin
+  Result:=APosition.X > Sender.AbsoluteBounds.Left + 6;
+end;
+
+procedure TFileDropProbe.Receive(Sender: TGuiControl; const APaths: TGuiFilePaths; const APosition: TGuiPoint);
+var I: Integer;
+begin
+  Inc(FCalls);
+  FPaths:=APaths;
+  FTarget:=Sender;
+  FPoint:=APosition;
+  if Sender IS TGuiListBox then
+    for I:=0 to High(APaths) do TGuiListBox(Sender).AddItem(APaths[I]);
+end;
+
+procedure TestFileDrops(AHost: TGuiSDL3Host; AMain: PSDL_Window);
+var
+  Probe: TFileDropProbe;
+  Dialog: TGuiDialog;
+  Assets: TGuiListBox;
+  Window: PSDL_Window;
+  Target: TGuiPanel;
+  Peer: TGuiContext;
+  Event: TSDL_Event;
+  Name: UTF8String;
+  procedure Drop(W: PSDL_Window; K: TSDL_EventType; X, Y: Single; const AName: UTF8String = '');
+  begin
+    Event:=Default(TSDL_Event);
+    Event.type_:=K;
+    Event.drop.windowID:=SDL_GetWindowID(W);
+    Event.drop.x:=X;
+    Event.drop.y:=Y;
+    Event.drop.data:=PAnsiChar(AName);
+    AHost.ProcessEvent(Event);
+  end;
+begin
+  Probe:=TFileDropProbe.Create;
+  Target:=TGuiPanel.Create;
+  AHost.Context.Root.Add(Target);
+  Target.Bounds:=GuiRect(0, 0, 190, 96);
+  Target.OnFileOver:=Probe.Accept;
+  Target.OnFileDrop:=Probe.Receive;
+  Dialog:=TGuiDialog.Create;
+  Target.Add(Dialog);
+  try
+    Dialog.MinWidth:=0;
+    Dialog.MinHeight:=0;
+    Dialog.Bounds:=GuiRect(10, 4, 150, 88);
+    Dialog.Padding:=GuiBoxLTRB(4, 32, 4, 4);
+    Dialog.WindowMode:=gdwmResizable;
+    Dialog.FloatScope:=gtfsDesktop;
+    Assets:=TGuiListBox.Create;
+    Dialog.ClientPanel.Add(Assets);
+    Assets.Align:=gaClient;
+    Assets.OnFileDrop:=Probe.Receive;
+    AHost.Context.UpdateLayout;
+    Check(AHost.FloatOnDesktop(Dialog, GuiPoint(30, 30)), 'Detach asset browser for file drops');
+    Window:=AHost.DesktopWindowFor(Dialog);
+    Peer:=AHost.Context.Peers[AHost.Context.PeerCount - 1];
+    AHost.Render;
+    Drop(AMain, SDL_EVENT_DROP_BEGIN, 0, 0);
+    Drop(AMain, SDL_EVENT_DROP_POSITION, 4, 12);
+    Check(AHost.Context.FileDropTarget = nil, 'File preview respects target veto');
+    Drop(AMain, SDL_EVENT_DROP_POSITION, 60, 42);
+    Check(AHost.Context.FileDropTarget = Target, 'Main window previews accepted drop target');
+    Drop(AMain, SDL_EVENT_DROP_FILE, 60, 42, 'workspace.wav');
+    Drop(AMain, SDL_EVENT_DROP_COMPLETE, 0, 0);
+    Check((Probe.FCalls = 1) AND (Probe.FTarget = Target) AND (Probe.FPoint.X = 30) AND
+      (Probe.FPoint.Y = 21), 'Main file drop uses scaled renderer coordinates');
+    Drop(Window, SDL_EVENT_DROP_BEGIN, 0, 0);
+    Drop(Window, SDL_EVENT_DROP_POSITION, 32, 54);
+    Check((Peer.FileDropTarget = Assets) AND NOT Assigned(AHost.Context.FileDropTarget), 'Detached preview stays in its own context');
+    AHost.Render;
+    Name:='file-xx.png';
+    Name[6]:=AnsiChar($C3);
+    Name[7]:=AnsiChar($A9);
+    Drop(Window, SDL_EVENT_DROP_FILE, 32, 54, Name);
+    Drop(Window, SDL_EVENT_DROP_FILE, 32, 54, 'second.mov');
+    Check(Probe.FCalls = 1, 'File batch waits for SDL completion');
+    Drop(Window, SDL_EVENT_DROP_COMPLETE, 0, 0);
+    Check((Probe.FCalls = 2) AND (Probe.FTarget = Assets) AND (Assets.ItemCount = 2) AND
+      (Assets.Items[0] = String(Name)) AND (Assets.Items[1] = 'second.mov') AND
+      (Probe.FPoint.X = 32) AND (Peer.FileDropTarget = nil), 'Detached browser imports multiple paths once and in order');
+    Drop(Window, SDL_EVENT_DROP_BEGIN, 0, 0);
+    Drop(Window, SDL_EVENT_DROP_FILE, 32, 54, 'cancel.mov');
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_KEY_DOWN;
+    Event.key.windowID:=SDL_GetWindowID(Window);
+    Event.key.key:=SDLK_ESCAPE;
+    AHost.ProcessEvent(Event);
+    Drop(Window, SDL_EVENT_DROP_COMPLETE, 0, 0);
+    Check((Probe.FCalls = 2) AND Dialog.DesktopFloating AND (Peer.FileDropTarget = nil), 'Escape cancels files and leaves desktop dialog open');
+    Drop(Window, SDL_EVENT_DROP_BEGIN, 0, 0);
+    Drop(Window, SDL_EVENT_DROP_FILE, 32, 54, 'stale.mov');
+    Assets.Free;
+    Drop(Window, SDL_EVENT_DROP_COMPLETE, 0, 0);
+    Check((Probe.FCalls = 2) AND (Peer.FileDropTarget = nil), 'Destroying a drop target cancels pending paths');
+    Drop(AMain, SDL_EVENT_DROP_BEGIN, 0, 0);
+    Drop(AMain, SDL_EVENT_DROP_FILE, 60, 42, 'leave.mov');
+    AHost.Context.ClearHover;
+    Drop(AMain, SDL_EVENT_DROP_COMPLETE, 0, 0);
+    Check(Probe.FCalls = 2, 'Leaving a window clears the preview and pending batch');
+  finally
+    Target.Free;
+    Probe.Free;
+  end;
+end;
+
+procedure TestDesktopPrompts(AHost: TGuiSDL3Host);
+var
+  Overlay: TGuiModalOverlay;
+  Msg: TGuiMessageDialog;
+  Input: TGuiInputDialog;
+  Progress: TGuiProgressDialog;
+  Window: PSDL_Window;
+  procedure Present(D: TGuiDialog);
+  begin
+    D.FloatScope:=gtfsDesktop;
+    Overlay:=TGuiModalOverlay.CreateWithDialog(D);
+    Overlay.Bounds:=AHost.Context.Root.Bounds;
+    AHost.Context.ShowModal(Overlay);
+    AHost.Context.UpdateLayout;
+    D.Activate;
+    Check(D.FloatOnDesktop, D.ClassName + ' detaches');
+    Window:=AHost.DesktopWindowFor(D);
+    AHost.Render;
+  end;
+  procedure Key(AKey: TSDL_Keycode);
+  var E: TSDL_Event;
+  begin
+    E:=Default(TSDL_Event);
+    E.type_:=SDL_EVENT_KEY_DOWN;
+    E.key.windowID:=SDL_GetWindowID(Window);
+    E.key.key:=AKey;
+    AHost.ProcessEvent(E);
+  end;
+begin
+  Msg:=TGuiMessageDialog.Create;
+  Msg.Confirmation:=True;
+  Present(Msg);
+  try
+    AHost.ContextForWindow(Window).SetFocus(Msg.DefaultButton);
+    Key(SDLK_RETURN);
+    Check((Msg.ModalResult = gmrYes) AND NOT Msg.DesktopFloating AND (AHost.Context.ModalControl = nil),
+      'Desktop confirmation returns result');
+  finally
+    Overlay.Free;
+  end;
+  Input:=TGuiInputDialog.Create;
+  Input.SetNumericRange(1, 10);
+  Present(Input);
+  try
+    AHost.ContextForWindow(Window).SetFocus(Input.Edit);
+    Input.Edit.Text:='0';
+    Key(SDLK_RETURN);
+    Check(Input.DesktopFloating AND (Input.ErrorText <> '') AND Input.Edit.Focused, 'Desktop invalid number keeps focus');
+    Input.Edit.Text:='2.5';
+    Key(SDLK_RETURN);
+    Check((Input.ModalResult = gmrOk) AND (Input.Number = 2.5) AND NOT Input.DesktopFloating, 'Desktop input accepts number');
+  finally
+    Overlay.Free;
+  end;
+  Progress:=TGuiProgressDialog.Create;
+  Progress.Start(True);
+  Present(Progress);
+  try
+    Progress.Report(13);
+    Key(SDLK_ESCAPE);
+    Check(Progress.CancelRequested AND Progress.DesktopFloating AND (Progress.Progress.Value = 13), 'Desktop Escape requests cancellation');
+    Progress.Finish;
+    Check((Progress.ModalResult = gmrCancel) AND NOT Progress.DesktopFloating AND (AHost.Context.ModalControl = nil),
+      'Desktop job cancellation acknowledged');
+  finally
+    Overlay.Free;
+  end;
+end;
+
 procedure TestDesktopDialog(AHost: TGuiSDL3Host; AMain: PSDL_Window);
 var
   Workspace: TGuiPanel;
   Dialog: TGuiDialog;
   Overlay, Nested: TGuiModalOverlay;
+  Command: TGuiAction;
   Edit: TGuiEdit;
   Window: PSDL_Window;
   ID: TSDL_WindowID;
@@ -455,7 +808,11 @@ begin
   Workspace.Bounds:=GuiRect(0, 0, 160, 90);
   Dialog:=TGuiDialog.Create;
   Workspace.Add(Dialog);
+  Command:=TGuiAction.Create('peer', 'Peer command');
   try
+    Command.AutoCheck:=True;
+    Command.SetShortcut(SDLK_F7, []);
+    AHost.Context.Shortcuts.RegisterAction(Command);
     Dialog.MinWidth:=0;
     Dialog.MinHeight:=0;
     Dialog.Bounds:=GuiRect(12, 8, 92, 68);
@@ -475,6 +832,11 @@ begin
     Check((Dialog.Parent = Workspace) AND (Dialog.Bounds.Left = 12) AND (Dialog.Bounds.Top = 8),
       'Escape restores original dialog placement');
     DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 60, 40);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 174, 40);
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 174, 40);
+    Check(Dialog.DesktopFloating, 'A dialog one unit beyond the right edge stays detached with the pointer inside');
+    Dialog.ReturnToWorkspace;
+    DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_DOWN, 60, 40);
     DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_MOTION, 360, 40);
     DesktopMouse(AHost, AMain, SDL_EVENT_MOUSE_BUTTON_UP, 360, 40);
     Window:=AHost.DesktopWindowFor(Dialog);
@@ -484,6 +846,28 @@ begin
     SDL_SyncWindow(Window);
     AHost.Render;
     Check((Dialog.Bounds.Width = 121) AND (Dialog.Bounds.Height = 76), 'Native resize arranges the live dialog');
+    Dialog.Padding:=GuiBoxLTRB(4, 33, 4, 4);
+    Edit.Align:=gaClient;
+    Dialog.DesktopOnDemand:=True;
+    AHost.Profiling:=True;
+    AHost.Render;
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 30, 40);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_UP, 30, 40);
+    Event:=Default(TSDL_Event);
+    Event.type_:=SDL_EVENT_WINDOW_MOUSE_LEAVE;
+    Event.window.windowID:=SDL_GetWindowID(Window);
+    AHost.ProcessEvent(Event);
+    AHost.Render;
+    AHost.Render;
+    Check(Edit.Focused AND (AHost.FrameStats.Readbacks = 1), 'Focused editor keeps presenting blinking caret while pointer is away');
+    Check(AHost.WantsKeyboard(Window) AND AHost.WantsTextInput(Window) AND NOT AHost.WantsTextInput(AMain),
+      'Detached editor requests input only for its own SDL window');
+    Check(NOT AHost.WantsMouse(Window), 'Desktop pointer leave releases mouse interest outside of capture');
+    PressKey(Window, SDLK_F7);
+    Check(Command.Checked, 'Detached editor routes unmatched key to owner application');
+    Command.Checked:=False;
+    AHost.Profiling:=False;
+    Dialog.DesktopOnDemand:=False;
     Dialog.Minimize;
     AHost.Render;
     Check(Dialog.Bounds.Height = Dialog.TitleBarHeight + 2, 'Detached minimize collapses to skinned title');
@@ -508,6 +892,11 @@ begin
     Window:=AHost.DesktopWindowFor(Dialog);
     Check(SDL_GetWindowPosition(AMain, @MX, @MY) AND SDL_GetWindowPosition(Window, @WX, @WY),
       'Read dialog and workspace origins');
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 14, 12);
+    DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_UP, MX - WX + 60, MY - WY + 54);
+    Check(Dialog.DesktopFloating, 'A resized desktop dialog crossing the bottom edge stays detached');
+    SDL_SyncWindow(Window);
+    Check(SDL_GetWindowPosition(Window, @WX, @WY), 'Read moved desktop dialog origin');
     DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_DOWN, 14, 12);
     DesktopMouse(AHost, Window, SDL_EVENT_MOUSE_BUTTON_UP, MX - WX + 60, MY - WY + 44);
     Check((Dialog.Parent = Workspace) AND (Dialog.Bounds.Left = 16) AND (Dialog.Bounds.Top = 10),
@@ -538,6 +927,12 @@ begin
       Check(AHost.FloatOnDesktop(Dialog, GuiPoint(50, 50)), 'Modal overlay allows its dialog to detach');
       Check(Overlay.Dialog = Dialog, 'Overlay keeps access to its detached live dialog');
       Window:=AHost.DesktopWindowFor(Dialog);
+      PressKey(Window, SDLK_F7);
+      Check(NOT Command.Checked, 'Detached modal shields owner application shortcuts');
+      AHost.Context.Shortcuts.RegisterAction(Command, Dialog);
+      AHost.ContextForWindow(Window).SetFocus(Edit);
+      PressKey(Window, SDLK_F7);
+      Check(Command.Checked, 'Owner registration scoped to the detached dialog remains active');
       Nested:=TGuiModalOverlay.Create;
       try
         AHost.Context.ShowModal(Nested);
@@ -581,6 +976,7 @@ begin
     AHost.Render;
     Check(SDL_GetWindowFromID(ID) = nil, 'Destroying the dialog owner releases the native window');
   finally
+    Command.Free;
     Workspace.Free;
   end;
 end;
@@ -4807,6 +5203,210 @@ begin
   end;
 end;
 
+procedure TestFontCache(ARenderer: PSDL_Renderer; AFont: TGuiSDLTTFFontRenderer);
+var
+  Surface: PSDL_Surface;
+  Second: PSDL_Renderer;
+  Budget, OneEntry: Int64;
+  I: Integer;
+  Hits, Evictions, Uploads, Revision: UInt64;
+  White, Faded: TGuiColor;
+  Rejected: Boolean;
+
+  procedure Draw(const AText: String; const AColor: TGuiColor);
+  begin
+    AFont.DrawText(ARenderer, AText, GuiRect(0, 0, 96, 26), AColor, ghtaLeft, gvtaCenter);
+  end;
+
+begin
+  Budget:=AFont.CacheLimit;
+  White:=GuiColor(255, 255, 255);
+  Faded:=GuiColor(255, 255, 255, 100);
+  AFont.ClearCache;
+  Surface:=SDL_CreateSurface(120, 40, SDL_PIXELFORMAT_RGBA8888);
+  Check(Assigned(Surface), 'Allocate secondary cache test surface');
+  Second:=nil;
+  try
+    Second:=SDL_CreateSoftwareRenderer(Surface);
+    Check(Assigned(Second), 'Create second renderer for cache isolation');
+    Draw('Name', White);
+    Draw('Name', Faded);
+    AFont.DrawText(Second, 'Name', GuiRect(0, 0, 96, 26), White, ghtaLeft, gvtaCenter);
+    Check(AFont.CacheCount = 3, 'Cache distinguishes colour, alpha and renderer');
+    Hits:=AFont.CacheHits;
+    AFont.DrawText(ARenderer, 'Name', GuiRect(8, 2, 100, 30), White, ghtaRight, gvtaTop);
+    Check(AFont.CacheHits = Hits + 1, 'Display alignment and origin do not affect a cached glyph run');
+
+    AFont.ClearCache;
+    for I:=0 to 255 do Draw('ID' + IntToStr(100 + I), White);
+    Hits:=AFont.CacheHits;
+    Uploads:=AFont.TextureUploads;
+    for I:=0 to 255 do Draw('ID' + IntToStr(100 + I), White);
+    Check((AFont.CacheCount = 256) AND (AFont.CacheHits = Hits + 256) AND (AFont.TextureUploads = Uploads),
+      'A second pass over 256 distinct captions requires no uploads');
+    for I:=0 to 900 do Draw('New' + IntToStr(I), White);
+    Check((AFont.CacheCount <= 512) AND (AFont.CacheBytes <= Budget) AND (AFont.PeakCacheBytes <= Budget),
+      'Streaming captions respect the entry and byte limits');
+
+    AFont.ClearCache;
+    Draw('ABC', White);
+    OneEntry:=AFont.CacheBytes;
+    AFont.CacheLimit:=OneEntry * 2;
+    Draw('ABC', Faded);
+    Draw('ABC', White);
+    Hits:=AFont.CacheHits;
+    Evictions:=AFont.CacheEvictions;
+    Draw('ABC', GuiColor(255, 0, 0));
+    Draw('ABC', White);
+    Draw('ABC', Faded);
+    Check((AFont.CacheHits = Hits + 1) AND (AFont.CacheEvictions = Evictions + 2) AND (AFont.CacheCount = 2),
+      'Recently used textures survive eviction ahead of older entries');
+    AFont.CacheLimit:=OneEntry - 1;
+    Uploads:=AFont.TextureUploads;
+    Draw('ABC', White);
+    Draw('ABC', White);
+    Check((AFont.CacheBytes = 0) AND (AFont.CacheCount = 0) AND (AFont.TextureUploads = Uploads + 2),
+      'Lowering the limit evicts immediately and larger draws stay transient');
+    AFont.CacheLimit:=0;
+    Draw('I', White);
+    Check(AFont.CacheCount = 0, 'Zero budget disables retention');
+    Rejected:=False;
+    try
+      AFont.CacheLimit:=-1;
+    except
+      on E: EArgumentOutOfRangeException do Rejected:=True;
+    end;
+    Check(Rejected AND (AFont.CacheLimit = 0), 'Negative cache budget is rejected without side effects');
+    AFont.CacheLimit:=Budget;
+    Draw(StringOfChar('W', 600), White);
+    Check(AFont.CacheCount = 0, 'Oversized surface bypasses retention');
+    Draw('OK', White);
+    Revision:=AFont.MetricsRevision;
+    AFont.ClearCache;
+    Check((AFont.MetricsRevision > Revision) AND (AFont.CacheBytes = 0) AND (AFont.CacheCount = 0),
+      'Clearing releases cache resources and invalidates metrics');
+  finally
+    AFont.ClearCache;
+    AFont.CacheLimit:=Budget;
+    if Assigned(Second) then SDL_DestroyRenderer(Second);
+    SDL_DestroySurface(Surface);
+  end;
+end;
+
+procedure TestFrameStats(ARenderer: PSDL_Renderer; AFont: TGuiSDLTTFFontRenderer);
+var
+  Host: TGuiSDL3Host;
+  Stats: TGuiFrameStats;
+  Target: PSDL_Texture;
+  Caption: TGuiLabel;
+  Panel: TGuiPanel;
+  Reference, Frame: PSDL_Surface;
+  Color, Pixel: TGuiColor;
+  Peak: UInt64;
+begin
+  Host:=TGuiSDL3Host.Create(ARenderer);
+  Target:=nil;
+  try
+    Host.FontRenderer:=AFont;
+    Host.Resize(180, 90);
+    Stats:=Host.FrameStats;
+    Check(NOT Host.Profiling AND (Stats.TimeNS[grpFrame] = 0), 'Profiling defaults off');
+    Host.Profiling:=True;
+    Caption:=TGuiLabel.Create;
+    Host.Context.Root.Add(Caption);
+    Caption.Bounds:=GuiRect(90, 8, 80, 30);
+    Caption.Caption:='Profile';
+    Host.RenderRegion(GuiRect(0, 0, 10, 10));
+    Check((Stats.CacheMisses = 1) AND (Stats.Uploads = 1) AND (Stats.TextTextures = 1) AND
+      (Stats.ControlCount = 6) AND (Stats.LayoutPasses > 0) AND (Stats.TextureBytes > 0) AND
+      (Stats.PeakBytes >= Stats.TextureBytes) AND (Stats.TimeNS[grpFrame] > 0) AND NOT Assigned(Host.Canvas.FrameStats),
+      'Backbuffer falls back to full rendering and records cold text, layout and resource costs');
+    Peak:=Stats.PeakBytes;
+    Host.Render;
+    Check((Stats.CacheHits = 1) AND (Stats.Uploads = 0) AND (Stats.LayoutPasses = 0) AND
+      (Stats.PeakBytes = Peak) AND (Stats.Batches > 0), 'Warm frames reset counters and preserve peak usage');
+    Target:=SDL_CreateTexture(ARenderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, 180, 90);
+    Check(Assigned(Target) AND SDL_SetRenderTarget(ARenderer, Target), 'Create persistent damage target');
+    SDL_SetRenderDrawColor(ARenderer, 128, 12, 14, 255);
+    SDL_RenderClear(ARenderer);
+    Caption.Caption:='Outside';
+    Panel:=TGuiPanel.Create;
+    Host.Context.Root.Add(Panel);
+    Panel.Bounds:=GuiRect(8, 10, 32, 30);
+    Panel.BackgroundColor:=GuiColor(14, 210, 30);
+    Host.RenderRegion(GuiRect(0, 0, 64, 64));
+    Check((Stats.CacheHits = 0) AND (Stats.CacheMisses = 0) AND (Stats.Uploads = 0) AND
+      NOT SDL_RenderClipEnabled(ARenderer), 'Damage clip avoids invisible rasterization and restores renderer state');
+    Frame:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Check(Assigned(Frame) AND SDL_ReadSurfacePixel(Frame, 20, 20, @Pixel.R, @Pixel.G, @Pixel.B, @Pixel.A) AND (Pixel.G = 210)
+        AND SDL_ReadSurfacePixel(Frame, 110, 20, @Pixel.R, @Pixel.G, @Pixel.B, @Pixel.A) AND (Pixel.R = 128),
+        'Partial update leaves application pixels outside its region intact');
+    finally
+      SDL_DestroySurface(Frame);
+    end;
+    Host.Render;
+    Panel.Bounds:=GuiRect(78, 4, 56, 38);
+    Host.RenderRegion(GuiRect(0, 0, 150, 64));
+    Frame:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Host.Render;
+      Reference:=SDL_RenderReadPixels(ARenderer, nil);
+      try
+        Check(Assigned(Frame) AND Assigned(Reference) AND CompareMem(Frame.pixels, Reference.pixels, Frame.pitch * Frame.h),
+          'Moved, resized and overlapping controls match full redraw');
+      finally
+        SDL_DestroySurface(Reference);
+      end;
+    finally
+      SDL_DestroySurface(Frame);
+    end;
+    Panel.Visible:=False;
+    Host.RenderRegion(GuiRect(78, 4, 56, 38));
+    Check((Stats.CacheHits = 1) AND (Stats.LayoutPasses > 0), 'Hiding repaints the exposed text');
+    AFont.ClearCache;
+    Caption.Free;
+    Host.Render;
+    Check((Stats.TextTextures = 0) AND (Stats.TextureBytes = 0) AND (Stats.ControlCount = 6),
+      'Clearing the cache and removing controls release monitored resources');
+
+    Host.Profiling:=False;
+    Stats.Reset;
+    Host.Canvas.FrameStats:=Stats;
+    Color:=GuiColor(100, 30, 200, 125);
+    SDL_SetRenderDrawColor(ARenderer, 14, 45, 80, 255);
+    SDL_RenderClear(ARenderer);
+    Host.Canvas.PushClipRect(GuiRect(12, 10, 28, 29));
+    Host.Canvas.DrawBorder(GuiRect(10, 10, 30, 30), 4, Color);
+    Check((Stats.Primitives = 4) AND (Stats.Batches = 1), 'Four border edges use one submission');
+    Host.Canvas.FrameStats:=nil;
+    Frame:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      SDL_SetRenderDrawColor(ARenderer, 14, 45, 80, 255);
+      SDL_RenderClear(ARenderer);
+      Host.Canvas.FillRect(GuiRect(10, 10, 30, 4), Color);
+      Host.Canvas.FillRect(GuiRect(10, 36, 30, 4), Color);
+      Host.Canvas.FillRect(GuiRect(10, 10, 4, 30), Color);
+      Host.Canvas.FillRect(GuiRect(36, 10, 4, 30), Color);
+      Reference:=SDL_RenderReadPixels(ARenderer, nil);
+      try
+        Check(Assigned(Frame) AND Assigned(Reference) AND CompareMem(Frame.pixels, Reference.pixels, Frame.pitch * Frame.h),
+          'Batched translucent clipped border matches individual draws including corners');
+      finally
+        SDL_DestroySurface(Reference);
+      end;
+    finally
+      SDL_DestroySurface(Frame);
+      Host.Canvas.PopClipRect;
+    end;
+  finally
+    SDL_SetRenderTarget(ARenderer, nil);
+    if Assigned(Target) then SDL_DestroyTexture(Target);
+    Host.Free;
+    AFont.ClearCache;
+  end;
+end;
+
 procedure TestTextPlacement(ARenderer: PSDL_Renderer; AFont: TGuiSDLTTFFontRenderer);
 var
   P1, P2: TGuiPoint;
@@ -4846,6 +5446,55 @@ begin
     SDL_DestroySurface(Surface);
   end;
   SDL_SetRenderScale(ARenderer, 2, 2);
+end;
+
+procedure TestTextureSnapshot(ARenderer: PSDL_Renderer);
+var
+  Canvas: TGuiSDL3Canvas;
+  V: TGuiTextureViewer;
+  Texture: PSDL_Texture;
+  Surface: PSDL_Surface;
+  R, G, B, A: Byte;
+  Mode: TSDL_BlendMode;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  V:=TGuiTextureViewer.Create;
+  Texture:=SDL_CreateTexture(ARenderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, 2, 1);
+  try
+    Check(Assigned(Texture) AND SDL_SetRenderTarget(ARenderer, Texture), 'Viewer source target');
+    SDL_SetRenderDrawColor(ARenderer, 21, 65, 231, 82);
+    SDL_RenderClear(ARenderer);
+    SDL_SetTextureBlendMode(Texture, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureColorMod(Texture, 42, 60, 84);
+    SDL_SetTextureAlphaMod(Texture, 65);
+    Check(V.LoadTexture(Canvas, Texture) AND (V.Pixels[1, 0].R = 21) AND (V.Pixels[1, 0].B = 231) AND
+      (V.Pixels[1, 0].A = 82), 'Viewer captures unmodulated RGBA');
+    Check((SDL_GetRenderTarget(ARenderer) = Texture) AND SDL_GetTextureColorMod(Texture, @R, @G, @B) AND
+      SDL_GetTextureAlphaMod(Texture, @A) AND SDL_GetTextureBlendMode(Texture, @Mode) AND
+      (R = 42) AND (G = 60) AND (B = 84) AND (A = 65) AND (Mode = SDL_BLENDMODE_BLEND), 'Viewer restores SDL target and modulation');
+    SDL_SetRenderTarget(ARenderer, nil);
+    SDL_DestroyTexture(Texture);
+    Texture:=nil;
+    V.Bounds:=GuiRect(0, 0, 202, 130);
+    V.Channel:=gtcAlpha;
+    V.ShowGrid:=False;
+    V.Paint(Canvas);
+    FreeAndNil(Canvas);
+    Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+    V.Paint(Canvas);
+    Surface:=SDL_RenderReadPixels(ARenderer, nil);
+    try
+      Check(Assigned(Surface) AND SDL_ReadSurfacePixel(Surface, 50, 50, @R, @G, @B, @A) AND
+        (R = 82) AND (G = 82) AND (B = 82) AND (A = 255), 'Viewer reuploads alpha after canvas disposal');
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+  finally
+    SDL_SetRenderTarget(ARenderer, nil);
+    if Assigned(Texture) then SDL_DestroyTexture(Texture);
+    V.Free;
+    Canvas.Free;
+  end;
 end;
 
 procedure Run;
@@ -4890,6 +5539,7 @@ begin
     Check(Assigned(Window), 'Hidden test window');
     Renderer:=SDL_CreateRenderer(Window, 'software');
     Check(Assigned(Renderer), 'Software renderer');
+    TestTextureSnapshot(Renderer);
     TestColorPicker(Renderer);
     TestStylePixels(Renderer);
     TestStudioPixels(Renderer);
@@ -4948,6 +5598,9 @@ begin
     Check(Host.Context.HoveredControl = Button, 'Mouse input converts to renderer coordinates');
     TestDesktopPalette(Host, Window);
     TestDesktopDialog(Host, Window);
+    TestDesktopPrompts(Host);
+    TestDockingDesktop(Host, Window);
+    TestFileDrops(Host, Window);
     TestTouchHost(Host,Window,Button);
     Event.motion.windowID:=SDL_GetWindowID(Window) + 1;
     Event.motion.x:=0;
@@ -4995,6 +5648,8 @@ begin
       on E: Exception do Failed:=True;
     end;
     Check(Failed,'Invalid memory font fails without hiding live font');
+    TestFontCache(Renderer, Font);
+    TestFrameStats(Renderer, Font);
     TestTextPlacement(Renderer, Font);
     Failed:=False;
     try

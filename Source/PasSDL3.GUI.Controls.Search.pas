@@ -47,6 +47,7 @@ type
     procedure ClearSearch;
     procedure UpdateInteraction(AStage: TGuiInteractionStage); override;
     procedure DetachedFromContext; override;
+    function PopupOpen: Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
     function HitTestOverlay(const APoint: TGuiPoint): TGuiControl; override;
@@ -434,6 +435,11 @@ begin
       FPopup.SelectedIndex:=-1;
     end;
   end;
+end;
+
+function TGuiSearchEdit.PopupOpen: Boolean;
+begin
+  Result:=DroppedDown;
 end;
 
 procedure TGuiSearchEdit.HandleEvent(var AEvent: TGuiEvent);

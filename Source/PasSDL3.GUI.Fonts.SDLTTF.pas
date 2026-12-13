@@ -11,6 +11,7 @@ uses
   SDL3,
   SDL3_ttf,
   PasSDL3.GUI.Types,
+  PasSDL3.GUI.Diagnostics,
   PasSDL3.GUI.Fonts;
 
 type
@@ -41,7 +42,21 @@ type
   end;
 
   TGuiSDLTTFFontRenderer = class
+  private const
+    CACHE_BUCKETS = 1021;
+    MAX_ENTRIES = 512;
+    DEFAULT_CACHE_LIMIT = 8 * 1024 * 1024;
   private type
+    TCacheNode = class
+    public
+      FText: String;
+      FColor: TGuiColor;
+      FTexture: PSDL_Texture;
+      FRenderer: PSDL_Renderer;
+      FBytes: Int64;
+      FBucket: Integer;
+      FNext, FNewer, FOlder: TCacheNode;
+    end;
     TFontRun = record
       FFont: PTTF_Font;
       FOffset, FCount, FWidth, FHeight: Integer;
@@ -52,16 +67,27 @@ type
   private
     FFont, FEmojiFont: PTTF_Font;
     FBitmapEmoji: Boolean;
+    FRasterFont: TGuiSDLTTFFontRenderer;
+    FRasterScale: Single;
     FAcquiredTTF: Boolean;
     FEmbeddedFontData: TBytes;
-    FCache: array[0..127] of TGuiTextCacheEntry;
-    FNextCache: Integer;
-    FCacheHits: UInt64;
+    FBuckets: array[0..CACHE_BUCKETS - 1] of TCacheNode;
+    FNewest, FOldest: TCacheNode;
+    FCacheCount: Integer;
+    FCacheBytes, FCacheLimit, FPeakCacheBytes, FTextureBytes: Int64;
+    FCacheHits, FCacheMisses, FCacheEvictions, FTextureUploads: UInt64;
     FVisualTop, FVisualHeight: TGuiFloat;
     FVisualMeasured: Boolean;
     FSpec: TGuiFontSpec;
     FCenterYOffset: TGuiFloat;
     FMetricsRevision: UInt64;
+    function BucketFor(const AText: String; const AColor: TGuiColor; ARenderer: PSDL_Renderer): Integer;
+    function FindTexture(ABucket: Integer; const AText: String; const AColor: TGuiColor; ARenderer: PSDL_Renderer): PSDL_Texture;
+    function KeepTexture(ABucket: Integer; const AText: String; const AColor: TGuiColor; ARenderer: PSDL_Renderer; ATexture: PSDL_Texture): Boolean;
+    procedure Touch(ANode: TCacheNode);
+    procedure RemoveOldest(AEvicted: Boolean);
+    procedure SetCacheLimit(AValue: Int64);
+    procedure SetRasterScale(AValue: Single);
     procedure OpenEmojiFont;
     function LayoutEmojiRuns(const AText: String; out ARuns: TFontRuns; out ASize: TGuiSize): Boolean;
     function RenderTextSurface(const AText: String; const AColor: TSDL_Color): PSDL_Surface;
@@ -83,10 +109,21 @@ type
       AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign): TGuiPoint;
     procedure DrawText(ARenderer: PSDL_Renderer; const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
       AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign);
+    procedure DrawTextProfiled(ARenderer: PSDL_Renderer; const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
+      AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign; AStats: TGuiFrameStats);
     property Font: PTTF_Font read FFont;
+    property RasterScale: Single read FRasterScale write SetRasterScale;
     property Spec: TGuiFontSpec read FSpec;
     property CenterYOffset: TGuiFloat read FCenterYOffset write FCenterYOffset;
+    property TextureBytes: Int64 read FTextureBytes;
+    property CacheLimit: Int64 read FCacheLimit write SetCacheLimit;
+    property CacheCount: Integer read FCacheCount;
+    property CacheBytes: Int64 read FCacheBytes;
+    property PeakCacheBytes: Int64 read FPeakCacheBytes;
     property CacheHits: UInt64 read FCacheHits;
+    property CacheMisses: UInt64 read FCacheMisses;
+    property CacheEvictions: UInt64 read FCacheEvictions;
+    property TextureUploads: UInt64 read FTextureUploads;
     property MetricsRevision: UInt64 read FMetricsRevision;
   end;
 
@@ -95,14 +132,18 @@ type
     FEntries: array of TGuiSDLTTFFontEntry;
     FCount: Integer;
     FDefaultFont: TGuiSDLTTFFontRenderer;
+    function GetFontName(AIndex: Integer): String;
     function GetFontByName(const AName: String): TGuiSDLTTFFontRenderer;
   public
     destructor Destroy; override;
     function AddFont(const ASpec: TGuiFontSpec): TGuiSDLTTFFontRenderer; overload;
     procedure AddFont(const AName: String; ARenderer: TGuiSDLTTFFontRenderer; AOwnsRenderer: Boolean = True); overload;
+    procedure RecordUsage(AStats: TGuiFrameStats; AAdditional: TGuiSDLTTFFontRenderer);
     function FindFont(const AName: String): TGuiSDLTTFFontRenderer;
     function ResolveFont(const AFamily: String; ASize: Integer; ABold, AItalic: Boolean): String;
     property DefaultFont: TGuiSDLTTFFontRenderer read FDefaultFont write FDefaultFont;
+    property Count: Integer read FCount;
+    property Names[AIndex: Integer]: String read GetFontName;
     property Fonts[const AName: String]: TGuiSDLTTFFontRenderer read GetFontByName; default;
   end;
 
@@ -147,6 +188,8 @@ begin
   FSpec:=ASpec;
   FCenterYOffset:=ASpec.CenterYOffset;
 
+  FRasterScale:=1;
+  FCacheLimit:=DEFAULT_CACHE_LIMIT;
   AcquireTTF;
   FAcquiredTTF:=True;
   { Use the matching Segoe UI face when installed. Keep the requested file
@@ -188,6 +231,8 @@ begin
 
   SetLength(FEmbeddedFontData, Integer(ASize));
   Move(AData^, FEmbeddedFontData[0], Integer(ASize));
+  FRasterScale:=1;
+  FCacheLimit:=DEFAULT_CACHE_LIMIT;
   AcquireTTF;
   FAcquiredTTF:=True;
   FSpec:=GuiFontSpec('', '', APointSize);
@@ -202,9 +247,34 @@ begin
   OpenEmojiFont;
 end;
 
+procedure TGuiSDLTTFFontRenderer.SetRasterScale(AValue: Single);
+var
+  Raster: TGuiSDLTTFFontRenderer;
+  Spec: TGuiFontSpec;
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) OR (AValue < 1) OR (AValue > 4) then raise EArgumentException.Create('Raster scale must be 1..4');
+  if AValue = FRasterScale then Exit;
+  { Layout and caret metrics stay in logical units. Rebuild only the face used
+    to rasterize textures, leaving the original face and its hints unchanged. }
+  Raster:=nil;
+  if AValue > 1 then
+  begin
+    Spec:=FSpec;
+    Spec.PointSize:=Spec.PointSize * AValue;
+    if Length(FEmbeddedFontData) > 0 then
+      Raster:=TGuiSDLTTFFontRenderer.CreateFromMemory(@FEmbeddedFontData[0], Length(FEmbeddedFontData), Spec.PointSize)
+    else Raster:=TGuiSDLTTFFontRenderer.Create(Spec);
+  end;
+  ClearCache;
+  FRasterFont.Free;
+  FRasterFont:=Raster;
+  FRasterScale:=AValue;
+end;
+
 destructor TGuiSDLTTFFontRenderer.Destroy;
 begin
   ClearCache;
+  FRasterFont.Free;
   if Assigned(FFont) then
   begin
     TTF_CloseFont(FFont);
@@ -218,18 +288,117 @@ begin
   inherited Destroy;
 end;
 
-procedure TGuiSDLTTFFontRenderer.ClearCache;
+function TGuiSDLTTFFontRenderer.BucketFor(const AText: String; const AColor: TGuiColor; ARenderer: PSDL_Renderer): Integer;
 var
+  Hash: Cardinal;
   I: Integer;
+begin
+  { Rotate and mix without relying on unchecked integer arithmetic. }
+  Hash:=(Cardinal(AColor.R) SHL 24) OR (AColor.G SHL 16) OR (AColor.B SHL 8) OR AColor.A;
+  Hash:=Hash XOR Cardinal(NativeUInt(ARenderer) SHR 4);
+  for I:=1 to Length(AText) do
+    Hash:=((Hash SHL 5) OR (Hash SHR 27)) XOR Ord(AText[I]);
+  Result:=Hash MOD CACHE_BUCKETS;
+end;
+
+procedure TGuiSDLTTFFontRenderer.Touch(ANode: TCacheNode);
+begin
+  if FNewest = ANode then Exit;
+  if Assigned(ANode.FNewer) then ANode.FNewer.FOlder:=ANode.FOlder;
+  if Assigned(ANode.FOlder) then ANode.FOlder.FNewer:=ANode.FNewer;
+  if FOldest = ANode then FOldest:=ANode.FNewer;
+  ANode.FOlder:=FNewest;
+  ANode.FNewer:=nil;
+  if Assigned(FNewest) then FNewest.FNewer:=ANode;
+  FNewest:=ANode;
+  if NOT Assigned(FOldest) then FOldest:=ANode;
+end;
+
+procedure TGuiSDLTTFFontRenderer.RemoveOldest(AEvicted: Boolean);
+var
+  Node, Previous: TCacheNode;
+begin
+  Node:=FOldest;
+  FOldest:=Node.FNewer;
+  if Assigned(FOldest) then FOldest.FOlder:=nil
+  else FNewest:=nil;
+  Previous:=FBuckets[Node.FBucket];
+  if Previous = Node then FBuckets[Node.FBucket]:=Node.FNext
+  else
+  begin
+    while Previous.FNext <> Node do Previous:=Previous.FNext;
+    Previous.FNext:=Node.FNext;
+  end;
+  Dec(FCacheCount);
+  Dec(FCacheBytes, Node.FBytes);
+  Dec(FTextureBytes, Int64(Node.FTexture.w) * Node.FTexture.h * 4);
+  if AEvicted then Inc(FCacheEvictions);
+  SDL_DestroyTexture(Node.FTexture);
+  Node.Free;
+end;
+
+procedure TGuiSDLTTFFontRenderer.SetCacheLimit(AValue: Int64);
+begin
+  if AValue < 0 then raise EArgumentOutOfRangeException.Create('Negative font cache limit');
+  FCacheLimit:=AValue;
+  while FCacheBytes > AValue do RemoveOldest(True);
+end;
+
+function TGuiSDLTTFFontRenderer.FindTexture(ABucket: Integer; const AText: String; const AColor: TGuiColor;
+  ARenderer: PSDL_Renderer): PSDL_Texture;
+var
+  Node: TCacheNode;
+begin
+  Result:=nil;
+  Node:=FBuckets[ABucket];
+  while Assigned(Node) do
+  begin
+    if (Node.FRenderer = ARenderer) AND (Node.FText = AText) AND CompareMem(@Node.FColor, @AColor, SizeOf(AColor)) then
+    begin
+      Inc(FCacheHits);
+      Touch(Node);
+      Exit(Node.FTexture);
+    end;
+    Node:=Node.FNext;
+  end;
+  Inc(FCacheMisses);
+end;
+
+function TGuiSDLTTFFontRenderer.KeepTexture(ABucket: Integer; const AText: String; const AColor: TGuiColor;
+  ARenderer: PSDL_Renderer; ATexture: PSDL_Texture): Boolean;
+var
+  Pixels, Cost: Int64;
+  Node: TCacheNode;
+begin
+  Result:=False;
+  Pixels:=Int64(ATexture.w) * ATexture.h;
+  if Pixels > 65536 then Exit;
+  Cost:=Pixels * 4 + Int64(Length(AText)) * SizeOf(Char) + TCacheNode.InstanceSize;
+  if Cost > FCacheLimit then Exit;
+
+  while (FCacheCount >= MAX_ENTRIES) OR (FCacheBytes > FCacheLimit - Cost) do RemoveOldest(True);
+  Node:=TCacheNode.Create;
+  Node.FText:=AText;
+  Node.FColor:=AColor;
+  Node.FRenderer:=ARenderer;
+  Node.FTexture:=ATexture;
+  Node.FBytes:=Cost;
+  Node.FBucket:=ABucket;
+  Node.FNext:=FBuckets[ABucket];
+  FBuckets[ABucket]:=Node;
+  Touch(Node);
+  Inc(FCacheCount);
+  Inc(FCacheBytes, Cost);
+  Inc(FTextureBytes, Pixels * 4);
+  if FCacheBytes > FPeakCacheBytes then FPeakCacheBytes:=FCacheBytes;
+  Result:=True;
+end;
+
+procedure TGuiSDLTTFFontRenderer.ClearCache;
 begin
   FVisualMeasured:=False;
   Inc(FMetricsRevision);
-  for I:=Low(FCache) to High(FCache) do
-  begin
-    if Assigned(FCache[I].Texture) then SDL_DestroyTexture(FCache[I].Texture);
-    if Assigned(FCache[I].Surface) then SDL_DestroySurface(FCache[I].Surface);
-    FCache[I]:=Default(TGuiTextCacheEntry);
-  end;
+  while Assigned(FOldest) do RemoveOldest(False);
 end;
 
 function TGuiSDLTTFFontRenderer.ToSDLColor(const AColor: TGuiColor): TSDL_Color;
@@ -509,7 +678,14 @@ end;
 
 procedure TGuiSDLTTFFontRenderer.DrawText(ARenderer: PSDL_Renderer; const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
   AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign);
+begin
+  DrawTextProfiled(ARenderer, AText, ARect, AColor, AHorizontalAlign, AVerticalAlign, nil);
+end;
+
+procedure TGuiSDLTTFFontRenderer.DrawTextProfiled(ARenderer: PSDL_Renderer; const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
+  AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign; AStats: TGuiFrameStats);
 var
+  Started, OldEvictions: UInt64;
   Color: TSDL_Color;
   Surface: PSDL_Surface;
   Texture: PSDL_Texture;
@@ -524,102 +700,99 @@ var
   OldRight: Integer;
   OldBottom: Integer;
   Origin: TGuiPoint;
-  I: Integer;
+  Logical: TGuiSize;
+  Bucket: Integer;
   Cached: Boolean;
 begin
-  if (AText = '') OR (NOT Assigned(FFont)) OR (NOT Assigned(ARenderer)) then
-    Exit;
+  if (AText = '') OR (NOT Assigned(FFont)) OR (NOT Assigned(ARenderer)) then Exit;
 
-  Color:=ToSDLColor(AColor);
-  Surface:=nil;
-  Texture:=nil;
-  Cached:=False;
-  for I:=Low(FCache) to High(FCache) do
-    if (FCache[I].Text = AText) AND (FCache[I].Renderer = ARenderer) AND
-      CompareMem(@FCache[I].Color, @AColor, SizeOf(AColor)) then
-    begin
-      Surface:=FCache[I].Surface;
-      Texture:=FCache[I].Texture;
-      Cached:=True;
-      Inc(FCacheHits);
-      Break;
-    end;
+  ClipEnabled:=SDL_RenderClipEnabled(ARenderer);
+  SDL_GetRenderClipRect(ARenderer, @OldClipRect);
+  NewClipRect.x:=Round(ARect.Left);
+  NewClipRect.y:=Round(ARect.Top);
+  NewClipRect.w:=Round(ARect.Width);
+  NewClipRect.h:=Round(ARect.Height);
+
+  if (NewClipRect.w <= 0) OR (NewClipRect.h <= 0) then Exit;
+  if ClipEnabled then
+  begin
+    LeftValue:=NewClipRect.x;
+    TopValue:=NewClipRect.y;
+    RightValue:=NewClipRect.x + NewClipRect.w;
+    BottomValue:=NewClipRect.y + NewClipRect.h;
+    OldRight:=OldClipRect.x + OldClipRect.w;
+    OldBottom:=OldClipRect.y + OldClipRect.h;
+
+    if OldClipRect.x > LeftValue then
+      LeftValue:=OldClipRect.x;
+
+    if OldClipRect.y > TopValue then
+      TopValue:=OldClipRect.y;
+
+    if OldRight < RightValue then
+      RightValue:=OldRight;
+
+    if OldBottom < BottomValue then
+      BottomValue:=OldBottom;
+
+    if (RightValue <= LeftValue) OR (BottomValue <= TopValue) then
+      Exit;
+
+    NewClipRect.x:=LeftValue;
+    NewClipRect.y:=TopValue;
+    NewClipRect.w:=RightValue - LeftValue;
+    NewClipRect.h:=BottomValue - TopValue;
+  end;
+
+  Bucket:=BucketFor(AText, AColor, ARenderer);
+  Texture:=FindTexture(Bucket, AText, AColor, ARenderer);
+  Cached:=Assigned(Texture);
+  OldEvictions:=FCacheEvictions;
   if NOT Cached then
-    Surface:=RenderTextSurface(AText, Color);
-
-  if NOT Assigned(Surface) then
-    Exit;
+  begin
+    Color:=ToSDLColor(AColor);
+    if Assigned(AStats) then Started:=AStats.Start else Started:=0;
+    if Assigned(FRasterFont) then Surface:=FRasterFont.RenderTextSurface(AText, Color)
+    else Surface:=RenderTextSurface(AText, Color);
+    if Assigned(AStats) then AStats.Finish(grpRaster, Started);
+    if NOT Assigned(Surface) then Exit;
+    try
+      if Assigned(AStats) then
+      begin
+        AStats.RecordTemporarySurface(UInt64(Surface.pitch) * UInt64(Surface.h));
+        Started:=AStats.Start;
+      end;
+      Texture:=SDL_CreateTextureFromSurface(ARenderer, Surface);
+      if Assigned(AStats) AND Assigned(Texture) then AStats.RecordUpload(Started);
+    finally
+      SDL_DestroySurface(Surface);
+    end;
+    if NOT Assigned(Texture) then Exit;
+    Inc(FTextureUploads);
+  end;
 
   try
     if NOT Cached then
-      Texture:=SDL_CreateTextureFromSurface(ARenderer, Surface);
-    if NOT Assigned(Texture) then
-      Exit;
-
-    SDL_SetTextureScaleMode(Texture, SDL_SCALEMODE_NEAREST);
-
-    // Bound retained CPU and GPU memory; unusually large strings remain transient.
-    if (NOT Cached) AND (Int64(Surface.w) * Surface.h <= 65536) then
     begin
-      I:=FNextCache;
-      FNextCache:=(FNextCache + 1) MOD Length(FCache);
-      if Assigned(FCache[I].Texture) then SDL_DestroyTexture(FCache[I].Texture);
-      if Assigned(FCache[I].Surface) then SDL_DestroySurface(FCache[I].Surface);
-      FCache[I].Text:=AText;
-      FCache[I].Color:=AColor;
-      FCache[I].Renderer:=ARenderer;
-      FCache[I].Surface:=Surface;
-      FCache[I].Texture:=Texture;
-      Cached:=True;
-    end;
+      if Assigned(FRasterFont) then SDL_SetTextureScaleMode(Texture, SDL_SCALEMODE_LINEAR)
+      else SDL_SetTextureScaleMode(Texture, SDL_SCALEMODE_NEAREST);
+      Cached:=KeepTexture(Bucket, AText, AColor, ARenderer, Texture);
+      if Assigned(AStats) then AStats.RecordText(False, FCacheEvictions - OldEvictions);
+    end else
+    if Assigned(AStats) then AStats.RecordText(True, 0);
 
-    DestRect.w:=Surface.w;
-    DestRect.h:=Surface.h;
-
-    Origin:=TextOrigin(GuiSize(Surface.w, Surface.h), ARect, AHorizontalAlign, AVerticalAlign);
+    if Assigned(FRasterFont) then Logical:=MeasureText(AText) else Logical:=GuiSize(Texture.w, Texture.h);
+    DestRect.w:=Logical.Width;
+    DestRect.h:=Logical.Height;
+    Origin:=TextOrigin(Logical, ARect, AHorizontalAlign, AVerticalAlign);
     DestRect.x:=Origin.X;
     DestRect.y:=Origin.Y;
 
-    ClipEnabled:=SDL_RenderClipEnabled(ARenderer);
-    SDL_GetRenderClipRect(ARenderer, @OldClipRect);
-    NewClipRect.x:=Round(ARect.Left);
-    NewClipRect.y:=Round(ARect.Top);
-    NewClipRect.w:=Round(ARect.Width);
-    NewClipRect.h:=Round(ARect.Height);
-
-    if ClipEnabled then
-    begin
-      LeftValue:=NewClipRect.x;
-      TopValue:=NewClipRect.y;
-      RightValue:=NewClipRect.x + NewClipRect.w;
-      BottomValue:=NewClipRect.y + NewClipRect.h;
-      OldRight:=OldClipRect.x + OldClipRect.w;
-      OldBottom:=OldClipRect.y + OldClipRect.h;
-
-      if OldClipRect.x > LeftValue then
-        LeftValue:=OldClipRect.x;
-
-      if OldClipRect.y > TopValue then
-        TopValue:=OldClipRect.y;
-
-      if OldRight < RightValue then
-        RightValue:=OldRight;
-
-      if OldBottom < BottomValue then
-        BottomValue:=OldBottom;
-
-      if (RightValue <= LeftValue) OR (BottomValue <= TopValue) then
-        Exit;
-
-      NewClipRect.x:=LeftValue;
-      NewClipRect.y:=TopValue;
-      NewClipRect.w:=RightValue - LeftValue;
-      NewClipRect.h:=BottomValue - TopValue;
-    end;
-
     SDL_SetRenderClipRect(ARenderer, @NewClipRect);
     try
+      if Assigned(AStats) then Started:=AStats.Start else Started:=0;
       SDL_RenderTexture(ARenderer, Texture, nil, @DestRect);
+      if Assigned(AStats) then AStats.Submit(Started);
     finally
       if ClipEnabled then
         SDL_SetRenderClipRect(ARenderer, @OldClipRect)
@@ -627,11 +800,7 @@ begin
         SDL_SetRenderClipRect(ARenderer, nil);
     end;
   finally
-    if NOT Cached then
-    begin
-      if Assigned(Texture) then SDL_DestroyTexture(Texture);
-      SDL_DestroySurface(Surface);
-    end;
+    if NOT Cached then SDL_DestroyTexture(Texture);
   end;
 end;
 
@@ -679,6 +848,26 @@ begin
     FDefaultFont:=ARenderer;
 end;
 
+procedure TGuiSDLTTFFontCollection.RecordUsage(AStats: TGuiFrameStats; AAdditional: TGuiSDLTTFFontRenderer);
+var
+  I: Integer;
+
+  procedure IncludeFont(AFont: TGuiSDLTTFFontRenderer; AIndex: Integer);
+  var
+    J: Integer;
+  begin
+    if NOT Assigned(AFont) then Exit;
+    for J:=0 to AIndex - 1 do
+      if FEntries[J].Renderer = AFont then Exit;
+    AStats.RecordFonts(AFont.CacheCount, AFont.TextureBytes);
+  end;
+
+begin
+  for I:=0 to FCount - 1 do IncludeFont(TGuiSDLTTFFontRenderer(FEntries[I].Renderer), I);
+  IncludeFont(FDefaultFont, FCount);
+  if AAdditional <> FDefaultFont then IncludeFont(AAdditional, FCount);
+end;
+
 function TGuiSDLTTFFontCollection.FindFont(const AName: String): TGuiSDLTTFFontRenderer;
 var
   I: Integer;
@@ -709,6 +898,12 @@ begin
   if ABold then Spec.Weight:=gfwBold;
   if AItalic then Spec.Slant:=gfsItalic;
   AddFont(Spec);
+end;
+
+function TGuiSDLTTFFontCollection.GetFontName(AIndex: Integer): String;
+begin
+  if (AIndex < 0) OR (AIndex >= FCount) then raise EArgumentOutOfRangeException.Create('Invalid font index');
+  Result:=FEntries[AIndex].Name;
 end;
 
 function TGuiSDLTTFFontCollection.GetFontByName(const AName: String): TGuiSDLTTFFontRenderer;

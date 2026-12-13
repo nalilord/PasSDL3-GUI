@@ -21,6 +21,9 @@ type
   TGuiDragData = PasSDL3.GUI.Core.TGuiDragData;
   TGuiPrepareDragEvent = PasSDL3.GUI.Core.TGuiPrepareDragEvent;
   TGuiDragOverEvent = PasSDL3.GUI.Core.TGuiDragOverEvent;
+  TGuiFilePaths = PasSDL3.GUI.Core.TGuiFilePaths;
+  TGuiFileDropEvent = PasSDL3.GUI.Core.TGuiFileDropEvent;
+  TGuiFileOverEvent = PasSDL3.GUI.Core.TGuiFileOverEvent;
   TGuiDragDropEvent = PasSDL3.GUI.Core.TGuiDragDropEvent;
   TGuiDragEndEvent = PasSDL3.GUI.Core.TGuiDragEndEvent;
   TGuiFocusChangedEvent = PasSDL3.GUI.Core.TGuiFocusChangedEvent;

@@ -8,6 +8,8 @@
 </p>
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#desktop-applications">Folio</a> ·
+  <a href="#inside-test-lab">Test Lab</a> ·
   <a href="Docs/GALLERY.md">Screenshot gallery</a> ·
   <a href="Docs/CONTROLS.md">Control index</a> ·
   <a href="Docs/DEVELOPER_GUIDE.md">Developer guide</a>
@@ -21,9 +23,40 @@ PasSDL3-GUI draws a retained control tree into your SDL renderer. Create control
 connect their events and let parents manage their children. Your application keeps its
 event loop and decides where the UI fits into each frame.
 
-Use the same toolkit for a pause menu, a dockable inspector or a multitrack editor.
-[Explore 101 public visual classes](Docs/CONTROLS.md) or try them in **28 interactive
-Test Lab sections** with the **Dark**, **Reactor** and **Studio** themes.
+[Explore **121 public visual classes**](Docs/CONTROLS.md) across [**29 interactive
+Test Lab sections**](Examples/01_test_lab/README.md#section-map). Choose Dark, Reactor,
+Studio, Win11 Light or Win11 Dark, or follow the system appearance.
+
+| Start with | What you can try |
+| --- | --- |
+| [Folio](Examples/04_folio/README.md) | Build a desktop notebook with a custom window, adaptive ribbon and keyboard shortcuts. |
+| [Basic Window](Examples/00_basic_window/BasicWindow.dpr) | [Add controls to an existing SDL renderer](#add-a-control-to-your-sdl-application) and keep your event loop. |
+| [Test Lab](Examples/01_test_lab/README.md) | Rearrange a docking workspace, inspect live controls and switch themes while editing. |
+| [Shop Menu](Examples/02_shop_menu/ShopMenu.dpr) · [Reactor HUD](Examples/03_reactor_hud/ReactorHud.dpr) | Try a game interface or overlay with the same controls. |
+
+## Desktop applications
+
+[**Folio**](Examples/04_folio/README.md) is a working notebook. Search the title and
+body of a note, mark a favorite or save with **Ctrl+S**. The custom title bar keeps
+Save, Undo, Redo and search within reach as the ribbon folds into smaller groups.
+Click the landscape cover to reveal the contextual **Picture** tab.
+
+| [Light · Home ribbon](Docs/images/folio-ribbon-light.png) | [Dark · Document ribbon](Docs/images/folio-ribbon.png) |
+| :---: | :---: |
+| [![Folio with Quick Access, search and note previews](Docs/images/folio-ribbon-light.png)](Docs/images/folio-ribbon-light.png) | [![Folio with a custom title bar, command groups and style gallery](Docs/images/folio-ribbon.png)](Docs/images/folio-ribbon.png) |
+
+After [setup](#quick-start), launch Folio with no arguments for the custom frame and Home ribbon.
+
+| Launch option | Effect |
+| --- | --- |
+| `-dark` or `-system` | Start in dark mode or follow the system appearance. Light is the default. |
+| `-compact` | Use denser spacing. |
+| `-simple` | Start with a [single row of actions](Docs/images/folio-light.png). Switch back while editing. |
+| `-integrated` | Keep the search and Quick Access strip with Windows caption buttons. |
+| `-native` | Use the standard OS frame, the framework default for other applications. |
+
+The window, ribbon and themes work independently. See the [Pascal and Delphi XML examples](Docs/DEVELOPER_GUIDE.md#desktop-windows-and-ribbons)
+and [platform fallbacks](Examples/04_folio/README.md#application-window).
 
 ## Quick start
 
@@ -44,6 +77,9 @@ defaults to RAD Studio folder `23.0`. For a different installation, set the fold
 before building, for example `export BDS_VERSION=37.0`.
 
 ```sh
+bash build-wsl-generic.sh Examples/04_folio/Folio.dpr Win64
+./Bin/Win64/Folio.exe
+
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
 ./Bin/Win64/TestLab.exe
 ```
@@ -53,24 +89,29 @@ bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
 Make `libSDL3` and `libSDL3_ttf` available to the linker and runtime loader.
 
 ```sh
+bash build-wsl-generic.sh Examples/04_folio/Folio.dpr Linux64
+./Bin/Linux64/Folio
+
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Linux64
 ./Bin/Linux64/TestLab
 ```
 
-Test Lab opens on **LED matrix**. Type a message, adjust the glow and try scrolling.
+Test Lab opens on **Desktop ribbon**. Drag the width slider to see how groups fold into flyouts.
 For a smaller starting point, build [Basic Window](Examples/00_basic_window/BasicWindow.dpr)
 with the same helper. See [build settings and fonts](Docs/DEVELOPER_GUIDE.md#build-and-run)
 or the [Test Lab walkthrough](Examples/01_test_lab/README.md).
 
 ## Inside Test Lab
 
-| [Browse and filter stills](Docs/DEVELOPER_GUIDE.md#thumbnail-lists) | [Connect typed nodes](Docs/DEVELOPER_GUIDE.md#node-editor) |
+| [Arrange a docking workspace](Docs/DEVELOPER_GUIDE.md#docking-workspaces) | [Inspect a running application](Docs/DEVELOPER_GUIDE.md#runtime-developer-tools) |
 | :---: | :---: |
+| [![Test Lab docking workspace](Docs/images/test-lab-docking-studio.png)](Docs/images/test-lab-docking-studio.png) | [![Runtime control inspector and diagnostics](Docs/images/test-lab-devtools-studio.png)](Docs/images/test-lab-devtools-studio.png) |
+| **[Browse and filter stills](Docs/DEVELOPER_GUIDE.md#thumbnail-lists)** | **[Connect typed nodes](Docs/DEVELOPER_GUIDE.md#node-editor)** |
 | [![Thumbnail browser with a collection sidebar and preview sizing](Docs/images/test-lab-thumbnails-studio.png)](Docs/images/test-lab-thumbnails-studio.png) | [![Audio routing graph with coloured sockets and curved connections](Docs/images/test-lab-nodes-studio.png)](Docs/images/test-lab-nodes-studio.png) |
 | **[Compose a chat message](Docs/DEVELOPER_GUIDE.md#chat-box)** | **[Shape a gradient](Docs/DEVELOPER_GUIDE.md#gradient-editor)** |
 | [![Message bubbles, delivery indicators and emoji composer](Docs/images/test-lab-chat-studio.png)](Docs/images/test-lab-chat-studio.png) | [![Colour wheel, XY pad and editable gradient stops](Docs/images/test-lab-grading-studio.png)](Docs/images/test-lab-grading-studio.png) |
 
-[Open the full gallery](Docs/GALLERY.md) · [Floating tool windows](Docs/DEVELOPER_GUIDE.md#desktop-floating) · [Data grids](Docs/DEVELOPER_GUIDE.md#data-grid) · [Audio meters](Docs/DEVELOPER_GUIDE.md#audio-level-meters) · [Themes](Docs/DEVELOPER_GUIDE.md#styling)
+[Open the full gallery](Docs/GALLERY.md) · [Browse the section map](Examples/01_test_lab/README.md#section-map) · [Run automated checks](Examples/01_test_lab/README.md#unattended-runs)
 
 ## Add a control to your SDL application
 
@@ -101,9 +142,16 @@ For labels and editors, attach a [font renderer](Docs/DEVELOPER_GUIDE.md#integra
 | --- | --- |
 | Choose a widget and find its source | [Control index](Docs/CONTROLS.md) · [Gallery](Docs/GALLERY.md) |
 | Integrate SDL, manage ownership or load XML | [Developer guide](Docs/DEVELOPER_GUIDE.md) · [XML layouts, Delphi only](Docs/DEVELOPER_GUIDE.md#xml-layouts) |
+| Build a desktop application | [Windows and ribbons](Docs/DEVELOPER_GUIDE.md#desktop-windows-and-ribbons) · [Folio source](Examples/04_folio/Folio.App.pas) · [Platform checks](Docs/WINDOWS_DESKTOP_PLAN.md#physical-desktop-checklist) |
+| Arrange a workspace | [Docking](Docs/DEVELOPER_GUIDE.md#docking-workspaces) · [Floating tool windows](Docs/DEVELOPER_GUIDE.md#desktop-floating) · [Desktop drops](Docs/DEVELOPER_GUIDE.md#desktop-file-drops) |
+| Browse large collections | [Virtual rows and selection](Docs/DEVELOPER_GUIDE.md#shared-selection-and-virtual-rows) · [Data grids](Docs/DEVELOPER_GUIDE.md#data-grid) |
+| Build a live editor | [Two-way bindings and undo](Docs/DEVELOPER_GUIDE.md#binding-an-inspector) · [Shared actions](Docs/DEVELOPER_GUIDE.md#actions-and-shortcuts) · [Input capture](Docs/DEVELOPER_GUIDE.md#input-capture) |
 | Build a game menu or HUD | [Shop Menu](Examples/02_shop_menu/ShopMenu.dpr) · [Reactor HUD](Examples/03_reactor_hud/ReactorHud.dpr) |
+| Build an inspector or dashboard | [Vector and transform editors](Docs/DEVELOPER_GUIDE.md#vectors-and-transforms) · [Plots and histograms](Docs/DEVELOPER_GUIDE.md#plots-and-distributions) · [Status and help](Docs/DEVELOPER_GUIDE.md#rich-tooltips-and-status) |
+| Add desktop utility controls | [Standard dialogs](Docs/DEVELOPER_GUIDE.md#standard-dialogs) · [Console and log viewer](Docs/DEVELOPER_GUIDE.md#console-and-log-view) · [Texture viewer](Docs/DEVELOPER_GUIDE.md#texture-viewer) |
+| Diagnose a layout or shortcut | [Runtime inspector](Docs/DEVELOPER_GUIDE.md#runtime-developer-tools) · [Render profiling](Docs/DEVELOPER_GUIDE.md#profiling-and-repainting) |
 | Change the look of a control | [Styling](Docs/DEVELOPER_GUIDE.md#styling) · [Theme files](Themes/) |
-| Extend the framework | [Architecture](Docs/ARCHITECTURE.md) · [Code style](Docs/CODE_STYLE.md) · [Roadmap](Docs/CONTROL_ROADMAP.md) |
+| Extend the framework | [Architecture](Docs/ARCHITECTURE.md) · [Code style](Docs/CODE_STYLE.md) · [Framework roadmap](Docs/FRAMEWORK_ROADMAP.md) · [Control roadmap](Docs/CONTROL_ROADMAP.md) |
 | Reproduce a problem | [Test Lab checks and captures](Examples/01_test_lab/README.md#unattended-runs) · [Contributing](CONTRIBUTING.md) |
 
 GitHub Actions checks source style and unit dependencies. Run the native suites locally

@@ -14,14 +14,23 @@ uses
   Xml.XMLIntf,
   PasSDL3.GUI.Types,
   PasSDL3.GUI.Core,
+  PasSDL3.GUI.Actions,
+  PasSDL3.GUI.Controls.Ribbon,
+  PasSDL3.GUI.Controls.TitleBar,
   PasSDL3.GUI.Controls.Containers,
   PasSDL3.GUI.Controls.Text,
+  PasSDL3.GUI.Controls.Transforms,
+  PasSDL3.GUI.Controls.Plots,
+  PasSDL3.GUI.Controls.Console,
+  PasSDL3.GUI.Controls.Textures,
+  PasSDL3.GUI.Controls.Prompts,
+  PasSDL3.GUI.Controls.Feedback,
   PasSDL3.GUI.Controls.Numeric,
   PasSDL3.GUI.Controls.Notifications,
   PasSDL3.GUI.Controls.Timecode,
   PasSDL3.GUI.Controls.Curves,
   PasSDL3.GUI.Controls.Nodes,
-  PasSDL3.GUI.Controls.DataGrid,
+  PasSDL3.GUI.Columns, PasSDL3.GUI.Controls.DataGrid,
   PasSDL3.GUI.Controls.Hotkeys,
   PasSDL3.GUI.Controls.Tags,
   PasSDL3.GUI.Controls.Breadcrumb,
@@ -49,6 +58,8 @@ uses
   PasSDL3.GUI.Controls.Menus,
   PasSDL3.GUI.Controls.Bars,
   PasSDL3.GUI.Controls.Dialogs,
+  PasSDL3.GUI.Docking.Model,
+  PasSDL3.GUI.Controls.Docking,
   PasSDL3.GUI.Controls.Range,
   PasSDL3.GUI.Controls.Images,
   PasSDL3.GUI.Controls.Progress,
@@ -58,28 +69,33 @@ uses
   PasSDL3.GUI.Controls.Designer;
 
 type
+  TGuiXmlActionResolver = function(const AID: String): TGuiAction of object;
   TGuiXmlControlCreatedEvent = procedure(Sender: TObject; AControl: TGuiControl; const ANode: IXMLNode) of object;
 
   TGuiXmlLoader = class
   private
+    FOnResolveAction: TGuiXmlActionResolver;
     FOnControlCreated: TGuiXmlControlCreatedEvent;
+    procedure LoadRibbon(ARibbon: TGuiRibbon; const ANode: IXMLNode);
     function Attr(const ANode: IXMLNode; const AName, ADefault: String): String;
     function AttrColor(const ANode: IXMLNode; const AName: String; const ADefault: TGuiColor): TGuiColor;
     function AttrFloat(const ANode: IXMLNode; const AName: String; ADefault: TGuiFloat): TGuiFloat;
     function AttrBool(const ANode: IXMLNode; const AName: String; ADefault: Boolean): Boolean;
     procedure ApplyCommonAttributes(AControl: TGuiControl; const ANode: IXMLNode);
+    procedure LoadDocuments(ATabs: TGuiDocumentTabs; const ANode: IXMLNode);
     procedure LoadChildren(AParent: TGuiControl; const ANode: IXMLNode);
   protected
     function CreateControlForNode(const ANode: IXMLNode): TGuiControl; virtual;
   public
     function LoadFromFile(const AFileName: String; AParent: TGuiControl = nil): TGuiControl;
     function LoadFromString(const AXml: String; AParent: TGuiControl = nil): TGuiControl;
+    property OnResolveAction: TGuiXmlActionResolver read FOnResolveAction write FOnResolveAction;
     property OnControlCreated: TGuiXmlControlCreatedEvent read FOnControlCreated write FOnControlCreated;
   end;
 
 implementation
 
-uses Math, PasSDL3.GUI.Theme.Files;
+uses Math, TypInfo, PasSDL3.GUI.Theme.Files;
 
 function TGuiXmlLoader.Attr(const ANode: IXMLNode; const AName, ADefault: String): String;
 begin
@@ -160,6 +176,11 @@ var
   StartDate, LastDate: TDateTime;
   Picker: TGuiFontPicker;
   Timecode: TGuiTimecodeEdit;
+  Vector: TGuiVectorEdit;
+  Plot: TGuiPlot;
+  Points: TArray<String>;
+  Samples: array of TGuiFloat;
+  Transform: TGuiTransformEdit;
   Numeric: TGuiNumericEdit;
   Search: TGuiSearchEdit;
   Emoji: TGuiEmojiPicker;
@@ -183,6 +204,27 @@ begin
 
   CaptionValue:=Attr(ANode, 'caption', Attr(ANode, 'text', AControl.Caption));
   AControl.Caption:=CaptionValue;
+  if AControl IS TGuiDialog then
+  begin
+    TGuiDialog(AControl).DesktopOnDemand:=AttrBool(ANode, 'desktopOnDemand', TGuiDialog(AControl).DesktopOnDemand);
+    TGuiDialog(AControl).Title:=Attr(ANode, 'title', TGuiDialog(AControl).Title);
+    TGuiDialog(AControl).MessageText:=Attr(ANode, 'message', TGuiDialog(AControl).MessageText);
+    if SameText(Attr(ANode, 'floatScope', ''), 'desktop') then TGuiDialog(AControl).FloatScope:=gtfsDesktop;
+  end;
+  if AControl IS TGuiMessageDialog then TGuiMessageDialog(AControl).Confirmation:=AttrBool(ANode, 'confirmation', False);
+  if AControl IS TGuiInputDialog then
+  begin
+    TGuiInputDialog(AControl).Required:=AttrBool(ANode, 'required', True);
+    TGuiInputDialog(AControl).Edit.Text:=Attr(ANode, 'value', '');
+    TGuiInputDialog(AControl).Numeric:=AttrBool(ANode, 'numeric', False);
+    if ANode.HasAttribute('minValue') OR ANode.HasAttribute('maxValue') then
+      TGuiInputDialog(AControl).SetNumericRange(DecimalValue(Attr(ANode, 'minValue', '0')), DecimalValue(Attr(ANode, 'maxValue', '100')));
+  end;
+  if AControl IS TGuiProgressDialog then
+  begin
+    TGuiProgressDialog(AControl).Start(AttrBool(ANode, 'marquee', False));
+    if ANode.HasAttribute('value') then TGuiProgressDialog(AControl).Report(DecimalValue(Attr(ANode, 'value', '0')));
+  end;
   if AControl IS TGuiPropertyInspector then
   begin
     if ANode.HasAttribute('labelWidth') then TGuiPropertyInspector(AControl).LabelWidth:=StrToFloat(Attr(ANode, 'labelWidth', ''));
@@ -762,16 +804,82 @@ begin
     if (DelayValue<=0) OR (DelayValue>High(Cardinal)) then raise EArgumentException.Create('Invalid button hold interval');
     TGuiButton(AControl).PressAndHoldInterval:=Cardinal(DelayValue);
   end;
+  if AControl IS TGuiRichToolTip then
+  begin
+    TGuiRichToolTip(AControl).Shortcut:=Attr(ANode, 'shortcut', '');
+    TGuiRichToolTip(AControl).TitleFont:=Attr(ANode, 'titleFont', '');
+    TGuiRichToolTip(AControl).PreferredWidth:=AttrFloat(ANode, 'preferredWidth', 300);
+  end;
+  if AControl IS TGuiStatusIndicator then
+  begin
+    if SameText(Attr(ANode, 'state', ''), 'ready') then TGuiStatusIndicator(AControl).State:=gisReady
+    else if SameText(Attr(ANode, 'state', ''), 'busy') then TGuiStatusIndicator(AControl).State:=gisBusy
+    else if SameText(Attr(ANode, 'state', ''), 'warning') then TGuiStatusIndicator(AControl).State:=gisWarning
+    else if SameText(Attr(ANode, 'state', ''), 'error') then TGuiStatusIndicator(AControl).State:=gisError
+    else if NOT SameText(Attr(ANode, 'state', 'offline'), 'offline') then raise EArgumentException.Create('Unknown indicator state');
+    TGuiStatusIndicator(AControl).Accent:=AttrColor(ANode, 'accent', GuiColor(0, 0, 0, 0));
+  end;
+  if AControl IS TGuiTextureViewer then
+  begin
+    TGuiTextureViewer(AControl).ShowGrid:=AttrBool(ANode, 'showGrid', True);
+    if SameText(Attr(ANode, 'channel', ''), 'red') then TGuiTextureViewer(AControl).Channel:=gtcRed
+    else if SameText(Attr(ANode, 'channel', ''), 'green') then TGuiTextureViewer(AControl).Channel:=gtcGreen
+    else if SameText(Attr(ANode, 'channel', ''), 'blue') then TGuiTextureViewer(AControl).Channel:=gtcBlue
+    else if SameText(Attr(ANode, 'channel', ''), 'alpha') then TGuiTextureViewer(AControl).Channel:=gtcAlpha
+    else if NOT SameText(Attr(ANode, 'channel', 'rgba'), 'rgba') then raise EArgumentException.Create('Unknown texture channel');
+  end;
+  if AControl IS TGuiConsole then
+  begin
+    TGuiConsole(AControl).Commands.Text:=StringReplace(Attr(ANode, 'commands', ''), '|', #10, [rfReplaceAll]);
+    TGuiConsole(AControl).HistoryLimit:=StrToInt(Attr(ANode, 'historyLimit', '100'));
+    TGuiConsole(AControl).Input.Placeholder:=Attr(ANode, 'placeholder', TGuiConsole(AControl).Input.Placeholder);
+  end;
+  if AControl IS TGuiLogView then
+  begin
+    TGuiLogView(AControl).Capacity:=StrToInt(Attr(ANode, 'capacity', '4096'));
+    TGuiLogView(AControl).Paused:=AttrBool(ANode, 'paused', False);
+    TGuiLogView(AControl).Filter:=Attr(ANode, 'filter', '');
+  end;
+  if AControl IS TGuiPlot then
+  begin
+    Plot:=TGuiPlot(AControl);
+    if ANode.HasAttribute('samples') then
+    begin
+      Points:=Attr(ANode, 'samples', '').Split([','], TStringSplitOptions.ExcludeEmpty);
+      SetLength(Samples, Length(Points));
+      for I:=0 to High(Points) do Samples[I]:=DecimalValue(Trim(Points[I]));
+      Plot.SetSamples(Samples);
+    end;
+    Plot.History:=StrToInt(Attr(ANode, 'history', IntToStr(Plot.History)));
+    if ANode.HasAttribute('minValue') OR ANode.HasAttribute('maxValue') then
+      Plot.SetRange(DecimalValue(Attr(ANode, 'minValue', '0')), DecimalValue(Attr(ANode, 'maxValue', '1')));
+  end;
+  if AControl IS TGuiVectorEdit then
+  begin
+    Vector:=TGuiVectorEdit(AControl);
+    Vector.Dimensions:=StrToInt(Attr(ANode, 'dimensions', '2'));
+    for I:=0 to Vector.Dimensions - 1 do Vector[I]:=DecimalValue(Attr(ANode, Copy('xyzw', I + 1, 1), '0'));
+  end;
+  if AControl IS TGuiTransformEdit then
+  begin
+    Transform:=TGuiTransformEdit(AControl);
+    Transform.Translation.SetValues([DecimalValue(Attr(ANode, 'translateX', '0')), DecimalValue(Attr(ANode, 'translateY', '0'))]);
+    Transform.Rotation.Value:=DecimalValue(Attr(ANode, 'rotation', '0'));
+    Transform.Scale.SetValues([DecimalValue(Attr(ANode, 'scaleX', '1')), DecimalValue(Attr(ANode, 'scaleY', '1'))]);
+    Transform.LinkedScale:=AttrBool(ANode, 'linkedScale', True);
+  end;
   if AControl IS TGuiNumericEdit then
   begin
     Numeric:=TGuiNumericEdit(AControl);
     NumberFormat:=FormatSettings;
     NumberFormat.DecimalSeparator:='.';
     NumberFormat.ThousandSeparator:=#0;
-    Numeric.SetRange(StrToFloat(Attr(ANode, 'minValue', '0'), NumberFormat), StrToFloat(Attr(ANode, 'maxValue', '100'), NumberFormat));
+    if Numeric IS TGuiAngleEdit then TGuiAngleEdit(Numeric).Wrap:=AttrBool(ANode, 'wrap', True);
+    Numeric.SetRange(StrToFloat(Attr(ANode, 'minValue', '0'), NumberFormat),
+      StrToFloat(Attr(ANode, 'maxValue', FloatToStr(Numeric.MaxValue, NumberFormat)), NumberFormat));
     Numeric.Decimals:=StrToInt(Attr(ANode, 'decimals', '2'));
     Numeric.Increment:=StrToFloat(Attr(ANode, 'increment', '1'), NumberFormat);
-    Numeric.Suffix:=Attr(ANode, 'suffix', '');
+    Numeric.Suffix:=Attr(ANode, 'suffix', Numeric.Suffix);
     Numeric.DefaultValue:=StrToFloat(Attr(ANode, 'defaultValue', '0'), NumberFormat);
     Numeric.Value:=StrToFloat(Attr(ANode, 'value', '0'), NumberFormat);
   end;
@@ -1116,6 +1224,48 @@ begin
   if Kind = 'scope' then
     Result:=TGuiScope.Create
   else
+  if Kind = 'vectoredit' then
+    Result:=TGuiVectorEdit.Create
+  else
+  if Kind = 'transformedit' then
+    Result:=TGuiTransformEdit.Create
+  else
+  if Kind = 'angleedit' then
+    Result:=TGuiAngleEdit.Create
+  else
+  if Kind = 'plot' then
+    Result:=TGuiPlot.Create
+  else
+  if Kind = 'histogram' then
+    Result:=TGuiHistogram.Create
+  else
+  if Kind = 'sparkline' then
+    Result:=TGuiSparkline.Create
+  else
+  if Kind = 'console' then
+    Result:=TGuiConsole.Create
+  else
+  if Kind = 'logview' then
+    Result:=TGuiLogView.Create
+  else
+  if Kind = 'textureviewer' then
+    Result:=TGuiTextureViewer.Create
+  else
+  if Kind = 'messagedialog' then
+    Result:=TGuiMessageDialog.Create
+  else
+  if Kind = 'inputdialog' then
+    Result:=TGuiInputDialog.Create
+  else
+  if Kind = 'progressdialog' then
+    Result:=TGuiProgressDialog.Create
+  else
+  if Kind = 'richtooltip' then
+    Result:=TGuiRichToolTip.Create
+  else
+  if Kind = 'statusindicator' then
+    Result:=TGuiStatusIndicator.Create
+  else
   if Kind = 'numericedit' then
     Result:=TGuiNumericEdit.Create
   else
@@ -1130,6 +1280,18 @@ begin
   else
   if Kind = 'dropdownbutton' then
     Result:=TGuiDropDownButton.Create
+  else
+  if Kind = 'ribbon' then
+    Result:=TGuiRibbon.Create
+  else
+  if Kind = 'titlebar' then
+    Result:=TGuiTitleBar.Create
+  else
+  if Kind = 'documenttabs' then
+    Result:=TGuiDocumentTabs.Create
+  else
+  if Kind = 'dockspace' then
+    Result:=TGuiDockSpace.Create
   else
   if Kind = 'tabcontrol' then
     Result:=TGuiTabControl.Create
@@ -1165,6 +1327,139 @@ begin
     Result:=TGuiDialog.Create;
 end;
 
+procedure TGuiXmlLoader.LoadDocuments(ATabs: TGuiDocumentTabs; const ANode: IXMLNode);
+var
+  I: Integer;
+  Node: IXMLNode;
+  ID, Caption, Target, Scope, Selected: String;
+  Client: TGuiPanel;
+  Position: TGuiDockPosition;
+  Share: TGuiFloat;
+  Minimum: TGuiSize;
+  function ParsePosition(const S: String): TGuiDockPosition;
+  begin
+    if SameText(S, 'center') then Exit(gdpCenter);
+    if SameText(S, 'left') then Exit(gdpLeft);
+    if SameText(S, 'right') then Exit(gdpRight);
+    if SameText(S, 'top') then Exit(gdpTop);
+    if SameText(S, 'bottom') then Exit(gdpBottom);
+    raise EArgumentException.Create('Unknown dock position ' + S);
+  end;
+begin
+  Scope:=LowerCase(Attr(ANode, 'floatScope', 'workspace'));
+  if Scope = 'desktop' then ATabs.FloatScope:=gtfsDesktop
+  else if Scope <> 'workspace' then raise EArgumentException.Create('Unknown document float scope');
+  if ANode.HasAttribute('tabWidth') then ATabs.TabWidth:=DecimalValue(Attr(ANode, 'tabWidth', ''));
+  if ANode.HasAttribute('headerHeight') then ATabs.HeaderHeight:=DecimalValue(Attr(ANode, 'headerHeight', ''));
+  for I:=0 to ANode.ChildNodes.Count - 1 do
+  begin
+    Node:=ANode.ChildNodes[I];
+    if Node.NodeType <> ntElement then Continue;
+    if NOT SameText(Node.NodeName, 'document') then raise EArgumentException.Create('Expected a document');
+    ID:=Attr(Node, 'id', '');
+    Caption:=Attr(Node, 'caption', ID);
+    if ATabs IS TGuiDockSpace then
+    begin
+      Target:=Attr(Node, 'target', '');
+      Position:=ParsePosition(Attr(Node, 'position', 'center'));
+      Share:=DecimalValue(Attr(Node, 'share', '0.5'));
+      if (Share <= 0) OR (Share >= 1) OR ((Position <> gdpCenter) AND (Target = '')) then
+        raise EArgumentException.Create('Invalid document split');
+      Client:=TGuiDockSpace(ATabs).AddPanel(ID, Caption, Target, Position, Share);
+      if Node.HasAttribute('autoHide') then TGuiDockSpace(ATabs).AutoHide(ID, ParsePosition(Attr(Node, 'autoHide', '')));
+    end else
+    begin
+      if Node.HasAttribute('target') OR Node.HasAttribute('position') OR Node.HasAttribute('share') OR Node.HasAttribute('autoHide') then
+        raise EArgumentException.Create('Document splits and auto-hide require a dockspace');
+      Client:=ATabs.AddDocument(ID, Caption);
+    end;
+    Minimum:=GuiSize(DecimalValue(Attr(Node, 'minWidth', '80')), DecimalValue(Attr(Node, 'minHeight', '48')));
+    ATabs.Panels[ID].Minimum:=Minimum;
+    ATabs.Windows[ID].MinWidth:=Minimum.Width;
+    ATabs.Windows[ID].MinHeight:=Minimum.Height;
+    ATabs.Modified[ID]:=AttrBool(Node, 'modified', False);
+    LoadChildren(Client, Node);
+    if NOT AttrBool(Node, 'visible', True) then ATabs.CloseDocument(ID);
+  end;
+  Selected:=Attr(ANode, 'selected', '');
+  if Selected <> '' then ATabs.Select(Selected);
+end;
+
+procedure TGuiXmlLoader.LoadRibbon(ARibbon: TGuiRibbon; const ANode: IXMLNode);
+var
+  I, J, K: Integer;
+  TabNode, GroupNode, Item: IXMLNode;
+  Tab: TGuiRibbonTab;
+  Group: TGuiRibbonGroup;
+  Mode, Kind, ID: String;
+  Command: TGuiAction;
+  Control: TGuiControl;
+  Glyph: Integer;
+begin
+  Mode:=LowerCase(Attr(ANode, 'mode', 'expanded'));
+  if Mode = 'single' then ARibbon.Mode:=grmSingleRow
+  else if Mode = 'tabs' then ARibbon.Mode:=grmTabsOnly
+  else if Mode <> 'expanded' then raise EArgumentException.Create('Unknown ribbon mode ' + Mode);
+  for I:=0 to ANode.ChildNodes.Count - 1 do
+  begin
+    TabNode:=ANode.ChildNodes[I];
+    if TabNode.NodeType <> ntElement then Continue;
+    if NOT SameText(TabNode.NodeName, 'tab') then raise EArgumentException.Create('Expected a ribbon tab');
+    Tab:=ARibbon.AddTab(Attr(TabNode, 'caption', ''), Attr(TabNode, 'keyTip', ''), AttrBool(TabNode, 'contextual', False));
+    Tab.Visible:=AttrBool(TabNode, 'visible', Tab.Visible);
+    if AttrBool(TabNode, 'active', False) then ARibbon.ActiveTab:=Tab;
+    for J:=0 to TabNode.ChildNodes.Count - 1 do
+    begin
+      GroupNode:=TabNode.ChildNodes[J];
+      if GroupNode.NodeType <> ntElement then Continue;
+      if NOT SameText(GroupNode.NodeName, 'group') then raise EArgumentException.Create('Expected a ribbon group');
+      Group:=Tab.AddGroup(Attr(GroupNode, 'caption', ''), StrToInt(Attr(GroupNode, 'priority', '0')));
+      Group.Name:=Attr(GroupNode, 'name', '');
+      if Assigned(FOnControlCreated) then FOnControlCreated(Self, Group, GroupNode);
+      for K:=0 to GroupNode.ChildNodes.Count - 1 do
+      begin
+        Item:=GroupNode.ChildNodes[K];
+        if Item.NodeType <> ntElement then Continue;
+        Kind:=LowerCase(Item.NodeName);
+        if (Kind = 'button') OR (Kind = 'launcher') then
+        begin
+          ID:=Attr(Item, 'action', '');
+          Command:=nil;
+          if Assigned(FOnResolveAction) AND (ID <> '') then Command:=FOnResolveAction(ID);
+          if NOT Assigned(Command) then raise EArgumentException.Create('Unknown ribbon action "' + ID + '"');
+          if Kind = 'launcher' then
+          begin
+            Group.Launcher.Action:=Command;
+            Control:=Group.Launcher;
+          end else
+          begin
+            Glyph:=GetEnumValue(TypeInfo(TGuiToolGlyph), 'gtg' + Attr(Item, 'glyph', 'None'));
+            if Glyph < 0 then raise EArgumentException.Create('Unknown ribbon glyph');
+            Control:=Group.AddButton(Command, TGuiToolGlyph(Glyph), AttrBool(Item, 'large', False));
+          end;
+          Control.Name:=Attr(Item, 'name', '');
+        end else
+        if Kind = 'gallery' then
+          Control:=Group.AddGallery(Attr(Item, 'items', '').Split(['|'], TStringSplitOptions.ExcludeEmpty), AttrFloat(Item, 'width', 270))
+        else
+        begin
+          Control:=CreateControlForNode(Item);
+          if NOT Assigned(Control) then raise EArgumentException.Create('Unknown ribbon child ' + Kind);
+          try
+            ApplyCommonAttributes(Control, Item);
+            Group.AddControl(Control, AttrFloat(Item, 'width', 120));
+          except
+            Control.Free;
+            raise;
+          end;
+          LoadChildren(Control, Item);
+        end;
+        if Assigned(FOnControlCreated) then FOnControlCreated(Self, Control, Item);
+      end;
+    end;
+  end;
+end;
+
 procedure TGuiXmlLoader.LoadChildren(AParent: TGuiControl; const ANode: IXMLNode);
 var
   I, J: Integer;
@@ -1177,6 +1472,8 @@ var
   GradientMode: TGuiGradientMode;
   Palette: TGuiCommandPalette;
   Grid: TGuiDataGrid;
+  Table: TGuiListView;
+  Layout: TGuiColumnLayout;
   GridType: TGuiGridDataType;
   Values: array of String;
   ChildControl: TGuiControl;
@@ -1192,6 +1489,17 @@ var
   Inspector: TGuiPropertyInspector;
   Status: TGuiChatStatus;
 begin
+  if AParent IS TGuiTitleBar then TGuiTitleBar(AParent).ShowSearch:=AttrBool(ANode, 'showSearch', False);
+  if AParent IS TGuiRibbon then
+  begin
+    LoadRibbon(TGuiRibbon(AParent), ANode);
+    Exit;
+  end;
+  if AParent IS TGuiDocumentTabs then
+  begin
+    LoadDocuments(TGuiDocumentTabs(AParent), ANode);
+    Exit;
+  end;
   if AParent IS TGuiChatBox then
   begin
     TGuiChatBox(AParent).Selectable:=AttrBool(ANode, 'selectable', True);
@@ -1305,11 +1613,28 @@ begin
     end;
     Exit;
   end;
-  if AParent IS TGuiDataGrid then
+  if (AParent IS TGuiDataGrid) OR (AParent IS TGuiListView) then
   begin
-    Grid:=TGuiDataGrid(AParent);
-    Grid.ReadOnly:=AttrBool(ANode, 'readOnly', False);
-    Grid.Filter:=Attr(ANode, 'filter', '');
+    Grid:=nil;
+    Table:=nil;
+    Layout:=nil;
+    if AParent IS TGuiDataGrid then
+    begin
+      Grid:=TGuiDataGrid(AParent);
+      Grid.ReadOnly:=AttrBool(ANode, 'readOnly', False);
+      Grid.Filter:=Attr(ANode, 'filter', '');
+    end
+    else
+    begin
+      Table:=TGuiListView(AParent);
+      Table.Editable:=AttrBool(ANode, 'editable', False);
+    end;
+    if AttrBool(ANode, 'columnLayout', False) OR ANode.HasAttribute('frozenRows') OR ANode.HasAttribute('frozenColumns') then
+    begin
+      if Assigned(Grid) then Layout:=Grid.ColumnLayout else Layout:=Table.ColumnLayout;
+      Layout.FrozenColumns:=StrToInt(Attr(ANode, 'frozenColumns', '0'));
+      Layout.FrozenRows:=StrToInt(Attr(ANode, 'frozenRows', '0'));
+    end;
     for I:=0 to ANode.ChildNodes.Count - 1 do
     begin
       ChildNode:=ANode.ChildNodes[I];
@@ -1322,13 +1647,25 @@ begin
         else if Kind = 'float' then GridType:=ggdFloat
         else if Kind = 'boolean' then GridType:=ggdBoolean
         else raise EArgumentException.Create('Unknown grid column type');
-        Grid.AddColumn(Attr(ChildNode, 'caption', ''), StrToInt(Attr(ChildNode, 'width', '120')), GridType, AttrBool(ChildNode, 'readOnly', False));
+        if Assigned(Grid) then
+          Index:=Grid.AddColumn(Attr(ChildNode, 'caption', ''), StrToInt(Attr(ChildNode, 'width', '120')), GridType, AttrBool(ChildNode, 'readOnly', False))
+        else
+        begin
+          Index:=Table.AddColumn(Attr(ChildNode, 'caption', ''), StrToInt(Attr(ChildNode, 'width', '120')));
+          if GridType IN [ggdInteger, ggdFloat] then Table.ColumnSortKind[Index]:=gcskNumber;
+        end;
+        if ChildNode.HasAttribute('id') OR ChildNode.HasAttribute('visible') then
+        begin
+          if Assigned(Grid) then Layout:=Grid.ColumnLayout else Layout:=Table.ColumnLayout;
+          if ChildNode.HasAttribute('id') then Layout.ID[Index]:=Attr(ChildNode, 'id', '');
+          Layout.Visible[Index]:=AttrBool(ChildNode, 'visible', True);
+        end;
       end
       else if SameText(ChildNode.NodeName, 'row') then
       begin
-        SetLength(Values, Grid.ColumnCount);
+        if Assigned(Grid) then SetLength(Values, Grid.ColumnCount) else SetLength(Values, Table.ColumnCount);
         for J:=0 to High(Values) do Values[J]:=Attr(ChildNode, 'c' + IntToStr(J), '');
-        Grid.AddRow(Values);
+        if Assigned(Grid) then Grid.AddRow(Values) else Table.AddRow(Values);
       end
       else raise EArgumentException.Create('Grid expects columns and rows');
     end;

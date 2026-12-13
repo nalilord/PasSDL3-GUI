@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Control index](CONTROLS.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Run Test Lab](../Examples/01_test_lab/README.md#start-it)
 
-Explore all 28 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
+Explore all 29 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
 The captions suggest an interaction to try in the running example.
 
 [Design](#design-and-animation) · [Audio](#audio-and-displays) · [Editing](#browsing-and-editing) · [Controls](#application-controls) · [Diagnostics](#diagnostics) · [Standalone examples](#standalone-examples)
@@ -84,6 +84,14 @@ The captions suggest an interaction to try in the running example.
 | Scroll in both directions and drag the divider. | Compare stretch, contain and cover with the same atlas. |
 
 
+### Saved workspaces
+
+In **Tabs & menus**, rearrange the [audio workspace](DEVELOPER_GUIDE.md#docking-workspaces).
+Switch between Editing and Mixing, drag a tab onto a different group or float
+a document while its notes stay open.
+
+[![Docked cue points, a waveform, stereo meters and editable session notes in Studio](images/test-lab-docking-studio.png)](images/test-lab-docking-studio.png)
+
 ## Diagnostics
 
 | [Lifetime & stress](../Examples/01_test_lab/TestLab.App.pas) | [Checks & reports](../Examples/01_test_lab/TestLab.Checks.pas) |
@@ -91,7 +99,60 @@ The captions suggest an interaction to try in the running example.
 | [![Control creation and removal test](images/test-lab-lifetime-studio.png)](images/test-lab-lifetime-studio.png) | [![Test results and manual check controls](images/test-lab-checks-studio.png)](images/test-lab-checks-studio.png) |
 | Create and clear a batch of controls. | Record manual observations and export a report. |
 
+### Inspecting a clipped label
+
+Scroll down on **Lifetime & stress** for the [runtime inspector](DEVELOPER_GUIDE.md#runtime-developer-tools).
+The preview deliberately clips the title. The inspector shows its full width of
+246 units and the 160 units that fit inside the parent.
+
+[![Runtime inspector outlining a clipped title alongside the layout report and live Studio theme preview](images/test-lab-devtools-studio.png)](images/test-lab-devtools-studio.png)
+
+### Editing two layers
+
+The [bound inspector](DEVELOPER_GUIDE.md#binding-an-inspector) is below the original
+Studio inspector. Change either layer, undo the edit or toggle the grid from the
+menu, toolbar or command palette.
+
+[![Generated Transform inspector with two layers, a live preview and shared grid command in Studio](images/test-lab-transform-studio.png)](images/test-lab-transform-studio.png)
+
+### More controls in Test Lab
+
+Scroll down in the sections below to try each example. These captures use the
+same SDL renderer and controls as the interactive application.
+
+| [Studio inspector · transforms](DEVELOPER_GUIDE.md#vectors-and-transforms) | [Ranges & HUD · plots](DEVELOPER_GUIDE.md#plots-and-distributions) |
+| :---: | :---: |
+| [![Position, rotation, linked scale and four colour fields with a rotated card](images/test-lab-axes-studio.png)](images/test-lab-axes-studio.png) | [![Frame time streams, RGB histogram and compact worker trends](images/test-lab-plots-dark.png)](images/test-lab-plots-dark.png) |
+| Drag an axis or enter an angle in degrees. | Inspect a sample and compare overlapping distributions. |
+
+| [Commands & tags · console](DEVELOPER_GUIDE.md#console-and-log-view) | [Rendering & themes · texture viewer](DEVELOPER_GUIDE.md#texture-viewer) |
+| :---: | :---: |
+| [![Console with a status command and filtered render log controls](images/test-lab-console-studio.png)](images/test-lab-console-studio.png) | [![Zoomed still atlas with a pixel readout and channel controls](images/test-lab-texture-studio.png)](images/test-lab-texture-studio.png) |
+| Complete a command with Tab, then copy the filtered log. | Isolate one channel or inspect the original RGBA bytes. |
+
+| [Buttons & states · illustrated help](DEVELOPER_GUIDE.md#rich-tooltips-and-status) | [Dialogs & layers · input validation](DEVELOPER_GUIDE.md#standard-dialogs) |
+| :---: | :---: |
+| [![Five labelled status indicators and a rich tooltip with a keyboard shortcut](images/test-lab-feedback-reactor.png)](images/test-lab-feedback-reactor.png) | [![Playback rate dialog with an out-of-range value and validation message](images/test-lab-input-dialog-studio.png)](images/test-lab-input-dialog-studio.png) |
+| Hover to see the preview. Enter advances the status. | Try invalid input in the workspace or a desktop window. |
+
+### [Desktop ribbon](../Examples/01_test_lab/TestLab.Ribbon.pas)
+
+[![Test Lab light theme with title bar, style previews and preview width slider](images/test-lab-ribbon-light.png)](images/test-lab-ribbon-light.png)
+
+Drag the width slider and try selecting a style in a collapsed group. Caption buttons report their commands in the preview.
+
 ## Standalone examples
+
+### [Folio notebook](../Examples/04_folio/README.md)
+
+| Light · Simple client | Dark · Document ribbon |
+| :---: | :---: |
+| [![Folio notebook with a single command row](images/folio-light.png)](images/folio-light.png) | [![Folio with grouped commands and a font gallery](images/folio-ribbon.png)](images/folio-ribbon.png) |
+
+Both views use the same local notebook. Click the illustrated cover to reveal the Picture tab.
+
+### Starter projects
+
 
 | [Basic Window](../Examples/00_basic_window/BasicWindow.dpr) | [Shop Menu](../Examples/02_shop_menu/ShopMenu.dpr) |
 | :---: | :---: |
@@ -105,7 +166,7 @@ The captions suggest an interaction to try in the running example.
 ## About these captures
 
 The images show SDL renders cropped to the relevant controls. The [full Test Lab window](images/test-lab-overview.png)
-shows navigation, theme selection and the event log. Dark, Reactor and Studio use
+shows navigation, theme selection and the event log. The five presets use
 the same control classes. [Compare their styling](DEVELOPER_GUIDE.md#styling).
 
 The [cover](images/studio-workspace.png) combines the designer and timeline in a custom

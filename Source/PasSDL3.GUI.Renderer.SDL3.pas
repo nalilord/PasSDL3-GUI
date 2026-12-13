@@ -27,9 +27,12 @@ type
     function ToSDLRect(const ARect: TGuiRect): TSDL_FRect;
     procedure ApplyColor(const AColor: TGuiColor);
   protected
+    procedure FillSpans(const ASpans: array of TGuiFillSpan; ACount: Integer); override;
     procedure DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); override;
   public
     constructor Create(ARenderer: PSDL_Renderer);
+    function ReadTexture(ATexture: TGuiTexture; out AWidth, AHeight: Integer; out APixels: TGuiPixels): Boolean; override;
+    function UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage; override;
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); override;
     procedure DrawBorder(const ARect: TGuiRect; ABorderWidth: TGuiFloat; const AColor: TGuiColor); override;
     procedure DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor); override;
@@ -52,6 +55,100 @@ type
 implementation
 
 uses SysUtils, Math;
+
+const
+  {$IFDEF FPC}
+  GUI_PIXEL_FORMAT = SDL_PIXELFORMAT_RGBA32;
+  {$ELSE}
+  { Delphi Win64 is little endian. The Pascal bindings only define RGBA32 for FPC. }
+  GUI_PIXEL_FORMAT = SDL_PIXELFORMAT_ABGR8888;
+  {$ENDIF}
+
+type
+  TSDLPixelImage = class(TGuiPixelImage)
+  private
+    FTexture: PSDL_Texture;
+  protected
+    procedure ReleaseTexture; override;
+  public
+    procedure Draw(const ADest: TGuiRect); override;
+  end;
+
+procedure TSDLPixelImage.ReleaseTexture;
+begin
+  if Assigned(FTexture) then SDL_DestroyTexture(FTexture);
+  FTexture:=nil;
+end;
+
+procedure TSDLPixelImage.Draw(const ADest: TGuiRect);
+begin
+  if Assigned(Canvas) then Canvas.DrawImage(FTexture, ADest);
+end;
+
+function TGuiSDL3Canvas.UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage;
+var Image: TSDLPixelImage;
+begin
+  Result:=nil;
+  if (AWidth < 1) OR (AHeight < 1) OR (AWidth > High(Integer) DIV 4) OR
+    (Int64(AWidth) * AHeight <> Length(APixels)) then Exit;
+  Image:=TSDLPixelImage.Create(Self);
+  try
+    Image.FTexture:=SDL_CreateTexture(FRenderer, GUI_PIXEL_FORMAT, SDL_TEXTUREACCESS_STATIC, AWidth, AHeight);
+    if NOT Assigned(Image.FTexture) OR NOT SDL_UpdateTexture(Image.FTexture, nil, @APixels[0], AWidth * 4) OR
+      NOT SDL_SetTextureBlendMode(Image.FTexture, SDL_BLENDMODE_BLEND) OR
+      NOT SDL_SetTextureScaleMode(Image.FTexture, SDL_SCALEMODE_NEAREST) then Exit;
+    Result:=Image;
+    Image:=nil;
+  finally
+    Image.Free;
+  end;
+end;
+
+function TGuiSDL3Canvas.ReadTexture(ATexture: TGuiTexture; out AWidth, AHeight: Integer; out APixels: TGuiPixels): Boolean;
+var
+  Original, Target, Previous: PSDL_Texture;
+  W, H, R, G, B, Alpha: Single;
+  Blend: TSDL_BlendMode;
+  Surface: PSDL_Surface;
+begin
+  Result:=False;
+  APixels:=nil;
+  AWidth:=0;
+  AHeight:=0;
+  Original:=PSDL_Texture(ATexture);
+  if NOT Assigned(Original) OR (SDL_GetRendererFromTexture(Original) <> FRenderer) OR
+    NOT SDL_GetTextureSize(Original, @W, @H) OR (W < 1) OR (H < 1) OR (W * H > High(Integer) DIV 4) OR
+    NOT SDL_GetTextureBlendMode(Original, @Blend) OR NOT SDL_GetTextureColorModFloat(Original, @R, @G, @B) OR
+    NOT SDL_GetTextureAlphaModFloat(Original, @Alpha) then Exit;
+  Previous:=SDL_GetRenderTarget(FRenderer);
+  Target:=SDL_CreateTexture(FRenderer, GUI_PIXEL_FORMAT, SDL_TEXTUREACCESS_TARGET, Round(W), Round(H));
+  if NOT Assigned(Target) then Exit;
+  try
+    if NOT SDL_SetRenderTarget(FRenderer, Target) then Exit;
+    try
+      if NOT SDL_SetTextureColorModFloat(Original, 1, 1, 1) OR NOT SDL_SetTextureAlphaModFloat(Original, 1) OR
+        NOT SDL_SetTextureBlendMode(Original, SDL_BLENDMODE_NONE) OR NOT SDL_RenderTexture(FRenderer, Original, nil, nil) then Exit;
+      Surface:=SDL_RenderReadPixels(FRenderer, nil);
+      if NOT Assigned(Surface) then Exit;
+      try
+        AWidth:=Surface^.w;
+        AHeight:=Surface^.h;
+        SetLength(APixels, AWidth * AHeight);
+        Result:=SDL_ConvertPixels(AWidth, AHeight, Surface^.format, Surface^.pixels, Surface^.pitch,
+          GUI_PIXEL_FORMAT, @APixels[0], AWidth * 4);
+      finally
+        SDL_DestroySurface(Surface);
+      end;
+    finally
+      SDL_SetTextureColorModFloat(Original, R, G, B);
+      SDL_SetTextureAlphaModFloat(Original, Alpha);
+      SDL_SetTextureBlendMode(Original, Blend);
+      SDL_SetRenderTarget(FRenderer, Previous);
+    end;
+  finally
+    SDL_DestroyTexture(Target);
+  end;
+end;
 
 function TGuiSDL3Canvas.TextMetricsKey: String;
 var Font: TGuiSDLTTFFontRenderer;
@@ -101,33 +198,85 @@ end;
 
 procedure TGuiSDL3Canvas.FillRect(const ARect: TGuiRect; const AColor: TGuiColor);
 var
+  Started: UInt64;
   Rect: TSDL_FRect;
 begin
   Rect:=ToSDLRect(ARect);
   ApplyColor(AColor);
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
   SDL_RenderFillRect(FRenderer, @Rect);
+  if Assigned(FrameStats) then FrameStats.Submit(Started);
+end;
+
+procedure TGuiSDL3Canvas.FillSpans(const ASpans: array of TGuiFillSpan; ACount: Integer);
+var
+  Vertices: array[0..511] of TSDL_Vertex;
+  Indices: array[0..767] of Integer;
+  V, N, I: Integer;
+  Rect: TGuiRect;
+  C: TGuiColor;
+  Started: UInt64;
+begin
+  { Keep the software renderer's exact pixel blending and virtual FillRect
+    overrides. A batch never extends past the current shape or clip. }
+  if FSoftwareRenderer OR (ClassType <> TGuiSDL3Canvas) OR (ACount < 2) OR (ACount > Length(Vertices) DIV 4) then
+  begin
+    inherited;
+    Exit;
+  end;
+  for I:=0 to ACount - 1 do
+  begin
+    V:=I * 4;
+    N:=I * 6;
+    Rect:=ASpans[I].Bounds;
+    C:=ASpans[I].Color;
+    Vertices[V].position.x:=Rect.Left;
+    Vertices[V].position.y:=Rect.Top;
+    Vertices[V].color.r:=C.R / 255;
+    Vertices[V].color.g:=C.G / 255;
+    Vertices[V].color.b:=C.B / 255;
+    Vertices[V].color.a:=C.A / 255;
+    Vertices[V].tex_coord.x:=0;
+    Vertices[V].tex_coord.y:=0;
+    Vertices[V + 1]:=Vertices[V];
+    Vertices[V + 1].position.x:=Rect.Left + Rect.Width;
+    Vertices[V + 2]:=Vertices[V + 1];
+    Vertices[V + 2].position.y:=Rect.Top + Rect.Height;
+    Vertices[V + 3]:=Vertices[V];
+    Vertices[V + 3].position.y:=Rect.Top + Rect.Height;
+    Indices[N]:=V;
+    Indices[N + 1]:=V + 1;
+    Indices[N + 2]:=V + 2;
+    Indices[N + 3]:=V;
+    Indices[N + 4]:=V + 2;
+    Indices[N + 5]:=V + 3;
+  end;
+  SDL_SetRenderDrawBlendMode(FRenderer, SDL_BLENDMODE_BLEND);
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
+  if NOT SDL_RenderGeometry(FRenderer, nil, @Vertices[0], ACount * 4, @Indices[0], ACount * 6) then
+  begin
+    inherited;
+    Exit;
+  end;
+  if Assigned(FrameStats) then FrameStats.Submit(Started, ACount);
+  ApplyColor(ASpans[ACount - 1].Color);
 end;
 
 procedure TGuiSDL3Canvas.DrawBorder(const ARect: TGuiRect; ABorderWidth: TGuiFloat; const AColor: TGuiColor);
 var
-  Rect: TSDL_FRect;
+  Rects: array[0..3] of TSDL_FRect;
+  Started: UInt64;
 begin
-  if ABorderWidth <= 0 then
-    Exit;
-
+  if ABorderWidth <= 0 then Exit;
+  { Preserve overlapping corners for partially transparent borders. }
+  Rects[0]:=ToSDLRect(GuiRect(ARect.Left, ARect.Top, ARect.Width, ABorderWidth));
+  Rects[1]:=ToSDLRect(GuiRect(ARect.Left, ARect.Top + ARect.Height - ABorderWidth, ARect.Width, ABorderWidth));
+  Rects[2]:=ToSDLRect(GuiRect(ARect.Left, ARect.Top, ABorderWidth, ARect.Height));
+  Rects[3]:=ToSDLRect(GuiRect(ARect.Left + ARect.Width - ABorderWidth, ARect.Top, ABorderWidth, ARect.Height));
   ApplyColor(AColor);
-
-  Rect:=ToSDLRect(GuiRect(ARect.Left, ARect.Top, ARect.Width, ABorderWidth));
-  SDL_RenderFillRect(FRenderer, @Rect);
-
-  Rect:=ToSDLRect(GuiRect(ARect.Left, ARect.Top + ARect.Height - ABorderWidth, ARect.Width, ABorderWidth));
-  SDL_RenderFillRect(FRenderer, @Rect);
-
-  Rect:=ToSDLRect(GuiRect(ARect.Left, ARect.Top, ABorderWidth, ARect.Height));
-  SDL_RenderFillRect(FRenderer, @Rect);
-
-  Rect:=ToSDLRect(GuiRect(ARect.Left + ARect.Width - ABorderWidth, ARect.Top, ABorderWidth, ARect.Height));
-  SDL_RenderFillRect(FRenderer, @Rect);
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
+  SDL_RenderFillRects(FRenderer, @Rects[0], Length(Rects));
+  if Assigned(FrameStats) then FrameStats.Submit(Started, Length(Rects));
 end;
 
 procedure TGuiSDL3Canvas.DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor);
@@ -135,6 +284,7 @@ const
   Indices: array[0..29] of Integer = (0,1,2, 0,2,3,
     0,4,5, 0,5,1, 1,5,6, 1,6,2, 2,6,7, 2,7,3, 3,7,4, 3,4,0);
 var
+  Started: UInt64;
   I, J: Integer;
   HalfWidth, Extend, DirectionX, DirectionY: TGuiFloat;
   LengthValue, NormalX, NormalY: TGuiFloat;
@@ -185,23 +335,29 @@ begin
     Vertices[I].tex_coord.y:=0;
   end;
   SDL_SetRenderDrawBlendMode(FRenderer, SDL_BLENDMODE_BLEND);
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
   if NOT SDL_RenderGeometry(FRenderer, nil, @Vertices[0], 8, @Indices[0], Length(Indices)) then
-    inherited DrawLine(AStart, AEnd, AWidth, AColor);
+    inherited DrawLine(AStart, AEnd, AWidth, AColor)
+  else if Assigned(FrameStats) then FrameStats.Submit(Started);
 end;
 
 procedure TGuiSDL3Canvas.DrawImage(ATexture: TGuiTexture; const ARect: TGuiRect);
 var
+  Started: UInt64;
   Rect: TSDL_FRect;
 begin
   if NOT Assigned(ATexture) then
     Exit;
 
   Rect:=ToSDLRect(ARect);
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
   SDL_RenderTexture(FRenderer, PSDL_Texture(ATexture), nil, @Rect);
+  if Assigned(FrameStats) then FrameStats.Submit(Started);
 end;
 
 procedure TGuiSDL3Canvas.DrawImagePart(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect);
 var
+  Started: UInt64;
   SourceRect: TSDL_FRect;
   DestRect: TSDL_FRect;
 begin
@@ -210,11 +366,15 @@ begin
 
   SourceRect:=ToSDLRect(ASourceRect);
   DestRect:=ToSDLRect(ADestRect);
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
   SDL_RenderTexture(FRenderer, PSDL_Texture(ATexture), @SourceRect, @DestRect);
+  if Assigned(FrameStats) then FrameStats.Submit(Started);
 end;
 
 procedure TGuiSDL3Canvas.DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect);
-var Texture: PSDL_Texture;
+var
+  Started: UInt64;
+  Texture: PSDL_Texture;
     Mode: TSDL_ScaleMode;
     W, H: Single;
     Tint: TSDL_FColor;
@@ -275,12 +435,16 @@ begin
       Indices[N + 5]:=I + 4;
       Inc(N, 6);
     end;
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
   if NOT SDL_RenderGeometry(FRenderer, Texture, @Vertices[0], Length(Vertices), @Indices[0], N) then
-    raise Exception.Create(String(SDL_GetError));
+    raise Exception.Create(String(SDL_GetError))
+  else if Assigned(FrameStats) then FrameStats.Submit(Started);
 end;
 
 procedure TGuiSDL3Canvas.FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor);
-var Vertices: array of TSDL_Vertex;
+var
+  Started: UInt64;
+  Vertices: array of TSDL_Vertex;
     Indices: array of Integer;
     I, J, K, N: Integer;
     Angle: Double;
@@ -319,14 +483,18 @@ begin
     Indices[I * 9 + 8]:=K + N;
   end;
   SDL_SetRenderDrawBlendMode(FRenderer, SDL_BLENDMODE_BLEND);
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
   if NOT SDL_RenderGeometry(FRenderer, nil, @Vertices[0], Length(Vertices), @Indices[0], Length(Indices)) then
-    inherited FillColorDisc(ACenter, ARadius, ACore, ARim);
+    inherited FillColorDisc(ACenter, ARadius, ACore, ARim)
+  else if Assigned(FrameStats) then FrameStats.Submit(Started);
 end;
 
 procedure TGuiSDL3Canvas.FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor);
 const
   FRINGE = 1.0;
-var Vertices: array[0..127] of TSDL_Vertex;
+var
+  Started: UInt64;
+  Vertices: array[0..127] of TSDL_Vertex;
     Indices: array[0..569] of Integer;
     Normals: array[0..63] of TGuiPoint;
     Points: array[0..63] of TGuiPoint;
@@ -424,8 +592,10 @@ begin
     Inc(IndexCount, 6);
   end;
   SDL_SetRenderDrawBlendMode(FRenderer, SDL_BLENDMODE_BLEND);
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
   if NOT SDL_RenderGeometry(FRenderer, nil, @Vertices[0], Count * 2, @Indices[0], IndexCount) then
-    inherited;
+    inherited
+  else if Assigned(FrameStats) then FrameStats.Submit(Started);
 end;
 
 procedure TGuiSDL3Canvas.DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat);
@@ -469,7 +639,7 @@ var
 begin
   Font:=ActiveFont;
   if Assigned(Font) then
-    Font.DrawText(FRenderer, AText, ARect, AColor, AHorizontalAlign, AVerticalAlign);
+    Font.DrawTextProfiled(FRenderer, AText, ARect, AColor, AHorizontalAlign, AVerticalAlign, FrameStats);
 end;
 
 function TGuiSDL3Canvas.MeasureText(const AText: String): TGuiSize;

@@ -38,6 +38,7 @@ type
     procedure BeginEditing;
     procedure Adjust(AStart, ASteps: Double; AFine: Boolean);
   protected
+    function NormalizeValue(AValue: Double): Double; virtual;
     procedure DoChange; override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
@@ -110,7 +111,7 @@ function TGuiNumericEdit.GetInputValid: Boolean;
 var
   Parsed: Double;
 begin
-  Result:=TryReadValue(Parsed) AND (Parsed >= FMinValue) AND (Parsed <= FMaxValue);
+  Result:=TryReadValue(Parsed) AND (Parsed = NormalizeValue(Parsed));
 end;
 
 function TGuiNumericEdit.GetEditing: Boolean;
@@ -128,15 +129,20 @@ begin
   ResetEditBuffer(FormattedValue);
 end;
 
+function TGuiNumericEdit.NormalizeValue(AValue: Double): Double;
+begin
+  Result:=EnsureRange(AValue, FMinValue, FMaxValue);
+end;
+
 procedure TGuiNumericEdit.ApplyValue(AValue: Double);
 var
   Changed: Boolean;
 begin
-  AValue:=EnsureRange(AValue, FMinValue, FMaxValue);
+  AValue:=NormalizeValue(AValue);
   Changed:=AValue <> FValue;
   FValue:=AValue;
   SyncText;
-  if Changed AND Assigned(FOnChange) then FOnChange(Self);
+  if Changed AND AcceptBoundValue AND Assigned(FOnChange) then FOnChange(Self);
 end;
 
 procedure TGuiNumericEdit.SetValue(AValue: Double);

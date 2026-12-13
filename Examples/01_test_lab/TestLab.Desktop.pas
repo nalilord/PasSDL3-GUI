@@ -7,16 +7,22 @@ unit TestLab.Desktop;
 interface
 
 uses
-  Classes, SysUtils, Math, SDL3, PasSDL3.GUI.Controls, PasSDL3.GUI.Types;
+  Classes, SysUtils, Math, SDL3, PasSDL3.GUI.Renderer.Canvas, PasSDL3.GUI.Controls, PasSDL3.GUI.Types;
 
 type
   TTestLabGrid = class(TGuiPanel)
   private
     FGrid, FVirtual: TGuiDataGrid;
+    FPaged: TGuiCheckBox;
+    FQueue: array of IGuiPageRequest;
+    FReady: UInt64;
     FFilter: TGuiSearchEdit;
     FSource: TGuiSegmentedButton;
     FStatus: TGuiLabel;
     FReads: Integer;
+    procedure FetchPage(const ARequest: IGuiPageRequest);
+    procedure SwitchPaging(Sender: TGuiControl);
+    procedure DeliverPages;
     function CreateGrid: TGuiDataGrid;
     function ReadValue(Sender: TGuiControl; ARow, AColumn: Integer): String;
     procedure SwitchSource(Sender: TGuiControl);
@@ -24,6 +30,8 @@ type
     procedure UpdateInfo(Sender: TGuiControl);
   public
     constructor Create; override;
+    procedure PaintSelf(ACanvas: TGuiCanvas); override;
+    property Paged: TGuiCheckBox read FPaged;
     property Grid: TGuiDataGrid read FGrid;
     property VirtualGrid: TGuiDataGrid read FVirtual;
     property Source: TGuiSegmentedButton read FSource;
@@ -113,6 +121,10 @@ begin
   FGrid.OnChange:=UpdateInfo;
   FVirtual:=CreateGrid;
   FVirtual.ReadOnly:=True;
+  FVirtual.SortOnHeaderClick:=False;
+  for I:=6 to 99 do FVirtual.AddColumn('Metadata ' + IntToStr(I - 5), 164);
+  FVirtual.ColumnLayout.FrozenColumns:=1;
+  FVirtual.ColumnLayout.FrozenRows:=1;
   FVirtual.SetVirtualRows(1000000, ReadValue);
   FSource:=TGuiSegmentedButton.Create;
   FSource.Bounds:=GuiRect(10, 10, 288, 32);
@@ -127,6 +139,12 @@ begin
   FFilter.Placeholder:='Filter all columns';
   FFilter.OnSearch:=Filter;
   Add(FFilter);
+  FPaged:=TGuiCheckBox.Create;
+  FPaged.Caption:='Simulate delayed pages';
+  FPaged.FontName:='inspector';
+  FPaged.Bounds:=FFilter.Bounds;
+  FPaged.OnChange:=SwitchPaging;
+  Add(FPaged);
   SwitchSource(Self);
 end;
 
@@ -139,9 +157,52 @@ begin
     2: Result:=BINS[(ARow DIV 4) MOD 4];
     3: Result:=IntToStr(120 + ARow * 47 MOD 480);
     4: Result:='-' + IntToStr(ARow * 7 MOD 12) + '.5';
+    5: Result:=BoolToStr(ARow MOD 4 <> 2, True);
   else
-    Result:=BoolToStr(ARow MOD 4 <> 2, True);
+    Result:=IntToStr(ARow + 1) + '  /  ' + IntToStr(AColumn - 5);
   end;
+end;
+
+procedure TTestLabGrid.FetchPage(const ARequest: IGuiPageRequest);
+begin
+  if Length(FQueue) = 0 then FReady:=TThread.GetTickCount64 + 320;
+  SetLength(FQueue, Length(FQueue) + 1);
+  FQueue[High(FQueue)]:=ARequest;
+end;
+
+procedure TTestLabGrid.DeliverPages;
+var I, J, K, Row: Integer;
+    Request: IGuiPageRequest;
+    Values: TGuiPageValues;
+begin
+  for I:=High(FQueue) downto 0 do
+  begin
+    Request:=FQueue[I];
+    if Request.Cancelled then Continue;
+    SetLength(Values, Request.RowCount * Request.ColumnCount);
+    for J:=0 to Request.RowCount - 1 do
+    begin
+      Row:=Request.FirstRow + J;
+      for K:=0 to Request.ColumnCount - 1 do
+        Values[J * Request.ColumnCount + K]:=ReadValue(Self, Row, Request.FirstColumn + K);
+    end;
+    Request.Complete(Values);
+  end;
+  FQueue:=nil;
+end;
+
+procedure TTestLabGrid.PaintSelf(ACanvas: TGuiCanvas);
+begin
+  inherited;
+  if (Length(FQueue) > 0) AND (TThread.GetTickCount64 >= FReady) then DeliverPages;
+end;
+
+procedure TTestLabGrid.SwitchPaging(Sender: TGuiControl);
+begin
+  FQueue:=nil;
+  FVirtual.SortByColumn(-1);
+  if FPaged.Checked then FVirtual.SetPagedRows(1000000, FetchPage)
+  else FVirtual.SetVirtualRows(1000000, ReadValue);
 end;
 
 procedure TTestLabGrid.SwitchSource(Sender: TGuiControl);
@@ -149,6 +210,7 @@ begin
   FGrid.Visible:=FSource.SelectedIndex = 0;
   FVirtual.Visible:=NOT FGrid.Visible;
   FFilter.Visible:=FGrid.Visible;
+  FPaged.Visible:=FVirtual.Visible;
   UpdateInfo(Self);
 end;
 
@@ -161,7 +223,7 @@ end;
 procedure TTestLabGrid.UpdateInfo(Sender: TGuiControl);
 begin
   if FGrid.Visible then FStatus.Caption:=IntToStr(FGrid.VisibleCount) + ' clips   /   Double-click a value to edit'
-  else FStatus.Caption:='Read only   /   Press End to jump to the last row';
+  else FStatus.Caption:='100 columns   /   Shift + wheel to scroll across';
 end;
 
 constructor TTestLabCommands.Create;

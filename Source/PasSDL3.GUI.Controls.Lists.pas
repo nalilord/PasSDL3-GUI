@@ -11,6 +11,7 @@ uses
   SysUtils,
   Math,
   PasSDL3.GUI.Types,
+  PasSDL3.GUI.Data, PasSDL3.GUI.Selection, PasSDL3.GUI.Columns,
   PasSDL3.GUI.StateStrings,
   PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Core,
@@ -38,8 +39,17 @@ type
     procedure BeginListEvent(var AGuard: TListEventGuard);
     procedure EndListEvent(var AGuard: TListEventGuard);
   private
+    FSelectionLink: TGuiSelectionLink;
+    FOnItemKey: TGuiItemKeyEvent;
+    function GetSelection: TGuiSelection;
+    procedure SetSelection(AValue: TGuiSelection);
+    function SelectionKey(AIndex: Integer): String;
+  private
+    FReadItem: TGuiReadItemEvent;
+    FVirtualCount: Integer;
     FItems: TStringList;
     FSelectedIndex: Integer;
+    FSelectionRevealPending, FEllipsis: Boolean;
     FItemHeight: TGuiFloat;
     FScrollY, FDragStartY, FDragStartScrollY: TGuiFloat;
     FDraggingScrollBar: Boolean;
@@ -50,6 +60,9 @@ type
     FRowPoint: TGuiPoint;
     FScrollTime: UInt64;
     FOnReorder: TGuiListReorderEvent;
+    procedure PaintItemText(ACanvas: TGuiCanvas; const AText: String; const ARect: TGuiRect);
+    function GetItemCount: Integer;
+    function GetItemText(AIndex: Integer): String;
     procedure SetReorderEnabled(AValue: Boolean);
     procedure CancelRowDrag;
     procedure UpdateInsertion(const APoint: TGuiPoint);
@@ -65,6 +78,8 @@ type
     procedure SetSelectedIndex(AValue: Integer);
   protected
     FOnSelect: TGuiNotifyEvent;
+    function SupportsVirtualRows: Boolean; virtual;
+    procedure PaintVirtualItem(ACanvas: TGuiCanvas; AIndex: Integer; const AItem: TGuiVirtualItem; const ARect: TGuiRect); virtual;
     function GetContentRect: TGuiRect;
     function HandleItemInput(var AEvent: TGuiEvent): Boolean; virtual;
     function CreateItems: TStringList; virtual;
@@ -72,11 +87,19 @@ type
     procedure PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect); virtual;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
+    function IsSelected(AIndex: Integer): Boolean;
+    property Selection: TGuiSelection read GetSelection write SetSelection;
+    property OnItemKey: TGuiItemKeyEvent read FOnItemKey write FOnItemKey;
     constructor Create; override;
     destructor Destroy; override;
     function AddItem(const AText: String): Integer;
+    procedure Arrange(const ABounds: TGuiRect); override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
+    procedure SetVirtualRows(ACount: Integer; ARead: TGuiReadItemEvent);
+    property ItemCount: Integer read GetItemCount;
+    property ItemText[AIndex: Integer]: String read GetItemText;
     property Items: TStringList read FItems;
+    property Ellipsis: Boolean read FEllipsis write FEllipsis;
     property ItemHeight: TGuiFloat read FItemHeight write SetItemHeight;
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex;
     property OnSelect: TGuiNotifyEvent read FOnSelect write FOnSelect;
@@ -176,20 +199,36 @@ type
     property OnChange: TGuiNotifyEvent read FOnSelect write FOnSelect;
   end;
 
+  TGuiTreeView = class;
+
   TGuiTreeNode = class
   private
     FText: String;
-    FLevel: Integer;
+    FLevel, FViewIndex: Integer;
     FExpanded: Boolean;
+    FOwner: TGuiTreeView;
+    procedure SetExpanded(AValue: Boolean);
+    procedure SetLevel(AValue: Integer);
   public
     property Text: String read FText write FText;
-    property Level: Integer read FLevel write FLevel;
-    property Expanded: Boolean read FExpanded write FExpanded;
+    property Level: Integer read FLevel write SetLevel;
+    property Expanded: Boolean read FExpanded write SetExpanded;
     constructor Create(const AText: String; ALevel: Integer);
   end;
 
   TGuiTreeView = class(TGuiControl)
   private
+    FSelectionLink: TGuiSelectionLink;
+    FOnItemKey: TGuiItemKeyEvent;
+    function GetSelection: TGuiSelection;
+    procedure SetSelection(AValue: TGuiSelection);
+    function SelectionKey(AIndex: Integer): String;
+  private
+    FVisibleNodes: array of Integer;
+    FVisibleCount, FVirtualCount: Integer;
+    FViewDirty: Boolean;
+    FReadItem: TGuiReadItemEvent;
+    FExpandItem: TGuiExpandItemEvent;
     FNodes: TList;
     FSelectedIndex: Integer;
     FItemHeight: TGuiFloat;
@@ -206,7 +245,11 @@ type
     function GetScrollThumbRect: TGuiRect;
     function ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
     function NodeHasChildren(AIndex: Integer): Boolean;
-    function IsNodeVisible(AIndex: Integer): Boolean;
+    procedure BuildView;
+    function ItemKey(AIndex: Integer): String;
+    function ViewIndex(AIndex: Integer): Integer;
+    procedure SelectNode(AIndex: Integer; const AEvent: TGuiEvent);
+    procedure ToggleNode(AIndex: Integer; AExpanded: Boolean);
     function VisibleNodeCount: Integer;
     function VisibleIndexToNodeIndex(AVisibleIndex: Integer): Integer;
     function NodeIndexAtPoint(const APoint: TGuiPoint): Integer;
@@ -215,6 +258,15 @@ type
   protected
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
+    function IsSelected(AIndex: Integer): Boolean;
+    property Selection: TGuiSelection read GetSelection write SetSelection;
+    property OnItemKey: TGuiItemKeyEvent read FOnItemKey write FOnItemKey;
+    procedure SetVirtualRows(ACount: Integer; ARead: TGuiReadItemEvent; AExpand: TGuiExpandItemEvent = nil);
+    function ReadItem(AIndex: Integer): TGuiVirtualItem;
+    property VisibleCount: Integer read VisibleNodeCount;
+    procedure UpdateInteraction(AStage: TGuiInteractionStage); override;
+    function SuppressReleaseClick: Boolean; override;
+    procedure DetachedFromContext; override;
     constructor Create; override;
     destructor Destroy; override;
     function AddNode(const AText: String; ALevel: Integer = 0): TGuiTreeNode;
@@ -261,21 +313,66 @@ type
   end;
 
   TGuiSortDirection = (gsdAscending, gsdDescending);
+  TGuiSortKey = record
+  private
+    FColumn: Integer;
+    FDirection: TGuiSortDirection;
+  public
+    property Column: Integer read FColumn write FColumn;
+    property Direction: TGuiSortDirection read FDirection write FDirection;
+  end;
+  TGuiSortKeys = array of TGuiSortKey;
   TGuiColumnSortKind = (gcskText, gcskNumber);
   TGuiIndexArray = array of Integer;
   TGuiColumnEvent = procedure(Sender: TGuiControl; AColumn: Integer) of object;
   TGuiCompareRowsEvent = procedure(Sender: TGuiControl;
     ALeft, ARight: TStrings; AColumn: Integer; var AResult: Integer) of object;
 
+  TGuiValidateCellEvent = function(Sender: TGuiControl; ARow, AColumn: Integer; const AValue: String): Boolean of object;
+
   TGuiListView = class(TGuiControl)
+  private
+    FLayout: TGuiColumnLayout;
+    FEditor: TGuiEdit;
+    FEditRow, FEditColumn: Integer;
+    FEditable, FInvalid: Boolean;
+    FOnValidateCell: TGuiValidateCellEvent;
+    FOnCellChange: TGuiNotifyEvent;
+    function GetLayout: TGuiColumnLayout;
+    procedure LayoutChanged(Sender: TObject);
+    procedure SetEditable(AValue: Boolean);
+    function GetEditing: Boolean;
+    procedure HideEditor(ARestoreFocus: Boolean);
+    function FinishEdit(ARestoreFocus: Boolean): Boolean;
+    procedure PlaceEditor;
+  public
+    procedure Arrange(const ABounds: TGuiRect); override;
+    function CellRect(ARow, AColumn: Integer): TGuiRect;
+    function BeginEdit(ARow, AColumn: Integer): Boolean;
+    function CommitEdit: Boolean;
+    procedure CancelEdit;
+    property Editor: TGuiEdit read FEditor;
+    property Editable: Boolean read FEditable write SetEditable;
+    property Editing: Boolean read GetEditing;
+    property OnValidateCell: TGuiValidateCellEvent read FOnValidateCell write FOnValidateCell;
+    property OnCellChange: TGuiNotifyEvent read FOnCellChange write FOnCellChange;
+    property ColumnLayout: TGuiColumnLayout read GetLayout;
+  private
+    FSelectionLink: TGuiSelectionLink;
+    FOnItemKey: TGuiItemKeyEvent;
+    function GetSelection: TGuiSelection;
+    procedure SetSelection(AValue: TGuiSelection);
+    function SelectionKey(AIndex: Integer): String;
   private
     FSelectedRows, FColumnSortKinds: TList;
     FSelectionAnchor: TStringList;
-    FMultiSelect, FSortOnHeaderClick: Boolean;
+    FMultiSelect, FSortOnHeaderClick, FExtendSort: Boolean;
     FSortColumn, FHeaderColumn, FPressedColumn: Integer;
     FSortDirection: TGuiSortDirection;
+    FSortKeys: TGuiSortKeys;
     FOnColumnClick: TGuiColumnEvent;
     FOnCompareRows: TGuiCompareRowsEvent;
+    procedure ApplySort;
     procedure SetMultiSelect(AValue: Boolean);
     procedure SelectIndex(AIndex: Integer; AExtend, AToggle, AKeep: Boolean);
     procedure EnsureSelectionVisible;
@@ -287,7 +384,7 @@ type
     function GetColumnSortKind(AColumn: Integer): TGuiColumnSortKind;
     procedure SetColumnSortKind(AColumn: Integer; AValue: TGuiColumnSortKind);
     function HeaderIndexAtPoint(const APoint: TGuiPoint): Integer;
-    procedure ActivateColumn(AColumn: Integer);
+    procedure ActivateColumn(AColumn: Integer; AExtend: Boolean = False);
   private
     FResizingColumn: Integer;
     FResizeStartX, FResizeStartWidth: TGuiFloat;
@@ -314,6 +411,7 @@ type
     function GetRowCount: Integer;
     function GetColumnWidth(AIndex: Integer): TGuiFloat;
     function GetContentRect: TGuiRect;
+    function SelectionArea: TGuiSelectionArea;
     function GetRowsRect: TGuiRect;
     function GetScrollBarRect: TGuiRect;
     function GetScrollThumbRect: TGuiRect;
@@ -322,6 +420,12 @@ type
   protected
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
+    function IsSelected(AIndex: Integer): Boolean;
+    property Selection: TGuiSelection read GetSelection write SetSelection;
+    property OnItemKey: TGuiItemKeyEvent read FOnItemKey write FOnItemKey;
+    procedure UpdateInteraction(AStage: TGuiInteractionStage); override;
+    function SuppressReleaseClick: Boolean; override;
+    procedure DetachedFromContext; override;
     constructor Create; override;
     destructor Destroy; override;
     function AddColumn(const ACaption: String; AWidth: TGuiFloat): Integer;
@@ -331,6 +435,8 @@ type
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; override;
     procedure SortByColumn(AColumn: Integer; ADirection: TGuiSortDirection = gsdAscending);
+    procedure SortByColumns(const AKeys: array of TGuiSortKey);
+    function SortKeys: TGuiSortKeys;
     procedure ClearSelection;
     procedure SelectAll;
     function SelectedIndices: TGuiIndexArray;
@@ -530,6 +636,8 @@ type
     function TextInputRect(ACanvas: TGuiCanvas): TGuiRect; override;
     function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; override;
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
+    function WantsTextInput: Boolean; override;
+    function PopupOpen: Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     function HitTest(const APoint: TGuiPoint): TGuiControl; override;
     function HitTestOverlay(const APoint: TGuiPoint): TGuiControl; override;
@@ -588,13 +696,117 @@ const
   gcbChecked = PasSDL3.GUI.Controls.Buttons.gcbChecked;
   gcbGrayed = PasSDL3.GUI.Controls.Buttons.gcbGrayed;
 
+function GuiSortKey(AColumn: Integer; ADirection: TGuiSortDirection = gsdAscending): TGuiSortKey;
+function GuiSortIndex(const AKeys: TGuiSortKeys; AColumn: Integer): Integer;
+function GuiSortClick(const AKeys: TGuiSortKeys; AColumn: Integer; AExtend: Boolean): TGuiSortKeys;
+function GuiCheckedSort(const AKeys: array of TGuiSortKey; ACount: Integer): TGuiSortKeys;
+
 implementation
 
 uses PasSDL3.GUI.Controls.Images;
 
+function GuiSortKey(AColumn: Integer; ADirection: TGuiSortDirection): TGuiSortKey;
+begin
+  Result.Column:=AColumn;
+  Result.Direction:=ADirection;
+end;
+
+function GuiSortIndex(const AKeys: TGuiSortKeys; AColumn: Integer): Integer;
+begin
+  for Result:=0 to High(AKeys) do
+    if AKeys[Result].Column = AColumn then Exit;
+  Result:=-1;
+end;
+
+function GuiSortClick(const AKeys: TGuiSortKeys; AColumn: Integer; AExtend: Boolean): TGuiSortKeys;
+var I: Integer;
+    Order: TGuiSortDirection;
+begin
+  I:=GuiSortIndex(AKeys, AColumn);
+  Order:=gsdAscending;
+  if (I >= 0) AND (AKeys[I].Direction = gsdAscending) then Order:=gsdDescending;
+  Result:=nil;
+  if AExtend then Result:=Copy(AKeys, 0, Length(AKeys)) else I:=-1;
+  if I < 0 then
+  begin
+    I:=Length(Result);
+    SetLength(Result, I + 1);
+  end;
+  Result[I]:=GuiSortKey(AColumn, Order);
+end;
+
+function GuiCheckedSort(const AKeys: array of TGuiSortKey; ACount: Integer): TGuiSortKeys;
+var I, J: Integer;
+begin
+  Result:=nil;
+  SetLength(Result, Length(AKeys));
+  for I:=0 to High(AKeys) do
+  begin
+    if (AKeys[I].Column < 0) OR (AKeys[I].Column >= ACount) then raise ERangeError.Create('Invalid sort column');
+    for J:=0 to I - 1 do
+      if AKeys[J].Column = AKeys[I].Column then raise EArgumentException.Create('Duplicate sort column');
+    Result[I]:=AKeys[I];
+  end;
+end;
+
+function TGuiListBox.GetSelection: TGuiSelection;
+begin
+  Result:=FSelectionLink.Model;
+end;
+
+procedure TGuiListBox.SetSelection(AValue: TGuiSelection);
+begin
+  FSelectionLink.Model:=AValue;
+end;
+
+function TGuiListBox.SelectionKey(AIndex: Integer): String;
+begin
+  if Assigned(FOnItemKey) then Result:=FOnItemKey(Self, AIndex)
+  else if Assigned(FReadItem) then Result:=FReadItem(Self, AIndex).Key
+  else Result:=FItems[AIndex];
+end;
+
+function TGuiListBox.GetItemCount: Integer;
+begin
+  if Assigned(FReadItem) then Result:=FVirtualCount else Result:=FItems.Count;
+end;
+
+function TGuiListBox.GetItemText(AIndex: Integer): String;
+begin
+  if Assigned(FReadItem) then Result:=FReadItem(Self, AIndex).Text else Result:=FItems[AIndex];
+end;
+
+function TGuiListBox.SupportsVirtualRows: Boolean;
+begin
+  Result:=ClassType = TGuiListBox;
+end;
+
+procedure TGuiListBox.PaintVirtualItem(ACanvas: TGuiCanvas; AIndex: Integer; const AItem: TGuiVirtualItem; const ARect: TGuiRect);
+begin
+  PaintItemText(ACanvas, AItem.Text, ARect);
+end;
+
+procedure TGuiListBox.SetVirtualRows(ACount: Integer; ARead: TGuiReadItemEvent);
+begin
+  if (ACount < 0) OR ((ACount > 0) AND NOT Assigned(ARead)) then
+    raise EArgumentException.Create('A virtual list requires a nonnegative count and a reader');
+  if Assigned(ARead) AND NOT SupportsVirtualRows then
+    raise EArgumentException.Create('Virtual rows require a plain list box');
+  FSelectionLink.Cancel;
+  FReadItem:=ARead;
+  FVirtualCount:=ACount;
+  ItemsChanged(Self);
+end;
+
+function TGuiListBox.IsSelected(AIndex: Integer): Boolean;
+begin
+  Result:=(AIndex >= 0) AND (AIndex < ItemCount) AND FSelectionLink.Selected(AIndex, AIndex = FSelectedIndex);
+end;
+
 constructor TGuiListBox.Create;
 begin
   inherited Create;
+  FSelectionLink:=TGuiSelectionLink.Create(SelectionKey);
   CancelRowDrag;
   FItems:=CreateItems;
   FItems.OnChange:=ItemsChanged;
@@ -623,6 +835,7 @@ begin
     Guard:=Guard^.Previous;
   end;
   FItems.Free;
+  FreeAndNil(FSelectionLink);
   inherited Destroy;
 end;
 
@@ -653,8 +866,8 @@ begin
   if AValue < -1 then
     AValue:=-1;
 
-  if AValue >= FItems.Count then
-    AValue:=FItems.Count - 1;
+  if AValue >= ItemCount then
+    AValue:=ItemCount - 1;
 
   if FSelectedIndex = AValue then
   begin
@@ -686,15 +899,16 @@ end;
 
 procedure TGuiListBox.ItemsChanged(Sender: TObject);
 begin
+  FSelectionLink.Cancel;
   CancelRowDrag;
-  if FSelectedIndex >= FItems.Count then FSelectedIndex:=FItems.Count - 1;
+  if FSelectedIndex >= ItemCount then FSelectedIndex:=ItemCount - 1;
   SetScrollY(FScrollY);
   InvalidateLayout;
 end;
 
 function TGuiListBox.GetMaxScrollY: TGuiFloat;
 begin
-  Result:=Max(0, FItems.Count * Max(1, FItemHeight) - GuiInflateRect(AbsoluteBounds, Padding).Height);
+  Result:=Max(0, ItemCount * Max(1, FItemHeight) - GuiInflateRect(AbsoluteBounds, Padding).Height);
 end;
 
 procedure TGuiListBox.SetScrollY(AValue: TGuiFloat);
@@ -715,19 +929,27 @@ end;
 function TGuiListBox.GetScrollThumbRect: TGuiRect;
 begin
   Result:=GuiVerticalScrollThumbRect(GetScrollBarRect, GetContentRect.Height,
-    FItems.Count * Max(1, FItemHeight), FScrollY);
+    ItemCount * Max(1, FItemHeight), FScrollY);
 end;
 
 procedure TGuiListBox.EnsureSelectionVisible;
-var Top, Height: TGuiFloat;
+var Top, Height, ViewHeight: TGuiFloat;
 begin
   SetScrollY(FScrollY);
-  if FSelectedIndex < 0 then Exit;
+  ViewHeight:=GetContentRect.Height;
+  { Before layout, aligning the row bottom to a zero-height view scrolls past the selection. }
+  FSelectionRevealPending:=(FSelectedIndex >= 0) AND (ViewHeight <= 0);
+  if (FSelectedIndex < 0) OR FSelectionRevealPending then Exit;
   Height:=Max(1, FItemHeight);
   Top:=FSelectedIndex * Height;
-  if Top < FScrollY then SetScrollY(Top)
-  else if Top + Height > FScrollY + GetContentRect.Height then
-    SetScrollY(Top + Height - GetContentRect.Height);
+  if (Top < FScrollY) OR (ViewHeight < Height) then SetScrollY(Top)
+  else if Top + Height > FScrollY + ViewHeight then SetScrollY(Top + Height - ViewHeight);
+end;
+
+procedure TGuiListBox.Arrange(const ABounds: TGuiRect);
+begin
+  inherited;
+  if FSelectionRevealPending then EnsureSelectionVisible;
 end;
 
 function TGuiListBox.ItemIndexAtPoint(const APoint: TGuiPoint): Integer;
@@ -743,7 +965,7 @@ begin
 
   Result:=Trunc((APoint.Y - Rect.Top + FScrollY) / Max(1, FItemHeight));
 
-  if (Result < 0) OR (Result >= FItems.Count) then
+  if (Result < 0) OR (Result >= ItemCount) then
     Result:=-1;
 end;
 
@@ -763,13 +985,14 @@ end;
 
 procedure TGuiListBox.DetachedFromContext;
 begin
+  if Assigned(FSelectionLink) then FSelectionLink.Cancel;
   CancelRowDrag;
   inherited;
 end;
 
 function TGuiListBox.SuppressReleaseClick: Boolean;
 begin
-  Result:=FSuppressRowClick OR inherited SuppressReleaseClick;
+  Result:=FSelectionLink.Suppress OR FSuppressRowClick OR inherited SuppressReleaseClick;
 end;
 
 procedure TGuiListBox.UpdateInsertion(const APoint: TGuiPoint);
@@ -786,6 +1009,8 @@ end;
 procedure TGuiListBox.UpdateInteraction(AStage: TGuiInteractionStage);
 begin
   inherited;
+  if (AStage = gisMotion) AND FSelectionLink.Dragging then
+    FSelectionLink.Tick(GuiSelectionRows(GetContentRect, FItemHeight, FScrollY, ItemCount), FScrollY, MaxScrollY);
   if (AStage = gisMotion) AND FRowDragging then ScrollRowDrag;
 end;
 
@@ -870,6 +1095,8 @@ var
   I, First, Last, HighlightedRow: Integer;
   Rect, ItemRect: TGuiRect;
   Height: TGuiFloat;
+  Item: TGuiVirtualItem;
+  Selected: Boolean;
 begin
   SetScrollY(FScrollY);
   inherited PaintSelf(ACanvas);
@@ -878,16 +1105,21 @@ begin
   HighlightedRow:=FSelectedIndex;
   if FShowReorderConnector AND FRowDragging AND (FInsertIndex >= 0) then HighlightedRow:=FDragRow;
   First:=Max(0, Floor(FScrollY / Height));
-  Last:=Min(FItems.Count - 1, Ceil((FScrollY + Rect.Height) / Height) - 1);
+  Last:=Min(ItemCount - 1, Ceil((FScrollY + Rect.Height) / Height) - 1);
   ACanvas.PushClipRect(FullWidthRowRect(Rect));
   try
     for I:=First to Last do
     begin
       ItemRect:=GuiRect(Rect.Left, Rect.Top + I * Height - FScrollY, Rect.Width, Height);
-      PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), I = HighlightedRow);
+      if Assigned(FReadItem) then Item:=FReadItem(Self, I);
+      if Assigned(FReadItem) AND Assigned(Selection) AND NOT Assigned(FOnItemKey) then
+        Selected:=Selection.Contains(Item.Key)
+      else Selected:=FSelectionLink.Selected(I, I = HighlightedRow);
+      PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), Selected);
       ACanvas.PushClipRect(Rect);
       try
-        PaintItemContent(ACanvas,I,ItemRect);
+        if Assigned(FReadItem) then PaintVirtualItem(ACanvas, I, Item, ItemRect)
+        else PaintItemContent(ACanvas, I, ItemRect);
       finally
         ACanvas.PopClipRect;
       end;
@@ -897,17 +1129,28 @@ begin
   end;
   if MaxScrollY > 0 then
     PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar, True);
+  FSelectionLink.Paint(ACanvas, Rect, FScrollY, Style.CheckedBorderColor);
   if FRowDragging then PaintInsertion(ACanvas, Rect);
   if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 
 procedure TGuiListBox.PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect);
-var States: TGuiControlVisualStates;
+begin
+  PaintItemText(ACanvas, ItemText[AIndex], ARect);
+end;
+
+procedure TGuiListBox.PaintItemText(ACanvas: TGuiCanvas; const AText: String; const ARect: TGuiRect);
+var
+  States: TGuiControlVisualStates;
+  R: TGuiRect;
+  Text: String;
 begin
   States:=[gcvsNormal];
-  if NOT Enabled then Include(States,gcvsDisabled);
-  DrawControlText(ACanvas,FItems[AIndex],GuiInflateRect(ARect,GuiBoxLTRB(8,2,8,2)),
-    GuiResolveTextColor(Style,States),ghtaLeft,gvtaCenter);
+  if NOT Enabled then Include(States, gcvsDisabled);
+  R:=GuiInflateRect(ARect, GuiBoxLTRB(8, 2, 8, 2));
+  Text:=AText;
+  if FEllipsis then Text:=ACanvas.FitCaption(Text, R.Width);
+  DrawControlText(ACanvas, Text, R, GuiResolveTextColor(Style, States), ghtaLeft, gvtaCenter);
 end;
 
 constructor TGuiRadioGroup.Create;
@@ -997,6 +1240,7 @@ begin
   if NOT Guard.Alive then Exit;
   if (AEvent.Kind IN [gekCancel,gekBlur]) OR NOT Enabled then
   begin
+    FSelectionLink.Cancel;
     CancelRowDrag;
     FDraggingScrollBar:=False;
     FContentPointerDown:=False;
@@ -1004,6 +1248,7 @@ begin
     Exit;
   end;
   SetScrollY(FScrollY);
+  if FSelectionLink.Handle(AEvent, GuiSelectionRows(GetContentRect, FItemHeight, FScrollY, ItemCount), FScrollY) then Exit;
   if HandleItemInput(AEvent) then Exit;
   case AEvent.Kind of
     gekMouseWheel:
@@ -1031,9 +1276,11 @@ begin
       end else
       begin
         Index:=ItemIndexAtPoint(AEvent.Position);
+        if NOT (FReorderEnabled AND NOT Assigned(FReadItem) AND NOT Items.Sorted) AND NOT (FDragScrollEnabled AND (MaxScrollY > 0)) then
+          FSelectionLink.Start(AEvent, GetContentRect, FScrollY);
         if Index >= 0 then
         begin
-          if FReorderEnabled AND NOT Items.Sorted then
+          if FReorderEnabled AND NOT Assigned(FReadItem) AND NOT Items.Sorted then
           begin
             FDragRow:=Index;
             FRowPoint:=AEvent.Position;
@@ -1045,7 +1292,10 @@ begin
             FContentStartY:=AEvent.Position.Y;
             FContentStartScrollY:=FScrollY;
           end else
+          begin
+            FSelectionLink.Choose(Index, ItemCount, AEvent);
             SelectedIndex:=Index;
+          end;
           AEvent.Handled:=True;
         end;
       end;
@@ -1091,7 +1341,11 @@ begin
         begin
           Index:=FDragRow;
           CancelRowDrag;
-          if ItemIndexAtPoint(AEvent.Position) = Index then SelectedIndex:=Index;
+          if ItemIndexAtPoint(AEvent.Position) = Index then
+          begin
+            FSelectionLink.Choose(Index, ItemCount, AEvent);
+            SelectedIndex:=Index;
+          end;
         end;
       end else
       if FContentPointerDown then
@@ -1099,7 +1353,11 @@ begin
         if NOT FContentDragging then
         begin
           Index:=ItemIndexAtPoint(AEvent.Position);
-          if Index >= 0 then SelectedIndex:=Index;
+          if Index >= 0 then
+          begin
+            FSelectionLink.Choose(Index, ItemCount, AEvent);
+            SelectedIndex:=Index;
+          end;
         end;
         FContentPointerDown:=False;
         FContentDragging:=False;
@@ -1122,14 +1380,16 @@ begin
       Page:=Max(1, Floor(GetContentRect.Height / Max(1, FItemHeight)));
       Index:=FSelectedIndex;
       case AEvent.KeyCode of
+        32: if NOT Assigned(Selection) then Exit;
         $40000052: Index:=Max(0, Index - 1);
         $40000051: Index:=Index + 1;
         $4000004A: Index:=0;
-        $4000004D: Index:=FItems.Count - 1;
+        $4000004D: Index:=ItemCount - 1;
         $4000004B: Index:=Max(0, Index - Page);
         $4000004E: Index:=Index + Page;
         else Exit;
       end;
+      FSelectionLink.Choose(Min(Index, ItemCount - 1), ItemCount, AEvent);
       SelectedIndex:=Index;
       AEvent.Handled:=True;
     end;
@@ -1137,6 +1397,20 @@ begin
   finally
     if Guard.Alive then EndListEvent(Guard);
   end;
+end;
+
+procedure TGuiTreeNode.SetExpanded(AValue: Boolean);
+begin
+  if FExpanded = AValue then Exit;
+  FExpanded:=AValue;
+  if Assigned(FOwner) then FOwner.FViewDirty:=True;
+end;
+
+procedure TGuiTreeNode.SetLevel(AValue: Integer);
+begin
+  if FLevel = AValue then Exit;
+  FLevel:=AValue;
+  if Assigned(FOwner) then FOwner.FViewDirty:=True;
 end;
 
 constructor TGuiTreeNode.Create(const AText: String; ALevel: Integer);
@@ -1147,9 +1421,43 @@ begin
   Expanded:=True;
 end;
 
+function TGuiTreeView.GetSelection: TGuiSelection;
+begin
+  Result:=FSelectionLink.Model;
+end;
+
+procedure TGuiTreeView.SetSelection(AValue: TGuiSelection);
+begin
+  FSelectionLink.Model:=AValue;
+end;
+
+function TGuiTreeView.SelectionKey(AIndex: Integer): String;
+begin
+  Result:=ItemKey(VisibleIndexToNodeIndex(AIndex));
+end;
+
+function TGuiTreeView.IsSelected(AIndex: Integer): Boolean;
+begin
+  if (AIndex < 0) OR (AIndex >= NodeCount) then Exit(False);
+  if Assigned(Selection) then Result:=Selection.Contains(ItemKey(AIndex))
+  else Result:=AIndex = FSelectedIndex;
+end;
+
+function TGuiTreeView.SuppressReleaseClick: Boolean;
+begin
+  Result:=FSelectionLink.Suppress OR inherited SuppressReleaseClick;
+end;
+
+procedure TGuiTreeView.DetachedFromContext;
+begin
+  if Assigned(FSelectionLink) then FSelectionLink.Cancel;
+  inherited;
+end;
+
 constructor TGuiTreeView.Create;
 begin
   inherited Create;
+  FSelectionLink:=TGuiSelectionLink.Create(SelectionKey);
   FNodes:=TList.Create;
   FSelectedIndex:=-1;
   FItemHeight:=26;
@@ -1166,13 +1474,16 @@ destructor TGuiTreeView.Destroy;
 begin
   ClearNodes;
   FNodes.Free;
+  FreeAndNil(FSelectionLink);
   inherited Destroy;
 end;
 
 function TGuiTreeView.AddNode(const AText: String; ALevel: Integer): TGuiTreeNode;
 begin
   Result:=TGuiTreeNode.Create(AText, ALevel);
+  Result.FOwner:=Self;
   FNodes.Add(Result);
+  FViewDirty:=True;
   if FSelectedIndex < 0 then
     FSelectedIndex:=0;
 
@@ -1187,6 +1498,11 @@ begin
     TObject(FNodes[I]).Free;
 
   FNodes.Clear;
+  FViewDirty:=True;
+  FReadItem:=nil;
+  FExpandItem:=nil;
+  FVirtualCount:=0;
+  FSelectionLink.Cancel;
   FSelectedIndex:=-1;
   SetScrollY(0);
   InvalidateLayout;
@@ -1199,7 +1515,7 @@ end;
 
 function TGuiTreeView.GetNodeCount: Integer;
 begin
-  Result:=FNodes.Count;
+  if Assigned(FReadItem) then Result:=FVirtualCount else Result:=FNodes.Count;
 end;
 
 procedure TGuiTreeView.SetSelectedIndex(AValue: Integer);
@@ -1207,8 +1523,8 @@ begin
   if AValue < -1 then
     AValue:=-1;
 
-  if AValue >= FNodes.Count then
-    AValue:=FNodes.Count - 1;
+  if AValue >= NodeCount then
+    AValue:=NodeCount - 1;
 
   if FSelectedIndex = AValue then
     Exit;
@@ -1286,70 +1602,112 @@ begin
   Result:=TGuiTreeNode(FNodes[AIndex + 1]).Level > Node.Level;
 end;
 
-function TGuiTreeView.IsNodeVisible(AIndex: Integer): Boolean;
+procedure TGuiTreeView.BuildView;
 var
-  I: Integer;
+  I, Collapsed: Integer;
   Node: TGuiTreeNode;
-  ParentLevel: Integer;
 begin
-  Result:=False;
-
-  if (AIndex < 0) OR (AIndex >= FNodes.Count) then
-    Exit;
-
-  Node:=TGuiTreeNode(FNodes[AIndex]);
-  ParentLevel:=Node.Level - 1;
-
-  for I:=AIndex - 1 downto 0 do
+  if NOT FViewDirty OR Assigned(FReadItem) then Exit;
+  SetLength(FVisibleNodes, FNodes.Count);
+  FVisibleCount:=0;
+  Collapsed:=MaxInt;
+  for I:=0 to FNodes.Count - 1 do
   begin
-    Node:=TGuiTreeNode(FNodes[I]);
-    if Node.Level = ParentLevel then
-    begin
-      if NOT Node.Expanded then
-        Exit;
-
-      Dec(ParentLevel);
-      if ParentLevel < 0 then
-        Break;
-    end;
+    Node:=Nodes[I];
+    Node.FViewIndex:=-1;
+    if Node.Level > Collapsed then Continue;
+    Node.FViewIndex:=FVisibleCount;
+    FVisibleNodes[FVisibleCount]:=I;
+    Inc(FVisibleCount);
+    if Node.Expanded then Collapsed:=MaxInt else Collapsed:=Node.Level;
   end;
-
-  Result:=True;
+  FViewDirty:=False;
 end;
 
 function TGuiTreeView.VisibleNodeCount: Integer;
-var
-  I: Integer;
 begin
-  Result:=0;
-  for I:=0 to FNodes.Count - 1 do
-  begin
-    if IsNodeVisible(I) then
-      Inc(Result);
-  end;
+  if Assigned(FReadItem) then Exit(FVirtualCount);
+  BuildView;
+  Result:=FVisibleCount;
 end;
 
 function TGuiTreeView.VisibleIndexToNodeIndex(AVisibleIndex: Integer): Integer;
-var
-  I: Integer;
-  VisibleIndex: Integer;
 begin
-  Result:=-1;
-  VisibleIndex:=0;
+  if (AVisibleIndex < 0) OR (AVisibleIndex >= VisibleNodeCount) then Exit(-1);
+  if Assigned(FReadItem) then Exit(AVisibleIndex);
+  Result:=FVisibleNodes[AVisibleIndex];
+end;
 
-  for I:=0 to FNodes.Count - 1 do
+function TGuiTreeView.ViewIndex(AIndex: Integer): Integer;
+begin
+  if (AIndex < 0) OR (AIndex >= NodeCount) then Exit(-1);
+  if Assigned(FReadItem) then Exit(AIndex);
+  BuildView;
+  Result:=Nodes[AIndex].FViewIndex;
+end;
+
+procedure TGuiTreeView.SetVirtualRows(ACount: Integer; ARead: TGuiReadItemEvent; AExpand: TGuiExpandItemEvent);
+begin
+  if (ACount < 0) OR ((ACount > 0) AND NOT Assigned(ARead)) then
+    raise EArgumentException.Create('A virtual tree requires a nonnegative count and a reader');
+  FSelectionLink.Cancel;
+  FVirtualCount:=ACount;
+  FReadItem:=ARead;
+  FExpandItem:=AExpand;
+  FSelectedIndex:=Min(FSelectedIndex, NodeCount - 1);
+  SetScrollY(FScrollY);
+  InvalidateLayout;
+end;
+
+function TGuiTreeView.ItemKey(AIndex: Integer): String;
+begin
+  if Assigned(FOnItemKey) then Result:=FOnItemKey(Self, AIndex)
+  else if Assigned(FReadItem) then Result:=FReadItem(Self, AIndex).Key
+  else Result:=Nodes[AIndex].Text;
+end;
+
+function TGuiTreeView.ReadItem(AIndex: Integer): TGuiVirtualItem;
+var Node: TGuiTreeNode;
+begin
+  if Assigned(FReadItem) then Exit(FReadItem(Self, AIndex));
+  Node:=Nodes[AIndex];
+  Result:=GuiVirtualItem(ItemKey(AIndex), Node.Text);
+  Result.Level:=Node.Level;
+  Result.Expanded:=Node.Expanded;
+  Result.HasChildren:=NodeHasChildren(AIndex);
+end;
+
+procedure TGuiTreeView.ToggleNode(AIndex: Integer; AExpanded: Boolean);
+begin
+  if Assigned(FReadItem) then
   begin
-    if NOT IsNodeVisible(I) then
-      Continue;
-
-    if VisibleIndex = AVisibleIndex then
-    begin
-      Result:=I;
-      Exit;
-    end;
-
-    Inc(VisibleIndex);
+    if Assigned(FExpandItem) then FExpandItem(Self, AIndex, AExpanded);
+    Exit;
   end;
+  Nodes[AIndex].Expanded:=AExpanded;
+  SetScrollY(FScrollY);
+end;
+
+procedure TGuiTreeView.SelectNode(AIndex: Integer; const AEvent: TGuiEvent);
+var
+  Index: Integer;
+  Top, H: TGuiFloat;
+begin
+  Index:=ViewIndex(AIndex);
+  if Index < 0 then Exit;
+  FSelectionLink.Choose(Index, VisibleNodeCount, AEvent);
+  Top:=Index * FItemHeight;
+  H:=GetContentRect.Height;
+  if Top < FScrollY then SetScrollY(Top)
+  else if Top + FItemHeight > FScrollY + H then SetScrollY(Top + FItemHeight - H);
+  SelectedIndex:=AIndex;
+end;
+
+procedure TGuiTreeView.UpdateInteraction(AStage: TGuiInteractionStage);
+begin
+  inherited;
+  if (AStage = gisMotion) AND FSelectionLink.Dragging then
+    FSelectionLink.Tick(GuiSelectionRows(GetContentRect, FItemHeight, FScrollY, VisibleNodeCount), FScrollY, MaxScrollY);
 end;
 
 function TGuiTreeView.NodeIndexAtPoint(const APoint: TGuiPoint): Integer;
@@ -1365,8 +1723,7 @@ begin
 
   VisibleIndex:=Trunc((APoint.Y - Rect.Top + FScrollY) / FItemHeight);
   Result:=VisibleIndexToNodeIndex(VisibleIndex);
-  if (Result < 0) OR (Result >= FNodes.Count) then
-    Result:=-1;
+
 end;
 
 procedure TGuiTreeView.PaintSelf(ACanvas: TGuiCanvas);
@@ -1377,7 +1734,7 @@ var
   BarRect: TGuiRect;
   ThumbRect: TGuiRect;
   GlyphRect: TGuiRect;
-  Node: TGuiTreeNode;
+  Node: TGuiVirtualItem;
   States: TGuiControlVisualStates;
   VisibleIndex: Integer;
 begin
@@ -1395,24 +1752,19 @@ begin
   Rect:=GetContentRect;
   ACanvas.PushClipRect(FullWidthRowRect(Rect));
   try
-    VisibleIndex:=0;
-    for I:=0 to FNodes.Count - 1 do
+    for VisibleIndex:=Floor(FScrollY / FItemHeight) to
+      Min(VisibleNodeCount - 1, Ceil((FScrollY + Rect.Height) / FItemHeight) - 1) do
     begin
-      if NOT IsNodeVisible(I) then
-        Continue;
-
-      Node:=TGuiTreeNode(FNodes[I]);
+      I:=VisibleIndexToNodeIndex(VisibleIndex);
+      Node:=ReadItem(I);
       ItemRect:=GuiRect(Rect.Left, Rect.Top + (VisibleIndex * FItemHeight) - FScrollY, Rect.Width, FItemHeight);
-      Inc(VisibleIndex);
-
-      if (ItemRect.Top + ItemRect.Height < Rect.Top) OR (ItemRect.Top > Rect.Top + Rect.Height) then
-        Continue;
-
-      PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), I = FSelectedIndex);
+      if Assigned(Selection) AND NOT Assigned(FOnItemKey) then
+        PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), Selection.Contains(Node.Key))
+      else PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), IsSelected(I));
       ACanvas.PushClipRect(Rect);
       try
 
-      if NodeHasChildren(I) then
+      if Node.HasChildren then
       begin
         GlyphRect:=GuiRect(Rect.Left + 4 + (Node.Level * 16), ItemRect.Top + ((FItemHeight - 12) / 2), 12, 12);
         if Node.Expanded then
@@ -1436,6 +1788,7 @@ begin
     ACanvas.PopClipRect;
   end;
 
+  FSelectionLink.Paint(ACanvas, Rect, FScrollY, Style.CheckedBorderColor);
   if MaxScrollY > 0 then
   begin
     BarRect:=GetScrollBarRect;
@@ -1451,16 +1804,19 @@ procedure TGuiTreeView.HandleEvent(var AEvent: TGuiEvent);
 var
   Index: Integer;
   I: Integer;
-  Node: TGuiTreeNode;
+  Node: TGuiVirtualItem;
   ClickRect: TGuiRect;
   ParentLevel: Integer;
 begin
   inherited HandleEvent(AEvent);
-  if AEvent.Kind = gekCancel then FDraggingScrollBar:=False;
+  if AEvent.Kind IN [gekCancel, gekBlur] then FDraggingScrollBar:=False;
+  if FSelectionLink.Handle(AEvent, GuiSelectionRows(GetContentRect, FItemHeight, FScrollY, VisibleNodeCount), FScrollY) then Exit;
+  if NOT Enabled OR AEvent.Handled then Exit;
 
   case AEvent.Kind of
     gekMouseDown:
     begin
+      if AEvent.Button <> gmbLeft then Exit;
       if (MaxScrollY > 0) AND GuiRectContains(GetScrollBarRect, AEvent.Position) then
       begin
         if NOT GuiRectContains(GetScrollThumbRect, AEvent.Position) then
@@ -1475,16 +1831,18 @@ begin
         Index:=NodeIndexAtPoint(AEvent.Position);
         if Index >= 0 then
         begin
-          Node:=TGuiTreeNode(FNodes[Index]);
+          Node:=ReadItem(Index);
           ClickRect:=GetContentRect;
           ClickRect:=GuiRect(ClickRect.Left + 4 + (Node.Level * 16), ClickRect.Top, 16, ClickRect.Height);
 
-          if NodeHasChildren(Index) AND GuiRectContains(ClickRect, AEvent.Position) then
+          if Node.HasChildren AND GuiRectContains(ClickRect, AEvent.Position) then
           begin
-            Node.Expanded:=NOT Node.Expanded;
-            SetScrollY(FScrollY);
+            ToggleNode(Index, NOT Node.Expanded);
           end else
-            SelectedIndex:=Index;
+          begin
+            FSelectionLink.Start(AEvent, GetContentRect, FScrollY);
+            SelectNode(Index, AEvent);
+          end;
 
           AEvent.Handled:=True;
         end;
@@ -1517,74 +1875,43 @@ begin
 
     gekKeyDown:
     begin
+      if VisibleNodeCount = 0 then Exit;
+      Index:=ViewIndex(FSelectedIndex);
       case AEvent.KeyCode of
-        $40000052:
+        32: if NOT Assigned(Selection) then Exit;
+        $40000052: Dec(Index);
+        $40000051: Inc(Index);
+        $4000004A: Index:=0;
+        $4000004D: Index:=VisibleNodeCount - 1;
+        $4000004B: Dec(Index, Max(1, Floor(GetContentRect.Height / FItemHeight)));
+        $4000004E: Inc(Index, Max(1, Floor(GetContentRect.Height / FItemHeight)));
+        $4000004F, $40000050:
         begin
-          for I:=FSelectedIndex - 1 downto 0 do
-          begin
-            if IsNodeVisible(I) then
-            begin
-              SelectedIndex:=I;
-              Break;
-            end;
-          end;
-
+          if Index < 0 then Exit;
+          Node:=ReadItem(FSelectedIndex);
           AEvent.Handled:=True;
-        end;
-
-        $40000051:
-        begin
-          for I:=FSelectedIndex + 1 to FNodes.Count - 1 do
+          if Node.HasChildren AND (Node.Expanded = (AEvent.KeyCode = $40000050)) then
+            ToggleNode(FSelectedIndex, NOT Node.Expanded)
+          else if (AEvent.KeyCode = $40000050) AND (Node.Level > 0) then
           begin
-            if IsNodeVisible(I) then
-            begin
-              SelectedIndex:=I;
-              Break;
-            end;
-          end;
-
-          AEvent.Handled:=True;
-        end;
-
-        $4000004F:
-        begin
-          if (FSelectedIndex >= 0) AND NodeHasChildren(FSelectedIndex) then
-          begin
-            Node:=TGuiTreeNode(FNodes[FSelectedIndex]);
-            if NOT Node.Expanded then
-              Node.Expanded:=True;
-          end;
-
-          AEvent.Handled:=True;
-        end;
-
-        $40000050:
-        begin
-          if FSelectedIndex >= 0 then
-          begin
-            Node:=TGuiTreeNode(FNodes[FSelectedIndex]);
-            if NodeHasChildren(FSelectedIndex) AND Node.Expanded then
-            begin
-              Node.Expanded:=False;
-              SetScrollY(FScrollY);
-            end else
+            if Assigned(FReadItem) then SelectNode(Node.ParentIndex, AEvent)
+            else
             begin
               ParentLevel:=Node.Level - 1;
               for I:=FSelectedIndex - 1 downto 0 do
-              begin
-                Node:=TGuiTreeNode(FNodes[I]);
-                if Node.Level = ParentLevel then
+                if Nodes[I].Level = ParentLevel then
                 begin
-                  SelectedIndex:=I;
+                  SelectNode(I, AEvent);
                   Break;
                 end;
-              end;
             end;
           end;
-
-          AEvent.Handled:=True;
+          Exit;
         end;
+        else Exit;
       end;
+      AEvent.Handled:=True;
+      SelectNode(VisibleIndexToNodeIndex(EnsureRange(Index, 0, VisibleNodeCount - 1)), AEvent);
     end;
   end;
 end;
@@ -1808,9 +2135,242 @@ begin
   end;
 end;
 
+type
+  TListCellEditor = class(TGuiEdit)
+  public
+    procedure HandleEvent(var AEvent: TGuiEvent); override;
+  end;
+
+procedure TListCellEditor.HandleEvent(var AEvent: TGuiEvent);
+var View: TGuiListView;
+begin
+  View:=TGuiListView(Parent);
+  if Assigned(View) AND View.Editing then
+  begin
+    if (AEvent.Kind = gekKeyDown) AND (CompositionText = '') AND ((AEvent.KeyCode = 13) OR (AEvent.KeyCode = 27)) then
+    begin
+      AEvent.Handled:=True;
+      if AEvent.KeyCode = 13 then View.CommitEdit else View.CancelEdit;
+      Exit;
+    end;
+    if AEvent.Kind = gekCancel then View.HideEditor(False);
+    if AEvent.Kind = gekBlur then
+    begin
+      inherited;
+      View.FinishEdit(False);
+      Exit;
+    end;
+  end;
+  inherited;
+end;
+
+function TGuiListView.GetLayout: TGuiColumnLayout;
+var I: Integer;
+begin
+  if NOT Assigned(FLayout) then
+  begin
+    FLayout:=TGuiColumnLayout.Create(LayoutChanged);
+    for I:=0 to ColumnCount - 1 do FLayout.Add(FColumns[I], NativeInt(FColumnWidths[I]));
+  end;
+  GetRowsRect;
+  Result:=FLayout;
+end;
+
+procedure TGuiListView.LayoutChanged(Sender: TObject);
+begin
+  SetScrollY(FScrollY);
+end;
+
+function TGuiListView.CellRect(ARow, AColumn: Integer): TGuiRect;
+var
+  R: TGuiRect;
+  I: Integer;
+  X, Y, W, H: TGuiFloat;
+begin
+  Result:=GuiRect(0, 0, 0, 0);
+  if (AColumn < 0) OR (AColumn >= ColumnCount) OR (ARow >= RowCount) then Exit;
+  R:=GetRowsRect;
+  H:=FRowHeight;
+  Y:=R.Top + (ARow * H - FScrollY);
+  if ARow < 0 then
+  begin
+    Y:=AbsoluteBounds.Top + 1;
+    H:=Max(0, R.Top - Y);
+  end
+  else if Assigned(FLayout) then Y:=FLayout.RowTop(ARow, H, FScrollY);
+  if Assigned(FLayout) then Exit(FLayout.Cell(AColumn, Y, H));
+  X:=R.Left;
+  for I:=0 to AColumn - 1 do X:=X + GetColumnWidth(I);
+  W:=GetColumnWidth(AColumn);
+  if AColumn = ColumnCount - 1 then W:=Max(0, R.Left + R.Width - X);
+  Result:=GuiRect(X, Y, W, H);
+end;
+
+function TGuiListView.GetEditing: Boolean;
+begin
+  Result:=Assigned(FEditor) AND FEditor.Visible;
+end;
+
+procedure TGuiListView.SetEditable(AValue: Boolean);
+begin
+  FEditable:=AValue;
+  if NOT AValue then HideEditor(False);
+end;
+
+procedure TGuiListView.PlaceEditor;
+var R, B: TGuiRect;
+begin
+  if NOT Editing then Exit;
+  B:=GetRowsRect;
+  R:=CellRect(FEditRow, FEditColumn);
+  if Assigned(FLayout) then
+  begin
+    B:=FLayout.RowClip(FEditRow, RowCount, FRowHeight);
+    R:=FLayout.Clip(FEditColumn, R);
+  end;
+  R.Width:=Min(R.Width, B.Left + B.Width - R.Left);
+  if (R.Width < 16) OR (R.Top < B.Top) OR (R.Top + R.Height > B.Top + B.Height) then
+  begin
+    HideEditor(False);
+    Exit;
+  end;
+  B:=AbsoluteBounds;
+  FEditor.Bounds:=GuiRect(R.Left - B.Left, R.Top - B.Top, R.Width, R.Height);
+end;
+
+procedure TGuiListView.HideEditor(ARestoreFocus: Boolean);
+begin
+  if NOT Editing then Exit;
+  FInvalid:=False;
+  FEditor.Visible:=False;
+  if ARestoreFocus AND FEditor.Focused AND Assigned(Context) then Context.SetFocus(Self);
+end;
+
+function TGuiListView.BeginEdit(ARow, AColumn: Integer): Boolean;
+var Guard: TControlGuard;
+begin
+  Result:=False;
+  if NOT Enabled OR NOT FEditable OR (ARow < 0) OR (ARow >= RowCount) OR
+    (AColumn < 0) OR (AColumn >= ColumnCount) OR (Assigned(FLayout) AND NOT FLayout.Visible[AColumn]) then Exit;
+  if NOT Assigned(FEditor) then
+  begin
+    FEditor:=TListCellEditor.Create;
+    FEditor.Visible:=False;
+    Add(FEditor);
+  end;
+  HideEditor(False);
+  if ARow <> FSelectedIndex then
+  begin
+    BeginGuard(Guard);
+    try
+      SelectedIndex:=ARow;
+    finally
+      if Guard.Alive then EndGuard(Guard);
+    end;
+    if NOT Guard.Alive OR (ARow >= RowCount) OR (AColumn >= ColumnCount) then Exit;
+  end;
+  EnsureSelectionVisible;
+  if Assigned(FLayout) then FLayout.Reveal(AColumn);
+  FEditRow:=ARow;
+  FEditColumn:=AColumn;
+  FEditor.FontName:=FontName;
+  FEditor.Padding:=GuiBoxLTRB(7, 1, 7, 1);
+  FEditor.LoadText(CellText[ARow, AColumn]);
+  FEditor.SelectAll;
+  FEditor.Visible:=True;
+  PlaceEditor;
+  Result:=Editing;
+  if Result AND Assigned(Context) then Context.SetFocus(FEditor);
+end;
+
+function TGuiListView.FinishEdit(ARestoreFocus: Boolean): Boolean;
+var
+  Guard: TControlGuard;
+  Value: String;
+  Row, Col: Integer;
+begin
+  Result:=False;
+  if NOT Editing then Exit;
+  Value:=FEditor.Text;
+  Row:=FEditRow;
+  Col:=FEditColumn;
+  BeginGuard(Guard);
+  try
+    Result:=NOT Assigned(FOnValidateCell) OR FOnValidateCell(Self, Row, Col, Value);
+    if NOT Guard.Alive OR NOT Editing then Exit(False);
+    if NOT Result then
+    begin
+      if NOT ARestoreFocus then HideEditor(False)
+      else
+      begin
+        FInvalid:=True;
+        FEditor.SelectAll;
+      end;
+      Exit;
+    end;
+    HideEditor(ARestoreFocus);
+    if NOT Guard.Alive then Exit(False);
+    CellText[Row, Col]:=Value;
+    if Guard.Alive AND Assigned(FOnCellChange) then FOnCellChange(Self);
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
+end;
+
+function TGuiListView.CommitEdit: Boolean;
+begin
+  Result:=FinishEdit(True);
+end;
+
+procedure TGuiListView.CancelEdit;
+begin
+  HideEditor(True);
+end;
+
+procedure TGuiListView.Arrange(const ABounds: TGuiRect);
+begin
+  inherited;
+  SetScrollY(FScrollY);
+end;
+
+function TGuiListView.GetSelection: TGuiSelection;
+begin
+  Result:=FSelectionLink.Model;
+end;
+
+procedure TGuiListView.SetSelection(AValue: TGuiSelection);
+begin
+  FSelectionLink.Model:=AValue;
+end;
+
+function TGuiListView.SelectionKey(AIndex: Integer): String;
+begin
+  if Assigned(FOnItemKey) then Result:=FOnItemKey(Self, AIndex)
+  else Result:=GetCellText(AIndex, 0);
+end;
+
+function TGuiListView.IsSelected(AIndex: Integer): Boolean;
+begin
+  Result:=GetRowSelected(AIndex);
+end;
+
+function TGuiListView.SuppressReleaseClick: Boolean;
+begin
+  Result:=FSelectionLink.Suppress OR inherited SuppressReleaseClick;
+end;
+
+procedure TGuiListView.DetachedFromContext;
+begin
+  if Assigned(FLayout) then FLayout.Cancel;
+  HideEditor(False);
+  if Assigned(FSelectionLink) then FSelectionLink.Cancel;
+  inherited;
+end;
+
 constructor TGuiListView.Create;
 begin
   inherited Create;
+  FSelectionLink:=TGuiSelectionLink.Create(SelectionKey);
   FSelectedRows:=TList.Create;
   FColumnSortKinds:=TList.Create;
   FSortColumn:=-1;
@@ -1842,6 +2402,8 @@ begin
   FRows.Free;
   FColumnWidths.Free;
   FColumns.Free;
+  FreeAndNil(FLayout);
+  FreeAndNil(FSelectionLink);
   inherited Destroy;
 end;
 
@@ -1850,6 +2412,7 @@ begin
   Result:=FColumns.Add(ACaption);
   FColumnWidths.Add(Pointer(NativeInt(Round(AWidth))));
   FColumnSortKinds.Add(nil);
+  if Assigned(FLayout) then FLayout.Add(ACaption, AWidth);
   if FHeaderColumn < 0 then FHeaderColumn:=0;
   InvalidateLayout;
 end;
@@ -1870,7 +2433,7 @@ begin
     FSelectedRows.Add(FRows[0]);
     FSelectionAnchor:=TStringList(FRows[0]);
   end;
-  if FSortColumn >= 0 then SortByColumn(FSortColumn, FSortDirection);
+  if FSortColumn >= 0 then ApplySort;
   Result:=FRows.IndexOf(Row);
 
   InvalidateLayout;
@@ -1880,6 +2443,8 @@ procedure TGuiListView.ClearRows;
 var
   I: Integer;
 begin
+  HideEditor(False);
+  FSelectionLink.Cancel;
   FSelectedRows.Clear;
   FSelectionAnchor:=nil;
   for I:=FRows.Count - 1 downto 0 do
@@ -1893,6 +2458,9 @@ end;
 
 procedure TGuiListView.ClearColumns;
 begin
+  HideEditor(False);
+  if Assigned(FLayout) then FLayout.Clear;
+  FSortKeys:=nil;
   FColumnSortKinds.Clear;
   FSortColumn:=-1;
   FHeaderColumn:=-1;
@@ -1915,6 +2483,7 @@ end;
 
 function TGuiListView.GetColumnWidth(AIndex: Integer): TGuiFloat;
 begin
+  if Assigned(FLayout) then Exit(FLayout.Width[AIndex]);
   Result:=NativeInt(FColumnWidths[AIndex]);
 end;
 
@@ -1925,12 +2494,15 @@ end;
 
 procedure TGuiListView.EnsureSelectionVisible;
 var R: TGuiRect;
-Y: TGuiFloat;
+Y, Frozen: TGuiFloat;
 begin
   if FSelectedIndex < 0 then Exit;
   R:=GetRowsRect;
   Y:=FSelectedIndex * FRowHeight;
-  if Y < FScrollY then SetScrollY(Y)
+  Frozen:=0;
+  if Assigned(FLayout) then Frozen:=FLayout.FrozenHeight(RowCount, FRowHeight);
+  if Y < Frozen then Exit;
+  if Y < FScrollY + Frozen then SetScrollY(Y - Frozen)
   else if Y + FRowHeight > FScrollY + R.Height then
     SetScrollY(Y + FRowHeight - R.Height);
 end;
@@ -1938,10 +2510,28 @@ end;
 procedure TGuiListView.SelectIndex(AIndex: Integer; AExtend, AToggle, AKeep: Boolean);
 var I, Anchor, OldIndex: Integer;
 Old: TGuiIndexArray;
+Event: TGuiEvent;
+Revision: UInt64;
 Changed: Boolean;
 begin
   AIndex:=Max(-1, Min(AIndex, FRows.Count - 1));
   OldIndex:=FSelectedIndex;
+  if Assigned(Selection) then
+  begin
+    Revision:=Selection.Revision;
+    FSelectedIndex:=AIndex;
+    if AIndex < 0 then Selection.Clear
+    else if NOT AKeep then
+    begin
+      Event:=Default(TGuiEvent);
+      if AExtend then Event.Modifiers:=[gemShift];
+      if AToggle then Event.Modifiers:=Event.Modifiers + [gemCtrl];
+      FSelectionLink.Choose(AIndex, RowCount, Event);
+    end;
+    EnsureSelectionVisible;
+    if ((Revision <> Selection.Revision) OR (OldIndex <> AIndex)) AND Assigned(FOnSelect) then FOnSelect(Self);
+    Exit;
+  end;
   Old:=SelectedIndices;
   FSelectedIndex:=AIndex;
   if NOT FMultiSelect then
@@ -1995,19 +2585,20 @@ function TGuiListView.GetRowSelected(AIndex: Integer): Boolean;
 begin
   Result:=False;
   if (AIndex >= 0) AND (AIndex < FRows.Count) then
-    Result:=FSelectedRows.IndexOf(FRows[AIndex]) >= 0;
+    Result:=FSelectionLink.Selected(AIndex, FSelectedRows.IndexOf(FRows[AIndex]) >= 0);
 end;
 
 procedure TGuiListView.SetRowSelected(AIndex: Integer; AValue: Boolean);
 begin
   if (AIndex < 0) OR (AIndex >= FRows.Count) then Exit;
   if GetRowSelected(AIndex) = AValue then Exit;
-  if FMultiSelect then SelectIndex(AIndex, False, True, False)
+  if FMultiSelect OR Assigned(Selection) then SelectIndex(AIndex, False, True, False)
   else if AValue then SelectedIndex:=AIndex else ClearSelection;
 end;
 
 function TGuiListView.GetSelectedCount: Integer;
 begin
+  if Assigned(Selection) then Exit(Length(SelectedIndices));
   Result:=FSelectedRows.Count;
 end;
 
@@ -2015,14 +2606,17 @@ function TGuiListView.SelectedIndices: TGuiIndexArray;
 var I, N: Integer;
 begin
   Result:=nil;
-  SetLength(Result, FSelectedRows.Count);
+  if Assigned(Selection) then SetLength(Result, Min(RowCount, Selection.Count))
+  else SetLength(Result, FSelectedRows.Count);
   N:=0;
   for I:=0 to FRows.Count - 1 do
     if GetRowSelected(I) then
     begin
+      if N >= Length(Result) then SetLength(Result, N + 16);
       Result[N]:=I;
       Inc(N);
     end;
+  SetLength(Result, N);
 end;
 
 procedure TGuiListView.SetMultiSelect(AValue: Boolean);
@@ -2038,7 +2632,14 @@ begin
 end;
 
 procedure TGuiListView.SelectAll;
+var I: Integer;
 begin
+  if Assigned(Selection) then
+  begin
+    for I:=0 to RowCount - 1 do Selection.Add(SelectionKey(I));
+    if Assigned(FOnSelect) then FOnSelect(Self);
+    Exit;
+  end;
   if NOT FMultiSelect then
   begin
     if (FSelectedIndex < 0) AND (FRows.Count > 0) then SelectedIndex:=0;
@@ -2063,7 +2664,7 @@ begin
   Row:=TStringList(FRows[ARow]);
   while Row.Count <= AColumn do Row.Add('');
   Row[AColumn]:=AValue;
-  if FSortColumn = AColumn then SortByColumn(FSortColumn, FSortDirection);
+  if GuiSortIndex(FSortKeys, AColumn) >= 0 then ApplySort;
 end;
 
 function TGuiListView.GetColumnSortKind(AColumn: Integer): TGuiColumnSortKind;
@@ -2077,14 +2678,36 @@ procedure TGuiListView.SetColumnSortKind(AColumn: Integer; AValue: TGuiColumnSor
 begin
   if (AColumn < 0) OR (AColumn >= FColumnSortKinds.Count) then Exit;
   FColumnSortKinds[AColumn]:=Pointer(NativeInt(Ord(AValue)));
-  if FSortColumn = AColumn then SortByColumn(AColumn, FSortDirection);
+  if GuiSortIndex(FSortKeys, AColumn) >= 0 then ApplySort;
 end;
 
 procedure TGuiListView.SortByColumn(AColumn: Integer; ADirection: TGuiSortDirection);
+begin
+  if (AColumn < 0) OR (AColumn >= ColumnCount) then Exit;
+  SortByColumns([GuiSortKey(AColumn, ADirection)]);
+end;
+
+function TGuiListView.SortKeys: TGuiSortKeys;
+begin
+  Result:=Copy(FSortKeys, 0, Length(FSortKeys));
+end;
+
+procedure TGuiListView.SortByColumns(const AKeys: array of TGuiSortKey);
+begin
+  FSortKeys:=GuiCheckedSort(AKeys, ColumnCount);
+  FSortColumn:=-1;
+  if Length(FSortKeys) = 0 then Exit;
+  FSortColumn:=FSortKeys[0].Column;
+  FSortDirection:=FSortKeys[0].Direction;
+  FHeaderColumn:=FSortColumn;
+  ApplySort;
+end;
+
+procedure TGuiListView.ApplySort;
 var Rows, Temp: array of Pointer;
 FocusRow: Pointer;
 I: Integer;
-  function Compare(L, R: TStringList): Integer;
+  function CompareColumn(L, R: TStringList; AColumn: Integer; ADirection: TGuiSortDirection): Integer;
   var LS, RS: String;
   LN, RN: Extended;
   LC, RC: Integer;
@@ -2108,6 +2731,16 @@ I: Integer;
     if Assigned(FOnCompareRows) then FOnCompareRows(Self, L, R, AColumn, Result);
     if Result < 0 then Result:=-1 else if Result > 0 then Result:=1;
     if ADirection = gsdDescending then Result:=-Result;
+  end;
+  function Compare(L, R: TStringList): Integer;
+  var K: Integer;
+  begin
+    Result:=0;
+    for K:=0 to High(FSortKeys) do
+    begin
+      Result:=CompareColumn(L, R, FSortKeys[K].Column, FSortKeys[K].Direction);
+      if Result <> 0 then Exit;
+    end;
   end;
   procedure MergeSort(Lo, Hi: Integer);
   var Mid, L, R, K: Integer;
@@ -2144,7 +2777,8 @@ I: Integer;
     for K:=Lo to Hi do Rows[K]:=Temp[K];
   end;
 begin
-  if (AColumn < 0) OR (AColumn >= ColumnCount) then Exit;
+  HideEditor(False);
+  FSelectionLink.Cancel;
   FocusRow:=nil;
   if FSelectedIndex >= 0 then FocusRow:=FRows[FSelectedIndex];
   SetLength(Rows, FRows.Count);
@@ -2152,9 +2786,6 @@ begin
   for I:=0 to FRows.Count - 1 do Rows[I]:=FRows[I];
   MergeSort(0, High(Rows));
   for I:=0 to High(Rows) do FRows[I]:=Rows[I];
-  FSortColumn:=AColumn;
-  FSortDirection:=ADirection;
-  FHeaderColumn:=AColumn;
   FSelectedIndex:=FRows.IndexOf(FocusRow);
   EnsureSelectionVisible;
 end;
@@ -2168,6 +2799,11 @@ begin
   if FHeaderHeight <= 0 then Exit;
   R:=GetContentRect;
   if (APoint.Y < AbsoluteBounds.Top + 1) OR (APoint.Y >= R.Top + FHeaderHeight) then Exit;
+  if Assigned(FLayout) then
+  begin
+    GetRowsRect;
+    Exit(FLayout.Hit(APoint.X));
+  end;
   X:=R.Left;
   for I:=0 to ColumnCount - 1 do
   begin
@@ -2182,17 +2818,11 @@ begin
   end;
 end;
 
-procedure TGuiListView.ActivateColumn(AColumn: Integer);
-var Direction: TGuiSortDirection;
+procedure TGuiListView.ActivateColumn(AColumn: Integer; AExtend: Boolean);
 begin
   if (AColumn < 0) OR (AColumn >= ColumnCount) then Exit;
+  if FSortOnHeaderClick then SortByColumns(GuiSortClick(FSortKeys, AColumn, AExtend));
   FHeaderColumn:=AColumn;
-  if FSortOnHeaderClick then
-  begin
-    Direction:=gsdAscending;
-    if (FSortColumn = AColumn) AND (FSortDirection = gsdAscending) then Direction:=gsdDescending;
-    SortByColumn(AColumn, Direction);
-  end;
   if Assigned(FOnColumnClick) then FOnColumnClick(Self, AColumn);
 end;
 
@@ -2205,6 +2835,8 @@ begin
     AValue:=MaxScrollY;
 
   FScrollY:=AValue;
+  if Assigned(FLayout) then GetRowsRect;
+  PlaceEditor;
 end;
 
 function TGuiListView.GetMaxScrollY: TGuiFloat;
@@ -2213,6 +2845,9 @@ var
 begin
   Rect:=GuiInflateRect(Bounds, Padding);
   Rect.Height:=Max(0, Rect.Height - FHeaderHeight);
+  if Assigned(FLayout) AND (FLayout.NeedsBar(Rect.Width) OR
+    ((FRows.Count * FRowHeight > Rect.Height) AND FLayout.NeedsBar(ScrollContentRect(True).Width))) then
+    Rect.Height:=Max(0, Rect.Height - Max(12, Style.ScrollBarSize + 6));
   Result:=(FRows.Count * FRowHeight) - Rect.Height;
 
   if Result < 0 then
@@ -2228,7 +2863,12 @@ function TGuiListView.GetRowsRect: TGuiRect;
 begin
   Result:=GetContentRect;
   Result.Top:=Result.Top + FHeaderHeight;
-  Result.Height:=Result.Height - FHeaderHeight;
+  Result.Height:=Max(0, Result.Height - FHeaderHeight);
+  if Assigned(FLayout) then
+  begin
+    if FLayout.NeedsBar(Result.Width) then Result.Height:=Max(0, Result.Height - Max(12, Style.ScrollBarSize + 6));
+    FLayout.Prepare(Result, AbsoluteBounds, Style.ScrollBarSize);
+  end;
 
   if Result.Height < 0 then
     Result.Height:=0;
@@ -2236,7 +2876,9 @@ end;
 
 function TGuiListView.GetScrollBarRect: TGuiRect;
 begin
-  Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize), Max(4, Padding.Top + FHeaderHeight));
+  if Assigned(FLayout) AND (FLayout.MaxScrollX > 0) then
+    Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize), Max(4, Padding.Top + FHeaderHeight), Style.ScrollBarSize + 5)
+  else Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize), Max(4, Padding.Top + FHeaderHeight));
 end;
 
 function TGuiListView.GetScrollThumbRect: TGuiRect;
@@ -2271,6 +2913,7 @@ begin
   if NOT GuiRectContains(Rect, APoint) then
     Exit;
 
+  if Assigned(FLayout) then Exit(FLayout.RowAt(APoint.Y, FRowHeight, FScrollY, RowCount));
   Result:=Trunc((APoint.Y - Rect.Top + FScrollY) / FRowHeight);
   if (Result < 0) OR (Result >= FRows.Count) then
     Result:=-1;
@@ -2279,6 +2922,7 @@ end;
 procedure TGuiListView.SetColumnWidth(AIndex: Integer; AValue: TGuiFloat);
 begin
   if (AIndex < 0) OR (AIndex >= FColumnWidths.Count) then Exit;
+  if Assigned(FLayout) then FLayout.Width[AIndex]:=Max(32, AValue);
   FColumnWidths[AIndex]:=Pointer(NativeInt(Round(Max(32, AValue))));
   InvalidateLayout;
 end;
@@ -2295,6 +2939,11 @@ begin
   Rect.Height:=Max(0, Padding.Top + FHeaderHeight);
   if FHeaderHeight <= 0 then Exit;
   if NOT GuiRectContains(Rect, APoint) then Exit;
+  if Assigned(FLayout) then
+  begin
+    GetRowsRect;
+    Exit(FLayout.Hit(APoint.X, True));
+  end;
   Edge:=Rect.Left + Padding.Left;
   for I:=0 to ColumnCount - 2 do
   begin
@@ -2337,7 +2986,8 @@ begin
     Limit:=Bounds.Width - 2 - Padding.Left - 32;
     for I:=0 to FResizingColumn - 1 do Limit:=Limit - GetColumnWidth(I);
     for I:=FResizingColumn + 1 to ColumnCount - 2 do Limit:=Limit - GetColumnWidth(I);
-    SetColumnWidth(FResizingColumn, Min(Width, Max(32, Limit)));
+    if Assigned(FLayout) then SetColumnWidth(FResizingColumn, Width)
+    else SetColumnWidth(FResizingColumn, Min(Width, Max(32, Limit)));
     Result:=True;
   end
   else if (AEvent.Kind = gekMouseUp) AND (AEvent.Button = gmbLeft) AND
@@ -2354,7 +3004,7 @@ var
   CaptionRect: TGuiRect;
   ArrowX, ArrowY, ArrowSign: TGuiFloat;
   I: Integer;
-  Column: Integer;
+  Column, Slot, N, FixedRows, First, Last, RowSlot, Rank: Integer;
   ColumnLeft: TGuiFloat;
   Rect: TGuiRect;
   HeaderRect, HeaderSurface: TGuiRect;
@@ -2401,10 +3051,21 @@ begin
       HeaderRect.Width, 1), Style.BorderColor);
 
   ColumnLeft:=Rect.Left;
-  for Column:=0 to FColumns.Count - 1 do
+  N:=ColumnCount;
+  if Assigned(FLayout) then N:=FLayout.ShownCount;
+  for Slot:=0 to N - 1 do
   begin
-    ColumnRect:=GuiRect(ColumnLeft, HeaderRect.Top, GetColumnWidth(Column), HeaderRect.Height);
-    if Column = FColumns.Count - 1 then
+    Column:=Slot;
+    if Assigned(FLayout) then
+    begin
+      Column:=FLayout.Shown[Slot];
+      ColumnRect:=FLayout.Cell(Column, HeaderRect.Top, HeaderRect.Height);
+      ACanvas.PushClipRect(FLayout.Clip(Column, ColumnRect));
+    end
+    else ColumnRect:=GuiRect(ColumnLeft, HeaderRect.Top, GetColumnWidth(Column), HeaderRect.Height);
+    try
+    if Assigned(FLayout) then ColumnLeft:=ColumnRect.Left
+    else if Column = FColumns.Count - 1 then
       ColumnRect.Width:=Max(0, HeaderRect.Left + HeaderRect.Width - ColumnLeft)
     else
       ColumnRect.Width:=Max(0, Min(ColumnRect.Width, HeaderRect.Left + HeaderRect.Width - ColumnLeft));
@@ -2420,13 +3081,20 @@ begin
     ACanvas.PushClipRect(GuiInflateRect(ColumnRect, GuiBoxLTRB(1, 1, 1, 1)));
     try
       CaptionRect:=GuiInflateRect(ColumnRect, GuiBoxLTRB(8, 2, 8, 2));
-      if Column = FSortColumn then
+      Rank:=GuiSortIndex(FSortKeys, Column);
+      if Rank >= 0 then
       begin
         CaptionRect.Width:=Max(0, CaptionRect.Width - 16);
+        if Length(FSortKeys) > 1 then
+        begin
+          CaptionRect.Width:=Max(0, CaptionRect.Width - 14);
+          DrawControlText(ACanvas, IntToStr(Rank + 1), GuiRect(ColumnRect.Left + ColumnRect.Width - 34,
+            ColumnRect.Top, 14, ColumnRect.Height), Style.DisabledTextColor, ghtaCenter);
+        end;
         ArrowX:=ColumnRect.Left + ColumnRect.Width - 13;
         ArrowY:=ColumnRect.Top + ColumnRect.Height / 2;
         ArrowSign:=1;
-        if FSortDirection = gsdDescending then ArrowSign:=-1;
+        if FSortKeys[Rank].Direction = gsdDescending then ArrowSign:=-1;
         ACanvas.DrawLine(GuiPoint(ArrowX - 3, ArrowY + 2 * ArrowSign),
           GuiPoint(ArrowX, ArrowY - 2 * ArrowSign), 1.5, Style.TextColor);
         ACanvas.DrawLine(GuiPoint(ArrowX, ArrowY - 2 * ArrowSign),
@@ -2440,6 +3108,9 @@ begin
       ACanvas.PopClipRect;
     end;
     ColumnLeft:=ColumnLeft + ColumnRect.Width;
+    finally
+      if Assigned(FLayout) then ACanvas.PopClipRect;
+    end;
   end;
 
   finally
@@ -2449,11 +3120,21 @@ begin
   RowsRect:=GetRowsRect;
   ACanvas.PushClipRect(FullWidthRowRect(RowsRect));
   try
-    for I:=0 to FRows.Count - 1 do
+    FixedRows:=0;
+    if Assigned(FLayout) then FixedRows:=Round(FLayout.FrozenHeight(RowCount, FRowHeight) / FRowHeight);
+    First:=Max(0, Floor(FScrollY / Max(1, FRowHeight)));
+    Last:=Min(RowCount - 1, Ceil((FScrollY + RowsRect.Height) / Max(1, FRowHeight)) - 1);
+    for RowSlot:=0 to Last - First do
     begin
-      RowRect:=GuiRect(RowsRect.Left, RowsRect.Top + (I * FRowHeight) - FScrollY, RowsRect.Width, FRowHeight);
-      if (RowRect.Top + RowRect.Height < RowsRect.Top) OR (RowRect.Top > RowsRect.Top + RowsRect.Height) then
-        Continue;
+      I:=RowSlot;
+      if I >= FixedRows then Inc(I, First);
+      RowRect:=GuiRect(RowsRect.Left, RowsRect.Top + (I * FRowHeight - FScrollY), RowsRect.Width, FRowHeight);
+      if Assigned(FLayout) then
+      begin
+        RowRect.Top:=FLayout.RowTop(I, FRowHeight, FScrollY);
+        ACanvas.PushClipRect(FLayout.RowClip(I, RowCount, FRowHeight));
+      end;
+      try
 
       PaintItemBackground(ACanvas, FullWidthRowRect(RowRect), GetRowSelected(I));
       if (I = FSelectedIndex) AND Focused AND FocusVisible then
@@ -2463,10 +3144,18 @@ begin
 
       Row:=TStringList(FRows[I]);
       ColumnLeft:=RowsRect.Left;
-      for Column:=0 to FColumns.Count - 1 do
+      for Slot:=0 to N - 1 do
       begin
-        ColumnRect:=GuiRect(ColumnLeft, RowRect.Top, GetColumnWidth(Column), RowRect.Height);
-        if Column = FColumns.Count - 1 then
+        Column:=Slot;
+        if Assigned(FLayout) then
+        begin
+          Column:=FLayout.Shown[Slot];
+          ColumnRect:=FLayout.Cell(Column, RowRect.Top, RowRect.Height);
+          ACanvas.PushClipRect(FLayout.Clip(Column, ColumnRect));
+        end
+        else ColumnRect:=GuiRect(ColumnLeft, RowRect.Top, GetColumnWidth(Column), RowRect.Height);
+        try
+        if (Column = FColumns.Count - 1) AND NOT Assigned(FLayout) then
           ColumnRect.Width:=Max(0, RowsRect.Left + RowsRect.Width - ColumnLeft)
         else
           ACanvas.FillRect(GuiRect(ColumnRect.Left + ColumnRect.Width - 1, ColumnRect.Top, 1, ColumnRect.Height), Style.BorderColor);
@@ -2481,15 +3170,28 @@ begin
           ACanvas.PopClipRect;
         end;
         ColumnLeft:=ColumnLeft + ColumnRect.Width;
+        finally
+          if Assigned(FLayout) then ACanvas.PopClipRect;
+        end;
       end;
       finally
         ACanvas.PopClipRect;
+      end;
+      finally
+        if Assigned(FLayout) then ACanvas.PopClipRect;
       end;
     end;
   finally
     ACanvas.PopClipRect;
   end;
 
+  if Assigned(FLayout) then
+  begin
+    FLayout.Paint(ACanvas, Self);
+    if FLayout.MaxScrollX > 0 then PaintScrollBar(ACanvas, FLayout.Track, FLayout.Thumb, goHorizontal, FLayout.Dragging, True);
+  end;
+  if FInvalid AND Editing then ACanvas.DrawBorder(GuiInflateRect(FEditor.AbsoluteBounds, GuiBox(-1)), 1, GuiColor(249, 86, 74));
+  FSelectionLink.Paint(ACanvas, GetRowsRect, FScrollY, Style.CheckedBorderColor);
   if MaxScrollY > 0 then
   begin
     BarRect:=GetScrollBarRect;
@@ -2503,12 +3205,35 @@ begin
     GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 
+function TGuiListView.SelectionArea: TGuiSelectionArea;
+begin
+  Result:=GuiSelectionRows(GetRowsRect, FRowHeight, FScrollY, RowCount);
+  if Assigned(FLayout) then Result.FFrozen:=FLayout.FrozenHeight(RowCount, FRowHeight);
+end;
+
+procedure TGuiListView.UpdateInteraction(AStage: TGuiInteractionStage);
+begin
+  inherited;
+  if (AStage = gisMotion) AND FSelectionLink.Dragging then
+    FSelectionLink.Tick(SelectionArea, FScrollY, MaxScrollY);
+end;
+
 procedure TGuiListView.HandleEvent(var AEvent: TGuiEvent);
 var
-  Index, Step: Integer;
+  Index, Step, Col: Integer;
   PreviousScroll: TGuiFloat;
 begin
   inherited HandleEvent(AEvent);
+  if Assigned(FLayout) then
+  begin
+    GetRowsRect;
+    if FLayout.Handle(AEvent) then
+    begin
+      FPressedColumn:=-1;
+      Exit;
+    end;
+  end;
+  if FSelectionLink.Handle(AEvent, SelectionArea, FScrollY) then Exit;
   if HandleColumnResize(AEvent) then Exit;
   if AEvent.Kind = gekCancel then
   begin
@@ -2520,9 +3245,11 @@ begin
     gekMouseDown:
     begin
       if AEvent.Button <> gmbLeft then Exit;
+      FExtendSort:=gemShift IN AEvent.Modifiers;
       FPressedColumn:=HeaderIndexAtPoint(AEvent.Position);
       if FPressedColumn >= 0 then
       begin
+        if Assigned(FLayout) then FLayout.BeginMove(FPressedColumn, AEvent.Position.X);
         AEvent.Handled:=True;
         Exit;
       end;
@@ -2538,6 +3265,13 @@ begin
       end else
       begin
         Index:=RowIndexAtPoint(AEvent.Position);
+        if FEditable AND (Index >= 0) AND (AEvent.Clicks >= 2) then
+        begin
+          Col:=HeaderIndexAtPoint(GuiPoint(AEvent.Position.X, AbsoluteBounds.Top + 2));
+          AEvent.Handled:=BeginEdit(Index, Col);
+          Exit;
+        end;
+        FSelectionLink.Start(AEvent, GetRowsRect, FScrollY);
         if Index >= 0 then
         begin
           SelectIndex(Index, gemShift IN AEvent.Modifiers, gemCtrl IN AEvent.Modifiers, False);
@@ -2563,7 +3297,7 @@ begin
         Index:=FPressedColumn;
         FPressedColumn:=-1;
         AEvent.Handled:=True;
-        if HeaderIndexAtPoint(AEvent.Position) = Index then ActivateColumn(Index);
+        if HeaderIndexAtPoint(AEvent.Position) = Index then ActivateColumn(Index, FExtendSort OR (gemShift IN AEvent.Modifiers));
         Exit;
       end;
       if FDraggingScrollBar then
@@ -2582,6 +3316,11 @@ begin
 
     gekKeyDown:
     begin
+      if FEditable AND (AEvent.KeyCode = $4000003B) then
+      begin
+        AEvent.Handled:=BeginEdit(FSelectedIndex, Max(0, FHeaderColumn));
+        Exit;
+      end;
       if gemAlt IN AEvent.Modifiers then
       begin
         case AEvent.KeyCode of
@@ -2595,7 +3334,7 @@ begin
         AEvent.Handled:=True;
         Exit;
       end;
-      if (gemCtrl IN AEvent.Modifiers) AND (AEvent.KeyCode IN [65, 97]) AND FMultiSelect then
+      if (gemCtrl IN AEvent.Modifiers) AND (AEvent.KeyCode IN [65, 97]) AND (FMultiSelect OR Assigned(Selection)) then
       begin
         AEvent.Handled:=True;
         SelectAll;
@@ -4174,6 +4913,16 @@ begin
   end;
 
   inherited PaintOverlay(ACanvas);
+end;
+
+function TGuiComboBox.WantsTextInput: Boolean;
+begin
+  Result:=NOT ReadOnly OR TypeAhead;
+end;
+
+function TGuiComboBox.PopupOpen: Boolean;
+begin
+  Result:=DroppedDown;
 end;
 
 procedure TGuiComboBox.HandleEvent(var AEvent: TGuiEvent);

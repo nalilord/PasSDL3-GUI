@@ -11,6 +11,7 @@ uses
   SysUtils,
   Math,
   PasSDL3.GUI.Types,
+  PasSDL3.GUI.Actions,
   PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Core,
   PasSDL3.GUI.Controls.Buttons;
@@ -19,6 +20,8 @@ type
   TGuiMenuItem = class
   private
     FChildren: TList;
+    FActionLink: TGuiActionLink;
+    FIcon: TGuiDrawable;
     FCaption: String;
     FEnabled: Boolean;
     FChecked: Boolean;
@@ -28,9 +31,14 @@ type
     FShortcutModifiers: TGuiEventModifiers;
     FShortcutText: String;
     FOnClick: TNotifyEvent;
+    function GetAction: TGuiAction;
+    procedure SetAction(AValue: TGuiAction);
+    procedure ActionChanged(Sender: TObject);
     function GetCount: Integer;
     function GetItem(AIndex: Integer): TGuiMenuItem;
   public
+    property Action: TGuiAction read GetAction write SetAction;
+    property Icon: TGuiDrawable read FIcon write FIcon;
     property Caption: String read FCaption write FCaption;
     property Enabled: Boolean read FEnabled write FEnabled;
     property Checked: Boolean read FChecked write FChecked;
@@ -91,6 +99,7 @@ type
     property MaxPopupWidth: TGuiFloat read FMaxPopupWidth write FMaxPopupWidth;
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
     function HitTestOverlay(const APoint: TGuiPoint): TGuiControl; override;
+    function PopupOpen: Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     function DispatchShortcut(var AEvent: TGuiEvent): Boolean; override;
     property Items: TStringList read FItems;
@@ -111,7 +120,6 @@ type
     constructor Create; override;
     procedure ClearItems;
     procedure PopupAt(const APoint: TGuiPoint); override;
-    function PopupOpen: Boolean; override;
     property Menu: TGuiMenuItem read FMenu;
   end;
 
@@ -141,6 +149,7 @@ type
     destructor Destroy; override;
     function AddItem(const AText: String): Integer;
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
+    function PopupOpen: Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     function HitTestOverlay(const APoint: TGuiPoint): TGuiControl; override;
     property Items: TStringList read FItems;
@@ -406,6 +415,11 @@ begin
   inherited PaintOverlay(ACanvas);
 end;
 
+function TGuiDropDownButton.PopupOpen: Boolean;
+begin
+  Result:=DroppedDown;
+end;
+
 procedure TGuiDropDownButton.HandleEvent(var AEvent: TGuiEvent);
 var
   Index: Integer;
@@ -615,11 +629,6 @@ begin
   Context.SetFocus(Self);
 end;
 
-function TGuiPopupMenu.PopupOpen: Boolean;
-begin
-  Result:=FPath.Count > 0;
-end;
-
 function TGuiMenuBar.DispatchShortcut(var AEvent: TGuiEvent): Boolean;
 begin
   Result:=False;
@@ -628,6 +637,37 @@ begin
   Result:=TryMenuKey(AEvent);
   if NOT Result then
     Result:=inherited DispatchShortcut(AEvent);
+end;
+
+function TGuiMenuItem.GetAction: TGuiAction;
+begin
+  if Assigned(FActionLink) then Result:=FActionLink.Action else Result:=nil;
+end;
+
+procedure TGuiMenuItem.SetAction(AValue: TGuiAction);
+begin
+  if NOT Assigned(FActionLink) then FActionLink:=TGuiActionLink.Create(ActionChanged);
+  FActionLink.Action:=AValue;
+end;
+
+procedure TGuiMenuItem.ActionChanged(Sender: TObject);
+begin
+  if NOT Assigned(Action) then
+  begin
+    Enabled:=False;
+    Checked:=False;
+    Icon:=GuiEmptyDrawable;
+    ShortcutText:='';
+    Exit;
+  end;
+  Caption:=StringReplace(Action.Caption, '&', '&&', [rfReplaceAll]);
+  Icon:=Action.Icon;
+  Enabled:=Action.Enabled;
+  Checked:=Action.Checked;
+  ShortcutText:=Action.ShortcutText;
+  { The router owns the shortcut scope and repeat policy. }
+  ShortcutKey:=0;
+  AutoCheck:=False;
 end;
 
 constructor TGuiMenuItem.Create(const ACaption: String);
@@ -641,6 +681,7 @@ end;
 destructor TGuiMenuItem.Destroy;
 var I: Integer;
 begin
+  FActionLink.Free;
   for I:=0 to Count - 1 do Items[I].Free;
   FChildren.Free;
   inherited Destroy;
@@ -808,6 +849,7 @@ end;
 procedure TGuiMenuBar.ActivateItem(ALevel, AIndex: Integer);
 var Item: TGuiMenuItem;
 Handler: TNotifyEvent;
+Link: TGuiActionLink;
 begin
   if (ALevel < 0) OR (ALevel >= FPath.Count) then Exit;
   if (AIndex < 0) OR (AIndex >= TGuiMenuItem(FPath[ALevel]).Count) then Exit;
@@ -822,9 +864,24 @@ begin
   end;
   if Item.AutoCheck then Item.Checked:=NOT Item.Checked;
   Handler:=Item.OnClick;
-  ClosePopup;
-  if (Self IS TGuiPopupMenu) AND Assigned(Context) then Context.RestoreFocus;
-  if Assigned(Handler) then Handler(Item);
+  Link:=nil;
+  try
+    { Restoring focus may close the document that owns the command. }
+    if Assigned(Item.Action) then
+    begin
+      Link:=TGuiActionLink.Create(nil);
+      Link.Action:=Item.Action;
+    end;
+    ClosePopup;
+    if (Self IS TGuiPopupMenu) AND Assigned(Context) then Context.RestoreFocus;
+    if Assigned(Link) then
+    begin
+      if Assigned(Link.Action) then Link.Action.Execute;
+    end
+    else if Assigned(Handler) then Handler(Item);
+  finally
+    Link.Free;
+  end;
 end;
 
 procedure TGuiMenuBar.MoveItem(ADirection: Integer);
@@ -915,6 +972,11 @@ begin
           end;
           if ShortcutWidth > 0 then
             DrawControlText(ACanvas, Item.ShortcutCaption, GuiInflateRect(Row, GuiBoxLTRB(26, 2, 24, 2)), Style.DisabledTextColor, ghtaRight, gvtaCenter);
+          if Item.Icon.Kind <> gdkNone then
+          begin
+            if Item.Checked then ACanvas.DrawRoundedBorder(GuiRect(Row.Left + 3, Row.Top + (Row.Height - 20) / 2, 20, 20), 3, 1, Color);
+            ACanvas.DrawDrawable(Item.Icon, GuiRect(Row.Left + 5, Row.Top + (Row.Height - 16) / 2, 16, 16));
+          end else
           if Item.Checked then
           begin
             ACanvas.DrawLine(GuiPoint(Row.Left + 8, Row.Top + 14), GuiPoint(Row.Left + 12, Row.Top + 18), 2, Color);
@@ -1045,6 +1107,11 @@ begin
 
   if Focused AND FocusVisible then
     GuiPaintFocusIndicator(ACanvas, Rect, Style);
+end;
+
+function TGuiMenuBar.PopupOpen: Boolean;
+begin
+  Result:=FPath.Count > 0;
 end;
 
 procedure TGuiMenuBar.HandleEvent(var AEvent: TGuiEvent);

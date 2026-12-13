@@ -101,6 +101,7 @@ procedure TPropertyRow.Reset(Sender: TGuiControl);
 begin
   if NOT Assigned(FEditor) OR NOT FEditor.Enabled then Exit;
   if (FEditor IS TGuiEdit) AND TGuiEdit(FEditor).ReadOnly then Exit;
+  if Assigned(FEditor.ValueLink) AND FEditor.ValueLink.Reset then Exit;
   if FEditor IS TGuiNumericEdit then TGuiNumericEdit(FEditor).ResetToDefault
   else if FEditor IS TGuiColorPicker then TGuiColorPicker(FEditor).SelectedColor:=FColor
   else if FEditor IS TGuiEdit then TGuiEdit(FEditor).Text:=FText

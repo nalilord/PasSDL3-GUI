@@ -8,15 +8,16 @@ interface
 
 uses
   Classes, SysUtils, Math, SDL3,
-  PasSDL3.GUI.Types, PasSDL3.GUI.Context, PasSDL3.GUI.Controls,
+  PasSDL3.GUI.Types, PasSDL3.GUI.Context, PasSDL3.GUI.Diagnostics, PasSDL3.GUI.Controls, PasSDL3.GUI.Builder,
   PasSDL3.GUI.Host.SDL3, PasSDL3.GUI.Controls.Images,
   PasSDL3.GUI.Fonts, PasSDL3.GUI.Fonts.SDLTTF, PasSDL3.GUI.Resources,
   PasSDL3.GUI.Theme, PasSDL3.GUI.Theme.Files, PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Clipboard.SDL3, TestLab.Mixer, TestLab.Timeline, TestLab.Designer, TestLab.Displays, TestLab.Gallery, TestLab.Curves,
-  TestLab.Nodes, TestLab.Desktop, TestLab.Editors, TestLab.Creative, TestLab.Chat;
+  TestLab.Nodes, TestLab.Desktop, TestLab.Editors, TestLab.Creative, TestLab.Chat, TestLab.Transform, TestLab.Docking, TestLab.DevTools, TestLab.Plots,
+  TestLab.Console, TestLab.Textures, TestLab.Prompts, TestLab.Feedback, TestLab.Ribbon;
 
 const
-  LAB_PAGE_COUNT = 28;
+  LAB_PAGE_COUNT = 29;
 
 type
   TLabControlClass = class of TGuiControl;
@@ -30,6 +31,14 @@ type
     FAtlas, FSceneAtlas, FStills: PSDL_Texture;
     FGallery: TTestLabGallery;
     FDesignerDemo: TTestLabDesigner;
+    FTransform: TTransformDemo;
+    FFeedback: TFeedbackDemo;
+    FTextureDemo: TTextureDemo;
+    FConsoleDemo: TConsoleDemo;
+    FPlots: TPlotDemo;
+    FAxes: TAxisDemo;
+    FWorkspace: TWorkspaceDemo;
+    FInspectorDemo: TInspectorDemo;
     FMetadata, FAudio: TGuiExpander;
     FAudioFormat: TGuiComboBox;
     FTagChoice: TGuiSegmentedButton;
@@ -42,6 +51,7 @@ type
     FNavigation: TGuiListBox;
     FInstructions, FLog, FResults, FNotes: TGuiMemo;
     FStatus: TGuiStatusBar;
+    FFrameTiming, FFrameCounts, FFrameResources: TGuiLabel;
     FThemeSelect, FFontSelect: TGuiComboBox;
     FEdit, FEmojiTarget, FLimitedEdit, FPasswordEdit, FReadOnlyEdit: TGuiEdit;
     FNotices: TGuiNotificationCenter;
@@ -76,6 +86,7 @@ type
     FDial: TGuiDialGauge;
     FScope: TGuiScope;
     FDynamic: TGuiGridPanel;
+    FBuilder: TGuiBuilder;
     FCount: TGuiSpinEdit;
     FStateTarget: TGuiPanel;
     FXmlParent: TGuiPanel;
@@ -83,6 +94,10 @@ type
     FToolWorkspace: TGuiPanel;
     FToolWindow: TGuiToolWindow;
     FDesktopDialogs: TGuiCheckBox;
+    FJob: TGuiProgressDialog;
+    FJobStart: UInt64;
+    function OpenPrompt(AKind: Integer): TGuiDialog;
+  private
     FLabPopup: TGuiPopupMenu;
     FReport, FCoverage: TStringList;
     FClosedDialogs: TList;
@@ -153,7 +168,7 @@ uses
   PasSDL3.GUI.Text,
   TestLab.Inspector, TestLab.Workspace,
   {$IFNDEF FPC}
-  PasSDL3.GUI.Loader.XML,
+  PasSDL3.GUI.Loader.XML, PasSDL3.GUI.Bindings,
   {$ENDIF}
   TestLab.Checks;
 
@@ -209,17 +224,23 @@ const
     'Layout & scrolling', 'Tabs & menus', 'Dialogs & layers', 'Rendering & themes',
     'Lifetime & stress', 'Checks & reports', 'Studio inspector', 'VU meters & mixer', 'Timeline editor', 'Composition designer',
     'Segment displays', 'Thumbnail gallery', 'Curve editor', 'Node editor', 'Data grid', 'Commands & tags', 'File browser',
-    'Date, time & fonts', 'Text & code', 'Keyframes', 'Waveform & pan', 'Colour & position', 'Chat & emoji', 'LED matrix');
+    'Date, time & fonts', 'Text & code', 'Keyframes', 'Waveform & pan', 'Colour & position', 'Chat & emoji', 'LED matrix', 'Desktop ribbon');
   EXPECTED_CLASSES = 'TGuiControl,TGuiContainer,TGuiLayerControl,TGuiPanel,TGuiFrame,TGuiStackPanel,TGuiGridPanel,' +
     'TGuiScrollBox,TGuiLabel,TGuiLinkLabel,TGuiImage,TGuiIcon,TGuiValueLabel,TGuiEdit,TGuiMemo,TGuiListBox,TGuiImageListBox,TGuiThumbnailList,' +
     'TGuiTreeView,TGuiHeaderControl,TGuiListView,TGuiItemTemplate,TGuiButton,TGuiToggleButton,TGuiCheckBox,' +
     'TGuiRadioButton,TGuiGroupBox,TGuiExpander,TGuiSeparator,TGuiStatusBar,TGuiTransparentPanel,TGuiTransparentStackPanel,' +
-    'TGuiDialog,TGuiModalOverlay,TGuiToolBar,TGuiCommandBar,TGuiSplitter,TGuiSlider,TGuiScrollBar,TGuiProgressBar,' +
+    'TGuiDockSpace,TGuiDocumentTabs,TGuiDialog,TGuiModalOverlay,TGuiToolBar,TGuiCommandBar,TGuiSplitter,TGuiSlider,TGuiScrollBar,TGuiProgressBar,' +
     'TGuiDialGauge,TGuiVUMeter,TGuiScope,TGuiSpinEdit,TGuiNumericEdit,TGuiSearchEdit,TGuiEmojiPicker,TGuiComboBox,TGuiImageComboBox,' +
     'TGuiDropDownButton,TGuiTabControl,TGuiPage,TGuiPageControl,' +
     'TGuiMenuBar,TGuiPopupMenu,TGuiActivityIndicator,TGuiToggleSwitch,TGuiPageIndicator,TGuiSpeedButton,TGuiSegmentedButton,' +
     'TGuiTabButton,TGuiRadioGroup,TGuiRoundButton,TGuiKnob,TGuiCheckListBox,TGuiSwitchListBox,TGuiDelayButton,' +
     'TGuiColorPicker,TGuiPropertyInspector,TGuiRangeSlider,TGuiWheelPicker,TGuiTimeline,TGuiDesignerSurface,' +
+    'TGuiVectorEdit,TGuiTransformEdit,TGuiAngleEdit,' +
+    'TGuiPlot,TGuiHistogram,TGuiSparkline,' +
+    'TGuiConsole,TGuiLogView,' +
+    'TGuiTextureViewer,' +
+    'TGuiMessageDialog,TGuiInputDialog,TGuiProgressDialog,' +
+    'TGuiRichToolTip,TGuiStatusIndicator,' +
     'TGuiNotificationCenter,' +
     'TGuiTimecodeEdit,' +
     'TGuiCurveEditor,' +
@@ -242,7 +263,8 @@ const
     'TGuiColorWheel,' +
     'TGuiGradientEditor,' +
     'TGuiFileBrowser,' +
-    'TGuiSegmentDisplay,TGuiLEDMatrix,TGuiToolButton,TGuiIconToolBar,TGuiToolWindow';
+    'TGuiSegmentDisplay,TGuiLEDMatrix,TGuiToolButton,TGuiIconToolBar,TGuiToolWindow,' +
+    'TGuiTitleBar,TGuiRibbon,TGuiRibbonGallery,TGuiRibbonGroup';
 
 procedure TCanvasSample.PaintSelf(ACanvas: TGuiCanvas);
 var
@@ -326,13 +348,14 @@ begin
   Build;
   ApplyTheme;
   FHost.Context.OnFocusChanged:=FocusChanged;
-  SelectPage(27);
+  SelectPage(28);
   FQuiet:=False;
   Log('Ready. Choose a section and follow the manual checklist.');
 end;
 
 destructor TTestLab.Destroy;
 begin
+  FBuilder.Free;
   FHost.Free;
   FFonts.Free;
   FResources.Free;
@@ -418,6 +441,9 @@ begin
   FThemeSelect.AddItem('Dark');
   FThemeSelect.AddItem('Reactor');
   FThemeSelect.AddItem('Studio');
+  FThemeSelect.AddItem('Win11 Light');
+  FThemeSelect.AddItem('Win11 Dark');
+  FThemeSelect.AddItem('System');
   FThemeSelect.SelectedIndex:=2;
   FThemeSelect.OnSelect:=Changed;
   FFontSelect:=TGuiComboBox(Place(TGuiComboBox, Root, 'Font', 346, 17, 136, 34));
@@ -474,7 +500,12 @@ begin
   FRotationEdit:=Inspector.RotationEdit;
   FRotationSlider:=Inspector.RotationSlider;
   MakePage(10, 'Studio / Inspector',
-    'Drag a Transform value horizontally. Hold Shift for fine steps, double-click to type, or Ctrl+click to reset.', 610).Add(Inspector);
+    'Drag values, Shift for fine steps, double-click to type. Scroll down to edit two layers with bindings and undo.', 1390).Add(Inspector);
+  FTransform:=TTransformDemo.Create;
+  Inspector.Parent.Add(FTransform);
+  FTransform.RegisterShortcuts(FHost.Context);
+  FAxes:=TAxisDemo.Create;
+  Inspector.Parent.Add(FAxes);
   FMixer:=TTestLabMixer.Create;
   MakePage(11, 'VU meters / Mixer',
     'Segmented dB levels, peak hold, clip lights, and gain faders. Generated demo signal; no audio device required.', 610).Add(FMixer);
@@ -501,7 +532,9 @@ begin
     'Click a header to sort. Drag a divider to resize. Press F2 to edit, Enter to save or Escape to cancel.', 610).Add(FGridDemo);
   FCommandDemo:=TTestLabCommands.Create;
   MakePage(19, 'Commands & tags',
-    'Assign an approval shortcut, add clip tags and navigate a project. Try searching the palette for green.', 610).Add(FCommandDemo);
+    'Assign an approval shortcut, add clip tags and navigate a project. Try searching the palette for green.', 1040).Add(FCommandDemo);
+  FConsoleDemo:=TConsoleDemo.Create;
+  FCommandDemo.Parent.Add(FConsoleDemo);
   FFileDemo:=TTestLabFiles.CreateBrowser(FRenderer);
   MakePage(20, 'File browser',
     'Explore a directory using the tree or breadcrumb. Switch views to compare previews and sortable file details.', 610).Add(FFileDemo);
@@ -527,6 +560,9 @@ begin
   FMatrixDemo:=TTestLabMatrix.Create;
   MakePage(27, 'LED matrix',
     'Type a message or reduce the column count to start scrolling. Pick a colour and adjust the LEDs below.', 610).Add(FMatrixDemo);
+  MakePage(28, 'Desktop ribbon',
+    'Change the preview width, try Alt and H or switch modes. Caption buttons report their commands without changing the window.',
+    610).Add(TTestLabRibbon.Create);
 end;
 
 procedure TTestLab.BuildButtons;
@@ -542,7 +578,7 @@ var
   DelayButton: TGuiDelayButton;
   I: Integer;
 begin
-  P:=MakePage(0, 'Buttons, state transitions, and activation', 'Mouse, Tab / Shift+Tab, Enter / Space. Disabled controls must never activate.', 1200);
+  P:=MakePage(0, 'Buttons, state transitions, and activation', 'Mouse, Tab / Shift+Tab, Enter / Space. Disabled controls must never activate.', 1350);
   B:=ButtonAt(P, 'Primary action', 20, 100);
   B.StyleClass:='Primary';
   SetBoundsWidth(B, 224);
@@ -643,6 +679,8 @@ begin
   B.Bounds:=GuiRect(260,1090,260,34);
   B.OnPressAndHold:=Changed;
   B.Hint:='A 900 ms mouse hold logs the alternate action and consumes the release click.';
+  FFeedback:=TFeedbackDemo.CreateDemo(FResources.ImageDrawable('Lighthouse'));
+  P.Add(FFeedback);
 end;
 
 procedure TTestLab.BuildText;
@@ -786,6 +824,7 @@ begin
   V.AddColumn('Count', 100);
   V.AddColumn('State', 160);
   V.MultiSelect:=True;
+  V.Editable:=True;
   V.ColumnSortKind[1]:=gcskNumber;
   V.Hint:='Ctrl+A selects all; Shift+arrows extends selection; Ctrl+Space toggles. Alt+Left/Right chooses a header; Alt+Up/Down sorts it.';
   for I:=0 to 99 do V.AddRow(['Row ' + IntToStr(I), IntToStr(I * 3), 'Ready']);
@@ -888,7 +927,7 @@ var
   I: Integer;
 begin
   P:=MakePage(3, 'Ranges, instruments, and animation',
-    'Drag beyond bounds, use arrow keys, and verify min/max clamping. The main slider drives the gauges.', 1300);
+    'Drag beyond bounds, use arrow keys, and verify min/max clamping. The main slider drives the gauges.', 1710);
   FSlider:=TGuiSlider(Place(TGuiSlider, P, 'Main range', 20, 112, 560, 36));
   FSlider.MinValue:=0;
   FSlider.MaxValue:=100;
@@ -1027,6 +1066,8 @@ begin
   Spin.OnValueModified:=SpinValueModified;
   Spin.RepeatDelay:=250;
   Spin.RepeatInterval:=150;
+  FPlots:=TPlotDemo.Create;
+  P.Add(FPlots);
   Spin.Hint:='Hold an arrow to wrap digits. Custom repeat: 250 ms delay, 150 ms interval.';
 end;
 
@@ -1150,7 +1191,9 @@ var
   DesktopTools: TGuiCheckBox;
   I: Integer;
 begin
-  P:=MakePage(5, 'Pages, menus, and command bars', 'Alt+F / F10 opens menus; Ctrl+S logs Save. Right-click this page for context actions.', 1040);
+  P:=MakePage(5, 'Pages, menus, and command bars', 'Alt+F / F10 opens menus; Ctrl+S logs Save. Right-click this page for context actions.', 1650);
+  FWorkspace:=TWorkspaceDemo.Create;
+  P.Add(FWorkspace);
   Menu:=TGuiMenuBar(Place(TGuiMenuBar, P, 'Menu bar', 20, 104, 930, 32));
   FLabMenu:=Menu;
   RootMenu:=Menu.AddMenu('&File');
@@ -1302,7 +1345,7 @@ var
   Overlay: TGuiModalOverlay;
 begin
   P:=MakePage(6, 'Dialogs, modal focus, and rendering layers',
-    'Open a modal; verify background input is blocked; test Enter / Escape and nested modal closure.', 700);
+    'Open a modal; verify background input is blocked; test Enter / Escape and nested modal closure.', 830);
   ButtonAt(P, 'Open modal', 20, 108, 40);
   ButtonAt(P, 'Nested modals', 236, 108, 41);
   ButtonAt(P, 'Open non-modal', 452, 108, 42);
@@ -1336,6 +1379,12 @@ begin
   ButtonAt(P, 'Open movable window', 270, 612, 45);
   ButtonAt(P, 'Titleless window', 520, 612, 46);
   ButtonAt(P, 'Resize only', 770, 612, 47);
+  LabelAt(P, 'Standard prompts use the desktop option above.', 20, 708, 760);
+  ButtonAt(P, 'Information', 20, 748, 80);
+  ButtonAt(P, 'Confirmation', 212, 748, 81);
+  ButtonAt(P, 'Rename', 404, 748, 82);
+  ButtonAt(P, 'Playback rate', 596, 748, 83);
+  ButtonAt(P, 'Export progress', 788, 748, 84);
 end;
 
 procedure TTestLab.BuildRendering;
@@ -1346,7 +1395,10 @@ var
   I: Integer;
 begin
   P:=MakePage(7, 'Rendering, resources, fonts, and theme files',
-    'Inspect clipping, alpha, lines, image fit, and text alignment under all three themes and each font.', 840);
+    'Inspect clipping, alpha, lines, image fit, and text alignment under all three themes and each font.', 1280);
+  if Assigned(FStills) then FTextureDemo:=TTextureDemo.CreateViewer(FHost.Canvas, FStills)
+  else FTextureDemo:=TTextureDemo.CreateViewer(FHost.Canvas, FSceneAtlas);
+  P.Add(FTextureDemo);
   TGuiImage(Place(TGuiImage, P, 'Image', 20, 108, 128, 100)).Texture:=FAtlas;
   for I:=0 to 2 do
   begin
@@ -1377,7 +1429,9 @@ var
   Scroll: TGuiScrollBox;
 begin
   P:=MakePage(8, 'Dynamic ownership, focus, and stress',
-    'Create / clear controls repeatedly, focus a generated item, then remove it. Inspect log and timing.', 740);
+    'Create / clear controls repeatedly, focus a generated item, then remove it. Inspect log and timing.', 1330);
+  FInspectorDemo:=TInspectorDemo.CreateDemo(FHost, FResources);
+  P.Add(FInspectorDemo);
   FCount:=TGuiSpinEdit(Place(TGuiSpinEdit, P, 'Generated count', 20, 104, 170, 36));
   FCount.MinValue:=1;
   FCount.MaxValue:=1000;
@@ -1388,15 +1442,19 @@ begin
   ButtonAt(P, 'Focus then remove', 652, 104, 62);
   ButtonAt(P, 'Window 1000 x 760', 20, 160, 63);
   ButtonAt(P, 'Window 1280 x 900', 236, 160, 64);
+  ButtonAt(P, 'Refresh panel', 452, 160, 65).Hint:='Change the count and refresh. The draft and toggle survive.';
   Scroll:=TGuiScrollBox(Place(TGuiScrollBox, P, 'Generated scroll area', 20, 226, 936, 300));
   FDynamic:=TGuiGridPanel(Place(TGuiGridPanel, Scroll, 'Generated grid', 0, 0, 900, 10));
+  FBuilder:=TGuiBuilder.Create(FDynamic);
   FDynamic.Columns:=4;
   FDynamic.CellWidth:=210;
   FDynamic.CellHeight:=42;
   FDynamic.ColumnSpacing:=8;
   FDynamic.RowSpacing:=8;
-  LabelAt(P, 'Actions are deferred until event dispatch ends, so the harness does not free the event sender.', 20, 564);
-  LabelAt(P, 'Stress is bounded to 1,000 controls. Rendering timings are observational, not performance assertions.', 20, 608);
+  FFrameTiming:=LabelAt(P, 'Sampling frame times...', 20, 544, 970);
+  FFrameCounts:=LabelAt(P, '', 20, 574, 970);
+  FFrameResources:=LabelAt(P, '', 20, 604, 970);
+  LabelAt(P, 'CPU timings include nested work. Memory estimates cover text and detached windows.', 20, 646).StyleClass:='Muted';
 end;
 
 procedure TTestLab.BuildChecks;
@@ -1666,6 +1724,7 @@ begin
     FPages[I].Visible:=I = AIndex;
   end;
   FCurrentPage:=AIndex;
+  if AIndex <> 8 then FInspectorDemo.Activate(False);
   if AIndex = 27 then FMatrixDemo.RestartTicker;
   FNavigation.SelectedIndex:=AIndex;
   Lines:=PAGE_NAMES[AIndex] + '     /     ' + FManual[AIndex] + #10;
@@ -1711,6 +1770,7 @@ begin
     22: Lines:=Lines + 'Select spans' + #10 + 'Follow link' + #10 + 'Fold a block' + #10 + 'Indent lines';
     23: Lines:=Lines + 'Drag diamonds' + #10 + 'Scrub timeline' + #10 + 'Change interpolation' + #10 + 'Move curve point';
     24: Lines:=Lines + 'Seek / select' + #10 + 'Add markers' + #10 + 'Zoom / pan' + #10 + 'Centre balance';
+    28: Lines:=Lines + 'Drag width slider' + #10 + 'Try all three modes' + #10 + 'Save and revert' + #10 + 'Alt, H, 1, Enter';
     27: Lines:=Lines + 'Edit the sign' + #10 + 'Change shape and glow' + #10 + 'Scroll a long message' + #10 + 'Test every LED';
     26: Lines:=Lines + 'Send / Enter' + #10 + 'Insert emoji' + #10 + 'Select / copy' + #10 + 'Scroll up / simulate reply';
     25: Lines:=Lines + 'Move puck' + #10 + 'Snap X / Y' + #10 + 'Edit gradient' + #10 + 'Set opacity';
@@ -1725,6 +1785,9 @@ begin
   case FThemeSelect.SelectedIndex of
     1: Result:=GuiReactorTheme;
     2: Result:=GuiStudioTheme;
+    3: Result:=GuiWin11LightTheme;
+    4: Result:=GuiWin11DarkTheme;
+    5: Result:=GuiResolveWin11Theme(gwmSystem, SDL_GetSystemTheme);
   end;
 end;
 
@@ -1754,20 +1817,12 @@ begin
   if FFontSelect.SelectedIndex <= 0 then
   begin
     if FThemeSelect.SelectedIndex = 2 then FFonts.DefaultFont:=FFonts.FindFont('inspector')
+    else if FThemeSelect.SelectedIndex >= 3 then FFonts.DefaultFont:=FFonts.FindFont('chat-body')
     else FFonts.DefaultFont:=FFonts.FindFont('body');
   end else
     FFonts.DefaultFont:=FFonts.FindFont(FFontSelect.Items[FFontSelect.SelectedIndex]);
-  for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do
-  begin
-    GuiApplyTheme(FHost.Context.Layers[Layer], Theme);
-    if Layer <> glkWorld then
-    begin
-      FHost.Context.Layers[Layer].BackgroundColor:=GuiColor(0, 0, 0, 0);
-      FHost.Context.Layers[Layer].BorderColor:=GuiColor(0, 0, 0, 0);
-    end;
-    Skin(FHost.Context.Layers[Layer]);
-  end;
-  if Assigned(FToolWindow) AND FToolWindow.DesktopFloating then GuiApplyTheme(FToolWindow, Theme);
+  FHost.ApplyTheme(Theme);
+  for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do Skin(FHost.Context.Layers[Layer]);
   S:=FNavigation.Style;
   S.SelectionIndicatorWidth:=3;
   S.CornerRadius:=4;
@@ -1781,6 +1836,9 @@ begin
   S:=FLog.Style;
   S.TextColor:=GuiMixColor(Theme.Text, Theme.MutedText, 0.4);
   FLog.Style:=S;
+  if FThemeSelect.SelectedIndex = 5 then
+    FInspectorDemo.ResetTheme(Theme, 3 + Ord(SDL_GetSystemTheme = SDL_SYSTEM_THEME_DARK))
+  else FInspectorDemo.ResetTheme(Theme, FThemeSelect.SelectedIndex);
   Log('Theme applied.');
 end;
 
@@ -1791,6 +1849,31 @@ begin
   Dialog:=TGuiDialog(Sender.Parent.Parent);
   if Dialog.DesktopFloating then Dialog.ReturnToWorkspace
   else if NOT Dialog.FloatOnDesktop then Log('Desktop window unavailable.');
+end;
+
+function TTestLab.OpenPrompt(AKind: Integer): TGuiDialog;
+var Overlay: TGuiModalOverlay;
+begin
+  Result:=CreateLabPrompt(AKind);
+  Result.OnClose:=DialogClosed;
+  Overlay:=TGuiModalOverlay.CreateWithDialog(Result);
+  Overlay.Bounds:=FHost.Context.Root.Bounds;
+  Overlay.Anchors:=[ganLeft, ganTop, ganRight, ganBottom];
+  FHost.Context.ShowModal(Overlay);
+  ApplyTheme;
+  FHost.Context.UpdateLayout;
+  Result.Activate;
+  if Result IS TGuiInputDialog then FHost.Context.SetFocus(TGuiInputDialog(Result).Edit);
+  if Result IS TGuiProgressDialog then
+  begin
+    FJob:=TGuiProgressDialog(Result);
+    FJobStart:=TThread.GetTickCount64;
+  end;
+  if FDesktopDialogs.Checked then
+  begin
+    Result.FloatScope:=gtfsDesktop;
+    if NOT Result.FloatOnDesktop then Log('Desktop unavailable. Showing prompt in the workspace.');
+  end;
 end;
 
 procedure TTestLab.OpenDialog(AModal, ANested: Boolean; AMode: TGuiDialogWindowMode);
@@ -1858,6 +1941,9 @@ procedure TTestLab.DialogClosed(Sender: TGuiControl);
 var
   Closed: TGuiControl;
 begin
+  if Sender = FJob then FJob:=nil;
+  if (Sender IS TGuiInputDialog) AND (TGuiDialog(Sender).ModalResult = gmrOk) then
+    Log('Accepted ' + TGuiInputDialog(Sender).Edit.Text);
   Log('Dialog result=' + IntToStr(Ord(TGuiDialog(Sender).ModalResult)));
   if Sender.Parent IS TGuiModalOverlay then
   begin
@@ -1880,9 +1966,12 @@ var
   C: TGuiControl;
   CompositionEvent: TGuiEvent;
   {$IFNDEF FPC}
+  XmlModel: TGuiPropertyModel;
+  XmlBindings: TGuiBindings;
   Loader: TGuiXmlLoader;
   XmlTab: TGuiTabControl;
   XmlBar: TGuiToolBar;
+  XmlDialog: TGuiDialog;
   procedure RejectTabXml(const Xml,Description: String);
   var Rejected: Boolean;
   Control: TGuiControl;
@@ -1951,6 +2040,7 @@ begin
     30: FAnimate:=NOT FAnimate;
     31: FSlider.Value:=FSlider.MinValue;
     32: FSlider.Value:=FSlider.MaxValue;
+    80..84: OpenPrompt(AAction);
     40: OpenDialog(True, False);
     41: OpenDialog(True, True);
     42: OpenDialog(False, False);
@@ -2027,6 +2117,23 @@ begin
     end;
     63: SDL_SetWindowSize(FWindow, 1000, 760);
     64: SDL_SetWindowSize(FWindow, 1280, 900);
+    65:
+    begin
+      if NOT Assigned(FBuilder.Find('draft')) then FDynamic.Clear;
+      FBuilder.BeginUpdate;
+      try
+        FBuilder.Edit('draft', 'Type here, then refresh', GuiRect(0, 0, 180, 34));
+        FBuilder.CheckBox('visible', 'Visible', True, GuiRect(0, 0, 180, 34), Changed);
+        for I:=1 to FCount.Value do
+          FBuilder.Button('slot' + IntToStr(I), 'Slot ' + IntToStr(I), GuiRect(0, 0, 176, 34), Changed);
+      except
+        FBuilder.CancelUpdate;
+        raise;
+      end;
+      FBuilder.EndUpdate;
+      GuiApplyTheme(FDynamic, CurrentTheme);
+      Log('Refreshed panel. Edit the draft, change the count and refresh again.');
+    end;
     70:
     begin
       {$IFDEF FPC}
@@ -2149,6 +2256,16 @@ begin
         finally
           C.Free;
         end;
+        C:=Loader.LoadFromString('<listview editable="true" frozenRows="1" frozenColumns="1"><column id="name" caption="Name"/>' +
+          '<column caption="Rating" visible="false"/><row c0="Beach" c1="5"/></listview>');
+        try
+          Check(TGuiListView(C).Editable AND (TGuiListView(C).ColumnLayout.ID[0] = 'name') AND
+            (TGuiListView(C).ColumnLayout.FrozenRows = 1) AND NOT TGuiListView(C).ColumnLayout.Visible[1] AND
+            (TGuiListView(C).CellText[0, 0] = 'Beach'), 'XML restores keyed columns and editable list view rows');
+        finally
+          C.Free;
+        end;
+        RejectTabXml('<datagrid><column id="a"/><column id="a"/></datagrid>', 'XML rejects duplicate column IDs');
         RejectTabXml('<datagrid><column type="date"/></datagrid>', 'XML rejects unrecognised column types');
         RejectTabXml('<datagrid><column type="integer"/><row c0="bad"/></datagrid>', 'XML rejects mistyped cells');
         C:=Loader.LoadFromString('<hotkeyedit key="112" ctrl="true" shift="true"/>');
@@ -2329,6 +2446,31 @@ begin
         end;
         RejectTabXml('<searchedit searchDelay="-1"/>', 'Search delay must be nonnegative');
         RejectTabXml('<searchedit dropDownCount="0"/>', 'Search requires a positive popup row count');
+        C:=Loader.LoadFromString('<dockspace selected="view" floatScope="desktop" headerHeight="28">' +
+          '<document id="view" caption="Viewer" modified="true"><edit text="Draft"/></document>' +
+          '<document id="tools" target="view" position="right" share="0.3" autoHide="right" minWidth="155"/></dockspace>');
+        try
+          Check((C IS TGuiDockSpace) AND (TGuiDockSpace(C).SelectedID = 'view') AND (TGuiDockSpace(C).FloatScope = gtfsDesktop) AND
+            (TGuiDockSpace(C).HeaderHeight = 28) AND TGuiDockSpace(C).Modified['view'] AND
+            (TGuiEdit(TGuiDockSpace(C).Windows['view'].ClientPanel.Children[0]).Text = 'Draft') AND
+            (TGuiDockSpace(C).Panels['tools'].Mode = gdmAutoHide) AND (TGuiDockSpace(C).Panels['tools'].Minimum.Width = 155),
+            'XML creates document controls, splits and auto-hidden tools');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<documenttabs><document id="a"/><document id="b" visible="false"/></documenttabs>');
+        try
+          Check((C IS TGuiDocumentTabs) AND (TGuiDocumentTabs(C).Count = 2) AND (TGuiDocumentTabs(C).SelectedID = 'a'),
+            'XML creates a document strip with a closed tab');
+        finally
+          C.Free;
+        end;
+        RejectTabXml('<dockspace><document id="a"/><document id="a"/></dockspace>', 'XML rejects duplicate panels');
+        RejectTabXml('<dockspace><document id="a" target="other"/></dockspace>', 'XML rejects unknown targets');
+        RejectTabXml('<dockspace><document id="a" share="1"/></dockspace>', 'XML rejects invalid split ratios');
+        RejectTabXml('<dockspace><document id="a" autoHide="center"/></dockspace>', 'XML rejects invalid auto-hide edge');
+        RejectTabXml('<documenttabs><document id="a" position="left"/></documenttabs>', 'XML rejects split in tab strip');
+        RejectTabXml('<documenttabs><edit/></documenttabs>', 'XML requires document wrappers');
         C:=Loader.LoadFromString('<propertyinspector labelWidth="74" rowHeight="26"><expander caption="Layer">' +
           '<numericedit name="x" label="Left" value="10" defaultValue="3"/><edit name="caption" text="Hello"/><toggleswitch name="visible" checked="true"/>' +
           '<segmentedbutton name="mode" items="Fit|Fill" selectedIndex="1"/><colorpicker name="fill" selectedColor="#AB1234"/>' +
@@ -2341,6 +2483,22 @@ begin
             (TGuiColorPicker(TGuiPropertyInspector(C).FindEditor('fill')).SelectedColor.R = $AB), 'XML binds five property editor types');
           TGuiPropertyInspector(C).ResetProperty('x');
           Check(TGuiNumericEdit(TGuiPropertyInspector(C).FindEditor('x')).Value = 3, 'XML inspector respects explicit numeric reset defaults');
+          XmlModel:=TGuiPropertyModel.Create;
+          try
+            XmlModel.AddNumber('x', 'Position', 16, -100, 100, 0);
+            XmlBindings:=TGuiBindings.Create(XmlModel);
+            try
+              XmlBindings.Bind('x', TGuiPropertyInspector(C).FindEditor('x'));
+              TGuiNumericEdit(TGuiPropertyInspector(C).FindEditor('x')).Value:=24;
+              Check(XmlModel['x'].Value.Number = 24, 'A loaded XML editor writes to a bound property');
+              TGuiPropertyInspector(C).ResetProperty('x');
+              Check(XmlModel['x'].Value.Number = 16, 'A bound XML editor uses the current model default');
+            finally
+              XmlBindings.Free;
+            end;
+          finally
+            XmlModel.Free;
+          end;
         finally
           C.Free;
         end;
@@ -2385,6 +2543,77 @@ begin
         finally
           C.Free;
         end;
+        C:=Loader.LoadFromString('<transformedit translateX="2" rotation="-10" scaleX="2" scaleY="3" linkedScale="false"/>');
+        try
+          Check((TGuiTransformEdit(C).Translation[0] = 2) AND (TGuiTransformEdit(C).Rotation.Value = 350) AND
+            (TGuiTransformEdit(C).Scale[1] = 3) AND NOT TGuiTransformEdit(C).LinkedScale, 'XML transform components');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<statusindicator state="busy" caption="Cache">' +
+          '<richtooltip caption="Building" shortcut="Enter"><span text="Details"/></richtooltip></statusindicator>');
+        try
+          Check((TGuiStatusIndicator(C).State = gisBusy) AND (TGuiRichToolTip(C.Children[0]).Shortcut = 'Enter') AND
+            (TGuiRichToolTip(C.Children[0]).PlainText = 'Details'), 'XML status and rich help');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<messagedialog title="Save" message="Continue?" confirmation="true" floatScope="desktop"/>');
+        try
+          Check(TGuiMessageDialog(C).Confirmation AND (TGuiDialog(C).Title = 'Save') AND (TGuiDialog(C).FloatScope = gtfsDesktop),
+            'XML message dialog');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<inputdialog value="42" minValue="1" maxValue="50"/>');
+        try
+          Check(TGuiInputDialog(C).Validate AND (TGuiInputDialog(C).Number = 42), 'XML input dialog range');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<progressdialog marquee="true"/>');
+        try
+          Check(TGuiProgressDialog(C).Progress.Marquee, 'XML progress dialog marquee');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<textureviewer channel="alpha" showGrid="false"/>');
+        try
+          Check((TGuiTextureViewer(C).Channel = gtcAlpha) AND NOT TGuiTextureViewer(C).ShowGrid, 'XML viewer channel and grid');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<console commands="clear|render" historyLimit="2"/>');
+        try
+          Check((TGuiConsole(C).Commands.Count = 2) AND (TGuiConsole(C).HistoryLimit = 2), 'XML console commands');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<logview paused="true" capacity="20" filter="warning"/>');
+        try
+          Check(TGuiLogView(C).Paused AND (TGuiLogView(C).Capacity = 20) AND (TGuiLogView(C).Filter = 'warning'), 'XML log view');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<plot history="2" samples="1,2.5,3" minValue="0" maxValue="5"/>');
+        try
+          Check((TGuiPlot(C).Samples[0, 0] = 2.5) AND NOT TGuiPlot(C).AutoRange, 'XML plot history and range');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<angleedit value="370"/>');
+        try
+          Check(TGuiAngleEdit(C).Value = 10, 'XML angle preserves wrapping defaults');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<vectoredit dimensions="4" z="7" w="2"/>');
+        try
+          Check((TGuiVectorEdit(C)[2] = 7) AND (TGuiVectorEdit(C)[3] = 2), 'XML vector components');
+        finally
+          C.Free;
+        end;
+        RejectTabXml('<vectoredit dimensions="5"/>', 'XML rejects invalid dimensions');
         RejectTabXml('<numericedit increment="0"/>', 'XML rejects zero numeric increments');
         RejectTabXml('<numericedit decimals="13"/>', 'XML rejects excessive numeric precision');
         RejectTabXml('<numericedit value="invalid"/>', 'XML rejects malformed numeric input');
@@ -2674,6 +2903,12 @@ begin
           (TGuiButton(FXmlParent.Children[0].Children[23]).PressAndHoldInterval=950),
           'XML configures button repeat timing');
         RejectTabXml('<button pressAndHoldInterval="0"/>','XML rejects zero button hold interval');
+        XmlDialog:=TGuiDialog(Loader.LoadFromString('<dialog desktopOnDemand="true"/>'));
+        try
+          Check(XmlDialog.DesktopOnDemand, 'XML enables on-demand desktop presentation');
+        finally
+          XmlDialog.Free;
+        end;
         XmlBar:=TGuiToolBar(Loader.LoadFromString(
           '<toolbar width="200" height="120" orientation="vertical" spacing="7" autoSizeToContent="false">' +
           '<speedbutton width="60" height="24"/><separator width="80" height="3" orientation="horizontal" thickness="2"/>' +
@@ -2791,6 +3026,7 @@ end;
 
 procedure TTestLab.RunChecks;
 var
+  Prompt: TGuiDialog;
   Names: TStringList;
   I: Integer;
   Layer: TGuiLayerKind;
@@ -2800,6 +3036,16 @@ begin
   FReport.Clear;
   FResults.ClearLines;
   FCoverage.Clear;
+  { These dialogs are created on demand by the page actions. }
+  for I:=80 to 84 do
+  begin
+    Prompt:=CreateLabPrompt(I);
+    try
+      CollectCoverage(Prompt);
+    finally
+      Prompt.Free;
+    end;
+  end;
   for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do CollectCoverage(FHost.Context.Layers[Layer]);
   Names:=TStringList.Create;
   try
@@ -2849,6 +3095,9 @@ end;
 procedure TTestLab.Render;
 var Started: UInt64;
 begin
+  if FCurrentPage = 10 then FTransform.UpdateCommands;
+  FHost.Profiling:=FCurrentPage = 8;
+  if FHost.Profiling then FInspectorDemo.Activate(FPages[8].ScrollY + FPages[8].Bounds.Height > FInspectorDemo.Bounds.Top);
   Started:=SDL_GetPerformanceCounter;
   SDL_SetRenderDrawColor(FRenderer, 15, 18, 23, 255);
   SDL_RenderClear(FRenderer);
@@ -2860,6 +3109,7 @@ procedure TTestLab.Tick;
 var
   NowTime: UInt64;
   Focus, Hover, Capture: String;
+  Stats: TGuiFrameStats;
 begin
   while FClosedDialogs.Count > 0 do
   begin
@@ -2867,12 +3117,27 @@ begin
     FClosedDialogs.Delete(0);
   end;
   NowTime:=TThread.GetTickCount64;
+  if Assigned(FJob) then UpdateLabProgress(FJob, NowTime - FJobStart);
   FMixer.UpdateDemo(NowTime);
   FCurves.Tick(NowTime);
+  if (FCurrentPage = 3) AND FAnimate then FPlots.Tick(NowTime);
   FTimelineDemo.SyncView;
   if FAnimate then FScope.SweepAngle:=((NowTime - FStarted) MOD 6000) * 0.06;
   if NowTime - FLastStatus < 250 then Exit;
   FLastStatus:=NowTime;
+  if (FCurrentPage = 8) AND FHost.Profiling then
+  begin
+    FInspectorDemo.Refresh;
+    Stats:=FHost.FrameStats;
+    FFrameTiming.Caption:=Format('Frame %.2f ms    Layout %.2f    Paint %.2f    Raster %.2f    Submit %.2f    Transfer %.2f',
+      [Stats.TimeNS[grpFrame] / 1E6, Stats.TimeNS[grpLayout] / 1E6, Stats.TimeNS[grpPaint] / 1E6,
+       Stats.TimeNS[grpRaster] / 1E6, Stats.TimeNS[grpSubmit] / 1E6, Stats.TimeNS[grpTransfer] / 1E6]);
+    FFrameCounts.Caption:=Format('%d controls    %d layout passes    %d primitives    %d batches    %d uploads    %d readbacks',
+      [Stats.ControlCount, Stats.LayoutPasses, Stats.Primitives, Stats.Batches, Stats.Uploads, Stats.Readbacks]);
+    FFrameResources.Caption:=Format('%d text textures    %d hits    %d misses    %d evictions    %.2f MiB resident    %.2f MiB peak',
+      [Stats.TextTextures, Stats.CacheHits, Stats.CacheMisses, Stats.Evictions,
+       (Stats.TextureBytes + Stats.SurfaceBytes) / 1048576, Stats.PeakBytes / 1048576]);
+  end;
   Focus:='none';
   Hover:='none';
   Capture:='none';
@@ -2897,6 +3162,7 @@ var
   Event: TSDL_Event;
   MenuEvent: TGuiEvent;
   WindowA, WindowB: TGuiDialog;
+  Draft: TGuiEdit;
   SavedTooltipDelay: Cardinal;
   I, J, ActionCode: Integer;
   SelfTest: Boolean;
@@ -3084,10 +3350,17 @@ var
     ClickAt(R.Left + R.Width * 0.75, R.Top + 14);
     G:=FGridDemo.VirtualGrid;
     Before:=FGridDemo.Reads;
-    G.SelectCell(999999, 1);
+    G.SelectCell(999999, 99);
     Render;
     Check(G.Visible AND (G.SelectedRow = 999999) AND (FGridDemo.Reads > Before) AND (FGridDemo.Reads - Before < 110),
       'Render final viewport of a million records with fewer than 110 cell reads');
+    Check((G.ColumnCount = 100) AND (G.ColumnLayout.ScrollX > 0) AND (G.CellRect(0, 0).Left = G.CellRect(-1, 0).Left),
+      'Horizontal scroll keeps the ID column aligned');
+    FGridDemo.Paged.Checked:=True;
+    Render;
+    Check(Assigned(G.Pages) AND (G.Pages.PageCount > 0) AND (G.Cells[0, 0] = 'Loading...'), 'Grid queues delayed pages on demand');
+    FGridDemo.Paged.Checked:=False;
+    Check(NOT Assigned(G.Pages), 'Switching data sources cancels pending pages');
     ClickAt(R.Left + R.Width * 0.25, R.Top + 14);
     Render;
   end;
@@ -3526,6 +3799,11 @@ var
     Key.key.key:=$40000051;
     FHost.ProcessEvent(Key);
     Check(List.SelectedIndex = 5, 'Down moves one row within the current thumbnail layout');
+    Key.key.mod_:=SDL_KMOD_LSHIFT;
+    Key.key.key:=$4000004F;
+    FHost.ProcessEvent(Key);
+    Check((List.Selection.Count = 2) AND List.IsSelected(5) AND List.IsSelected(6), 'Gallery extends a keyed selection');
+    Key.key.mod_:=0;
     Key.key.key:=$4000004D;
     FHost.ProcessEvent(Key);
     Check((List.SelectedIndex = 15) AND (List.ScrollY > 0), 'End reveals the last still');
@@ -3572,6 +3850,7 @@ var
     Check((List.Count = 0) AND (List.ScrollY = 0) AND (List.MaxScrollY = 0), 'Clearing a thumbnail list resets the viewport');
     ClickAt(R.Left - 60, R.Top + 14);
     List.SelectedIndex:=5;
+    List.Selection.Select(List[5].Caption);
   end;
   procedure CheckNumericEdit;
   var
@@ -3724,13 +4003,96 @@ begin
         Check(FCurrentPage = I, 'Navigate by SDL mouse event: ' + PAGE_NAMES[I]);
         Render;
         Check(SDL_RenderPresent(FRenderer), 'Render ' + PAGE_NAMES[I] + ' theme ' + IntToStr(J));
+        if I = 0 then
+        begin
+          FPages[0].ScrollY:=FPages[0].MaxScrollY;
+          Render;
+          SavedTooltipDelay:=FHost.Context.TooltipDelay;
+          FHost.Context.TooltipDelay:=0;
+          Check(FFeedback.Exercise(FHost.Context), 'Status transition and illustrated help target');
+          Render;
+          Check(FFeedback.Tip.LastBounds.Width > 0, 'Illustrated help visible');
+          if CaptureDir <> '' then CaptureFrame(Format('feedback-theme-%d', [J]));
+          FHost.Context.TooltipDelay:=SavedTooltipDelay;
+          FHost.Context.CancelInput;
+          FPages[0].ScrollY:=0;
+          Render;
+        end;
         if I = 1 then CheckEmojiPicker;
         if I = 2 then CheckRowDrag;
-        if I = 6 then CheckNotifications;
+        if I = 5 then
+        begin
+          FPages[5].ScrollY:=1040;
+          Render;
+          Check(FWorkspace.Exercise, 'Switch layouts, reveal cues and reopen a nested document');
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('docking-theme-%d', [J]));
+          FHost.Context.CancelInput;
+          FPages[5].ScrollY:=0;
+          Render;
+        end;
+        if I = 6 then
+        begin
+          CheckNotifications;
+          WindowA:=OpenPrompt(81);
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('confirmation-theme-%d', [J]));
+          WindowA.ExecuteCancel;
+          Check(WindowA.ModalResult = gmrNo, 'Confirmation declines');
+          WindowA:=OpenPrompt(83);
+          TGuiInputDialog(WindowA).Edit.Text:='0';
+          WindowA.ExecuteDefault;
+          Check(WindowA.Visible AND (TGuiInputDialog(WindowA).ErrorText <> ''), 'Prompt rejects invalid speed');
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('input-dialog-theme-%d', [J]));
+          WindowA.ExecuteCancel;
+          WindowA:=OpenPrompt(84);
+          UpdateLabProgress(FJob, 3600);
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('progress-dialog-theme-%d', [J]));
+          WindowA.ExecuteCancel;
+          UpdateLabProgress(FJob, 3700);
+          Check((FJob = nil) AND (WindowA.ModalResult = gmrCancel), 'Prompt cancellation acknowledged');
+          Render;
+        end;
+        if I = 7 then
+        begin
+          FPages[7].ScrollY:=FPages[7].MaxScrollY;
+          Render;
+          Check(FTextureDemo.Exercise, 'Texture inspection and zoom anchor');
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('texture-theme-%d', [J]));
+          FPages[7].ScrollY:=0;
+          Render;
+        end;
+        if I = 8 then Check(FHost.Profiling AND NOT Assigned(FHost.Context.Observer) AND (FHost.FrameStats.Batches > 0) AND (FHost.FrameStats.TextTextures > 0),
+          'Stress page collects frame statistics');
+        if I = 8 then
+        begin
+          FPages[8].ScrollY:=716;
+          Render;
+          Render;
+          Check(FInspectorDemo.Exercise, 'Pick clipped label, trace shortcut, inspect control cost and browse texture and font metadata');
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('devtools-theme-%d', [J]));
+          FHost.Context.CancelInput;
+          FPages[8].ScrollY:=0;
+          Render;
+        end;
+        if I = 9 then Check(NOT FHost.Profiling AND NOT Assigned(FHost.Context.Observer), 'Profiling and tools stop on leaving stress page');
         if I = 16 then CheckCurveDemo;
         if I = 17 then CheckNodeDemo;
         if I = 18 then CheckGridDemo;
-        if I = 19 then CheckCommandsDemo;
+        if I = 19 then
+        begin
+          CheckCommandsDemo;
+          FPages[19].ScrollY:=FPages[19].MaxScrollY;
+          Check(FConsoleDemo.Exercise, 'Console Tab completion and severity / message filters');
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('console-theme-%d', [J]));
+          FPages[19].ScrollY:=0;
+          Render;
+        end;
         if I = 20 then CheckFileDemo;
         if I = 21 then CheckPickers;
         if I = 22 then CheckDocuments;
@@ -3738,12 +4100,33 @@ begin
         if I = 24 then CheckAudio;
         if I = 25 then CheckGrading;
         if I = 26 then CheckChat;
+        if I = 3 then
+        begin
+          FPages[3].ScrollY:=FPages[3].MaxScrollY;
+          Check(FPlots.Exercise, 'Stream inspection, constant channels and row trends');
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('plots-theme-%d', [J]));
+          FPages[3].ScrollY:=0;
+          Render;
+        end;
         if I = 10 then
         begin
           CheckExpanders;
           CheckTagChoice;
           CheckNumericEdit;
           CheckClipColor;
+          FPages[10].ScrollY:=500;
+          Render;
+          Check(FTransform.Exercise(FHost.Context), 'Transform bindings, layer switch during drag, removal, undo and grid command');
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('transform-theme-%d', [J]));
+          FPages[10].ScrollY:=FPages[10].MaxScrollY;
+          Check(FAxes.Exercise, 'Linked transform, angle wrap and axis reset');
+          Render;
+          if CaptureDir <> '' then CaptureFrame(Format('axes-theme-%d', [J]));
+          FHost.Context.CancelInput;
+          FPages[10].ScrollY:=0;
+          Render;
         end;
         if I = 11 then CheckMixerAppearance;
         if I = 13 then
@@ -3816,9 +4199,9 @@ begin
             Check(Assigned(FHost.Context.FocusedControl) AND FHost.Context.FocusedControl.FocusVisible,
               'Keyboard navigation exposes focus treatment');
             CaptureFrame(Format('focus-theme-%d', [J]));
-            FPages[0].ScrollY:=10000;
+            FPages[0].ScrollY:=FPages[0].MaxScrollY - 150;
             CaptureFrame(Format('alignment-theme-%d', [J]));
-            FPages[0].ScrollY:=10000;
+            FPages[0].ScrollY:=FPages[0].MaxScrollY - 150;
             CaptureFrame(Format('delay-button-theme-%d',[J]));
             FPages[0].ScrollY:=0;
           end;
@@ -3827,7 +4210,7 @@ begin
             FPages[3].ScrollY:=500;
             CaptureFrame(Format('activity-indicator-theme-%d',[J]));
             CaptureFrame(Format('knob-theme-%d',[J]));
-            FPages[3].ScrollY:=10000;
+            FPages[3].ScrollY:=FPages[3].MaxScrollY - 410;
             CaptureFrame(Format('range-slider-theme-%d',[J]));
             FHost.Context.SetFocus(FRangeSlider);
             FillChar(Event,SizeOf(Event),0);
@@ -3923,6 +4306,17 @@ begin
     ExecuteAction(62);
     ExecuteAction(61);
     Check(FDynamic.ChildCount = 0, 'Clear stress controls');
+    FCount.Value:=4;
+    ExecuteAction(65);
+    Draft:=TGuiEdit(FBuilder.Find('draft'));
+    Draft.Text:='Unsaved layer';
+    FHost.Context.SetFocus(Draft);
+    FCount.Value:=2;
+    ExecuteAction(65);
+    Render;
+    Check((FBuilder.Find('draft') = Draft) AND (Draft.Text = 'Unsaved layer') AND (FHost.Context.FocusedControl = Draft) AND
+      (FDynamic.ChildCount = 4), 'Refreshing the builder panel retains focus and draft while trimming slots');
+    ExecuteAction(61);
     SelectPage(6);
     FDesktopDialogs.Checked:=True;
     OpenDialog(True, True);
@@ -3959,6 +4353,7 @@ begin
       Inc(FEvents);
       if (Event.type_ = SDL_EVENT_QUIT) OR ((Event.type_ = SDL_EVENT_WINDOW_CLOSE_REQUESTED) AND
         (Event.window.windowID = SDL_GetWindowID(FWindow))) then FRunning:=False
+      else if (Event.type_ = SDL_EVENT_SYSTEM_THEME_CHANGED) AND (FThemeSelect.SelectedIndex = 5) then ApplyTheme
       else FHost.ProcessEvent(Event);
     end;
     if FPending <> 0 then

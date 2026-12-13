@@ -239,7 +239,7 @@ begin
     Cell:=ReadCell(AIndex, Column);
     ACanvas.PushClipRect(R);
     try
-      PaintCell(ACanvas, R, Column, Cell, AIndex = SelectedIndex);
+      PaintCell(ACanvas, R, Column, Cell, IsSelected(AIndex));
       if (AIndex = SelectedIndex) AND Focused AND FocusVisible AND (Column.ID = FKeyColumnID) AND Column.Clickable then
         GuiPaintFocusIndicator(ACanvas, R, Style);
     finally

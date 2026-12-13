@@ -11,6 +11,12 @@ uses
   PasSDL3.GUI.Controls.Containers,
   PasSDL3.GUI.Controls.Images,
   PasSDL3.GUI.Controls.Text,
+  PasSDL3.GUI.Controls.Transforms,
+  PasSDL3.GUI.Controls.Plots,
+  PasSDL3.GUI.Controls.Console,
+  PasSDL3.GUI.Controls.Textures,
+  PasSDL3.GUI.Controls.Prompts,
+  PasSDL3.GUI.Controls.Feedback,
   PasSDL3.GUI.Controls.Numeric,
   PasSDL3.GUI.Controls.Notifications,
   PasSDL3.GUI.Controls.Timecode,
@@ -48,8 +54,11 @@ uses
   PasSDL3.GUI.Controls.Designer,
   PasSDL3.GUI.Controls.Pages,
   PasSDL3.GUI.Controls.Menus,
+  PasSDL3.GUI.Controls.TitleBar, PasSDL3.GUI.Controls.Ribbon,
   PasSDL3.GUI.Controls.Bars,
   PasSDL3.GUI.Controls.Dialogs,
+  PasSDL3.GUI.Data.Pages, PasSDL3.GUI.Data, PasSDL3.GUI.Selection, PasSDL3.GUI.Columns,
+  PasSDL3.GUI.Docking.Model, PasSDL3.GUI.Docking.Workspaces, PasSDL3.GUI.Controls.Docking,
   PasSDL3.GUI.Context;
 
 type
@@ -95,6 +104,9 @@ type
   TGuiDragData = PasSDL3.GUI.Controls.Base.TGuiDragData;
   TGuiPrepareDragEvent = PasSDL3.GUI.Controls.Base.TGuiPrepareDragEvent;
   TGuiDragOverEvent = PasSDL3.GUI.Controls.Base.TGuiDragOverEvent;
+  TGuiFilePaths = PasSDL3.GUI.Controls.Base.TGuiFilePaths;
+  TGuiFileDropEvent = PasSDL3.GUI.Controls.Base.TGuiFileDropEvent;
+  TGuiFileOverEvent = PasSDL3.GUI.Controls.Base.TGuiFileOverEvent;
   TGuiDragDropEvent = PasSDL3.GUI.Controls.Base.TGuiDragDropEvent;
   TGuiDragEndEvent = PasSDL3.GUI.Controls.Base.TGuiDragEndEvent;
   TGuiFocusChangedEvent = PasSDL3.GUI.Controls.Base.TGuiFocusChangedEvent;
@@ -119,6 +131,25 @@ type
   TGuiColorPicker = PasSDL3.GUI.Controls.Colors.TGuiColorPicker;
   TGuiMemo = PasSDL3.GUI.Controls.Text.TGuiMemo;
   TGuiSpinEdit = PasSDL3.GUI.Controls.Text.TGuiSpinEdit;
+  TGuiVectorEdit = PasSDL3.GUI.Controls.Transforms.TGuiVectorEdit;
+  TGuiTransformEdit = PasSDL3.GUI.Controls.Transforms.TGuiTransformEdit;
+  TGuiAngleEdit = PasSDL3.GUI.Controls.Transforms.TGuiAngleEdit;
+  TGuiPlot = PasSDL3.GUI.Controls.Plots.TGuiPlot;
+  TGuiHistogram = PasSDL3.GUI.Controls.Plots.TGuiHistogram;
+  TGuiSparkline = PasSDL3.GUI.Controls.Plots.TGuiSparkline;
+  TGuiLogLevel = PasSDL3.GUI.Controls.Console.TGuiLogLevel;
+  TGuiConsoleEvent = PasSDL3.GUI.Controls.Console.TGuiConsoleEvent;
+  TGuiConsole = PasSDL3.GUI.Controls.Console.TGuiConsole;
+  TGuiLogView = PasSDL3.GUI.Controls.Console.TGuiLogView;
+  TGuiTextureChannel = PasSDL3.GUI.Controls.Textures.TGuiTextureChannel;
+  TGuiTextureViewer = PasSDL3.GUI.Controls.Textures.TGuiTextureViewer;
+  TGuiInputValidateEvent = PasSDL3.GUI.Controls.Prompts.TGuiInputValidateEvent;
+  TGuiMessageDialog = PasSDL3.GUI.Controls.Prompts.TGuiMessageDialog;
+  TGuiInputDialog = PasSDL3.GUI.Controls.Prompts.TGuiInputDialog;
+  TGuiProgressDialog = PasSDL3.GUI.Controls.Prompts.TGuiProgressDialog;
+  TGuiIndicatorState = PasSDL3.GUI.Controls.Feedback.TGuiIndicatorState;
+  TGuiRichToolTip = PasSDL3.GUI.Controls.Feedback.TGuiRichToolTip;
+  TGuiStatusIndicator = PasSDL3.GUI.Controls.Feedback.TGuiStatusIndicator;
   TGuiNumericEdit = PasSDL3.GUI.Controls.Numeric.TGuiNumericEdit;
   TGuiSearchEdit = PasSDL3.GUI.Controls.Search.TGuiSearchEdit;
   TGuiNotificationCenter = PasSDL3.GUI.Controls.Notifications.TGuiNotificationCenter;
@@ -208,6 +239,14 @@ type
   TGuiTreeNode = PasSDL3.GUI.Controls.Lists.TGuiTreeNode;
   TGuiTreeView = PasSDL3.GUI.Controls.Lists.TGuiTreeView;
   TGuiHeaderControl = PasSDL3.GUI.Controls.Lists.TGuiHeaderControl;
+  IGuiPageRequest = PasSDL3.GUI.Data.Pages.IGuiPageRequest;
+  TGuiPageRequestEvent = PasSDL3.GUI.Data.Pages.TGuiPageRequestEvent;
+  TGuiPageCache = PasSDL3.GUI.Data.Pages.TGuiPageCache;
+  TGuiPageValues = PasSDL3.GUI.Data.Pages.TGuiPageValues;
+  TGuiPageState = PasSDL3.GUI.Data.Pages.TGuiPageState;
+  TGuiGridQueryEvent = PasSDL3.GUI.Controls.DataGrid.TGuiGridQueryEvent;
+  TGuiSortKey = PasSDL3.GUI.Controls.Lists.TGuiSortKey;
+  TGuiSortKeys = PasSDL3.GUI.Controls.Lists.TGuiSortKeys;
   TGuiSortDirection = PasSDL3.GUI.Controls.Lists.TGuiSortDirection;
   TGuiColumnSortKind = PasSDL3.GUI.Controls.Lists.TGuiColumnSortKind;
   TGuiIndexArray = PasSDL3.GUI.Controls.Lists.TGuiIndexArray;
@@ -249,8 +288,34 @@ type
   TGuiToolButton = PasSDL3.GUI.Controls.Bars.TGuiToolButton;
   TGuiToolGlyph = PasSDL3.GUI.Controls.Bars.TGuiToolGlyph;
   TGuiToolFloatScope = PasSDL3.GUI.Controls.Dialogs.TGuiToolFloatScope;
+  TGuiValidateCellEvent = PasSDL3.GUI.Controls.Lists.TGuiValidateCellEvent;
+  TGuiColumnLayout = PasSDL3.GUI.Columns.TGuiColumnLayout;
+  TGuiVirtualItem = PasSDL3.GUI.Data.TGuiVirtualItem;
+  TGuiReadItemEvent = PasSDL3.GUI.Data.TGuiReadItemEvent;
+  TGuiExpandItemEvent = PasSDL3.GUI.Data.TGuiExpandItemEvent;
+  TGuiSelection = PasSDL3.GUI.Selection.TGuiSelection;
+  TGuiItemKeyEvent = PasSDL3.GUI.Selection.TGuiItemKeyEvent;
+  TGuiDocumentTabs = PasSDL3.GUI.Controls.Docking.TGuiDocumentTabs;
+  TGuiDockSpace = PasSDL3.GUI.Controls.Docking.TGuiDockSpace;
+  TGuiDocumentEvent = PasSDL3.GUI.Controls.Docking.TGuiDocumentEvent;
+  TGuiDocumentCloseEvent = PasSDL3.GUI.Controls.Docking.TGuiDocumentCloseEvent;
+  TGuiDockPanel = PasSDL3.GUI.Docking.Model.TGuiDockPanel;
+  TGuiDockNode = PasSDL3.GUI.Docking.Model.TGuiDockNode;
+  TGuiDockLayout = PasSDL3.GUI.Docking.Model.TGuiDockLayout;
+  TGuiDockPosition = PasSDL3.GUI.Docking.Model.TGuiDockPosition;
+  TGuiDockMode = PasSDL3.GUI.Docking.Model.TGuiDockMode;
+  TGuiDockWorkspaces = PasSDL3.GUI.Docking.Workspaces.TGuiDockWorkspaces;
+  TGuiDockDisplays = PasSDL3.GUI.Docking.Workspaces.TGuiDockDisplays;
+  TGuiDockDisplay = PasSDL3.GUI.Docking.Workspaces.TGuiDockDisplay;
   TGuiToolWindow = PasSDL3.GUI.Controls.Dialogs.TGuiToolWindow;
   TGuiDockEdges = PasSDL3.GUI.Controls.Dialogs.TGuiDockEdges;
+  TGuiTitleBar = PasSDL3.GUI.Controls.TitleBar.TGuiTitleBar;
+  TGuiRibbonMode = PasSDL3.GUI.Controls.Ribbon.TGuiRibbonMode;
+  TGuiGroupPresentation = PasSDL3.GUI.Controls.Ribbon.TGuiGroupPresentation;
+  TGuiRibbon = PasSDL3.GUI.Controls.Ribbon.TGuiRibbon;
+  TGuiRibbonTab = PasSDL3.GUI.Controls.Ribbon.TGuiRibbonTab;
+  TGuiRibbonGallery = PasSDL3.GUI.Controls.Ribbon.TGuiRibbonGallery;
+  TGuiRibbonGroup = PasSDL3.GUI.Controls.Ribbon.TGuiRibbonGroup;
   TGuiToolBar = PasSDL3.GUI.Controls.Bars.TGuiToolBar;
   TGuiCommandBar = PasSDL3.GUI.Controls.Bars.TGuiCommandBar;
   TGuiSeparator = PasSDL3.GUI.Controls.Bars.TGuiSeparator;
@@ -345,6 +410,24 @@ const
   gtgGrid = PasSDL3.GUI.Controls.Bars.gtgGrid;
   gtgZoomIn = PasSDL3.GUI.Controls.Bars.gtgZoomIn;
   gtgZoomOut = PasSDL3.GUI.Controls.Bars.gtgZoomOut;
+  grmExpanded = PasSDL3.GUI.Controls.Ribbon.grmExpanded;
+  grmSingleRow = PasSDL3.GUI.Controls.Ribbon.grmSingleRow;
+  grmTabsOnly = PasSDL3.GUI.Controls.Ribbon.grmTabsOnly;
+  ggpFull = PasSDL3.GUI.Controls.Ribbon.ggpFull;
+  ggpNarrow = PasSDL3.GUI.Controls.Ribbon.ggpNarrow;
+  ggpSmall = PasSDL3.GUI.Controls.Ribbon.ggpSmall;
+  ggpCollapsed = PasSDL3.GUI.Controls.Ribbon.ggpCollapsed;
+  ggpOverflow = PasSDL3.GUI.Controls.Ribbon.ggpOverflow;
+  gtgNew = PasSDL3.GUI.Controls.Bars.gtgNew;
+  gtgSave = PasSDL3.GUI.Controls.Bars.gtgSave;
+  gtgUndo = PasSDL3.GUI.Controls.Bars.gtgUndo;
+  gtgRedo = PasSDL3.GUI.Controls.Bars.gtgRedo;
+  gtgFavorite = PasSDL3.GUI.Controls.Bars.gtgFavorite;
+  gtgDelete = PasSDL3.GUI.Controls.Bars.gtgDelete;
+  gtgSearch = PasSDL3.GUI.Controls.Bars.gtgSearch;
+  gtgPaste = PasSDL3.GUI.Controls.Bars.gtgPaste;
+  gtgCopy = PasSDL3.GUI.Controls.Bars.gtgCopy;
+  gtgCut = PasSDL3.GUI.Controls.Bars.gtgCut;
   gdeRectangle = PasSDL3.GUI.Controls.Designer.gdeRectangle;
   gdeText = PasSDL3.GUI.Controls.Designer.gdeText;
   gdeImage = PasSDL3.GUI.Controls.Designer.gdeImage;
@@ -407,6 +490,10 @@ const
   gicBadge = PasSDL3.GUI.Controls.ImageList.gicBadge;
   gwwEnabled = PasSDL3.GUI.Controls.Lists.gwwEnabled;
   gwwDisabled = PasSDL3.GUI.Controls.Lists.gwwDisabled;
+  gpsLoading = PasSDL3.GUI.Data.Pages.gpsLoading;
+  gpsReady = PasSDL3.GUI.Data.Pages.gpsReady;
+  gpsError = PasSDL3.GUI.Data.Pages.gpsError;
+  gpsCancelled = PasSDL3.GUI.Data.Pages.gpsCancelled;
   gsdAscending = PasSDL3.GUI.Controls.Lists.gsdAscending;
   gsdDescending = PasSDL3.GUI.Controls.Lists.gsdDescending;
   gcskText = PasSDL3.GUI.Controls.Lists.gcskText;
@@ -437,6 +524,29 @@ const
   gmrYes = PasSDL3.GUI.Controls.Dialogs.gmrYes;
   gmrNo = PasSDL3.GUI.Controls.Dialogs.gmrNo;
   gmrCustom = PasSDL3.GUI.Controls.Dialogs.gmrCustom;
+  gllDebug = PasSDL3.GUI.Controls.Console.gllDebug;
+  gllInfo = PasSDL3.GUI.Controls.Console.gllInfo;
+  gllWarning = PasSDL3.GUI.Controls.Console.gllWarning;
+  gllError = PasSDL3.GUI.Controls.Console.gllError;
+  gtcRGBA = PasSDL3.GUI.Controls.Textures.gtcRGBA;
+  gtcRed = PasSDL3.GUI.Controls.Textures.gtcRed;
+  gtcGreen = PasSDL3.GUI.Controls.Textures.gtcGreen;
+  gtcBlue = PasSDL3.GUI.Controls.Textures.gtcBlue;
+  gtcAlpha = PasSDL3.GUI.Controls.Textures.gtcAlpha;
+  gisOffline = PasSDL3.GUI.Controls.Feedback.gisOffline;
+  gisReady = PasSDL3.GUI.Controls.Feedback.gisReady;
+  gisBusy = PasSDL3.GUI.Controls.Feedback.gisBusy;
+  gisWarning = PasSDL3.GUI.Controls.Feedback.gisWarning;
+  gisError = PasSDL3.GUI.Controls.Feedback.gisError;
+  gdpCenter = PasSDL3.GUI.Docking.Model.gdpCenter;
+  gdpLeft = PasSDL3.GUI.Docking.Model.gdpLeft;
+  gdpRight = PasSDL3.GUI.Docking.Model.gdpRight;
+  gdpTop = PasSDL3.GUI.Docking.Model.gdpTop;
+  gdpBottom = PasSDL3.GUI.Docking.Model.gdpBottom;
+  gdmDocked = PasSDL3.GUI.Docking.Model.gdmDocked;
+  gdmDesktop = PasSDL3.GUI.Docking.Model.gdmDesktop;
+  gdmFloating = PasSDL3.GUI.Docking.Model.gdmFloating;
+  gdmAutoHide = PasSDL3.GUI.Docking.Model.gdmAutoHide;
   gdwmEmbedded = PasSDL3.GUI.Controls.Dialogs.gdwmEmbedded;
   gdwmFixed = PasSDL3.GUI.Controls.Dialogs.gdwmFixed;
   gdwmMovable = PasSDL3.GUI.Controls.Dialogs.gdwmMovable;

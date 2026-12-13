@@ -11,11 +11,42 @@ uses
   SysUtils,
   Math,
   PasSDL3.GUI.Types,
+  PasSDL3.GUI.Diagnostics,
   PasSDL3.GUI.Renderer.Canvas;
 
 type
   TGuiControl = class;
   TGuiPopupControl = class;
+
+  { A non-owning UI-thread reference. The control clears all registered
+    references before detaching its subtree during destruction. }
+  TGuiControlRef = class
+  private
+    FControl: TGuiControl;
+    FNext, FPrevious: TGuiControlRef;
+    procedure SetControl(AValue: TGuiControl);
+  public
+    constructor Create(AControl: TGuiControl);
+    destructor Destroy; override;
+    property Control: TGuiControl read FControl write SetControl;
+  end;
+
+  { Value links observe edits separately from application callbacks. }
+  TGuiValueLink = class
+  private
+    FTarget: TGuiControlRef;
+    function GetControl: TGuiControl;
+  public
+    constructor Create(AControl: TGuiControl);
+    destructor Destroy; override;
+    function Changed: Boolean; virtual; abstract;
+    function Reset: Boolean; virtual;
+    procedure BeforeEvent(var AEvent: TGuiEvent); virtual;
+    procedure AfterEvent(const AEvent: TGuiEvent); virtual;
+    procedure ReleaseCapture;
+    procedure Detached; virtual;
+    property Control: TGuiControl read GetControl;
+  end;
 
   TGuiDesktopFloatEvent = function(AControl: TGuiControl; const AOrigin: TGuiPoint): Boolean of object;
 
@@ -38,6 +69,7 @@ type
     function RestoreFocusWithin(ARoot, AExcept: TGuiControl): Boolean; virtual; abstract;
     procedure CloseModal(AControl: TGuiControl = nil); virtual; abstract;
     procedure CancelInput; virtual; abstract;
+    procedure ReleaseCapture(AControl: TGuiControl); virtual;
     function ControlContains(AParent, AControl: TGuiControl): Boolean; virtual; abstract;
     procedure ClosePopups(AExcept: TGuiControl); virtual; abstract;
     property OnDesktopFloat: TGuiDesktopFloatEvent read FOnDesktopFloat write FOnDesktopFloat;
@@ -94,6 +126,9 @@ type
   TGuiPrepareDragEvent = function(Sender: TGuiControl; const APress: TGuiEvent; var AData: TGuiDragData): Boolean of object;
   TGuiDragOverEvent = function(Sender, ASource: TGuiControl; const AData: TGuiDragData; const APosition: TGuiPoint): Boolean of object;
   TGuiDragDropEvent = procedure(Sender, ASource: TGuiControl; const AData: TGuiDragData; const APosition: TGuiPoint) of object;
+  TGuiFilePaths = array of String;
+  TGuiFileDropEvent = procedure(Sender: TGuiControl; const APaths: TGuiFilePaths; const APosition: TGuiPoint) of object;
+  TGuiFileOverEvent = function(Sender: TGuiControl; const APosition: TGuiPoint): Boolean of object;
   TGuiDragEndEvent = procedure(Sender: TGuiControl; const AData: TGuiDragData; ADropped: Boolean) of object;
 
   TGuiInteractionStage = (
@@ -115,6 +150,8 @@ type
     end;
   private
     FControlGuard: PControlGuard;
+    FReferences: TGuiControlRef;
+    FValueLink: TGuiValueLink;
     FParent: TGuiControl;
     FContext: TGuiContextServices;
     FChildren: TList;
@@ -127,6 +164,8 @@ type
     FOnClick: TGuiNotifyEvent;
     FOnPrepareDrag: TGuiPrepareDragEvent;
     FOnDragOver: TGuiDragOverEvent;
+    FOnFileDrop: TGuiFileDropEvent;
+    FOnFileOver: TGuiFileOverEvent;
     FOnDragDrop: TGuiDragDropEvent;
     FOnDragEnd: TGuiDragEndEvent;
     FOnMouseEnter: TGuiNotifyEvent;
@@ -174,11 +213,13 @@ type
     function GetChildCount: Integer;
     function GetChildren(AIndex: Integer): TGuiControl;
   protected
+    function AcceptBoundValue: Boolean;
     procedure BeginGuard(var AGuard: TControlGuard);
     procedure EndGuard(var AGuard: TControlGuard);
     function GetVisible: Boolean; virtual;
     procedure SetVisible(AValue: Boolean);
     property Context: TGuiContextServices read FContext;
+    procedure PaintFace(ACanvas: TGuiCanvas);
     procedure PaintSelf(ACanvas: TGuiCanvas); virtual;
     procedure SetParent(AParent: TGuiControl); virtual;
     function GetChildPaintOffset: TGuiPoint; virtual;
@@ -252,6 +293,8 @@ type
     procedure Arrange(const ABounds: TGuiRect); virtual;
     procedure Paint(ACanvas: TGuiCanvas); virtual;
     procedure PaintOverlay(ACanvas: TGuiCanvas); virtual;
+    procedure DispatchEvent(var AEvent: TGuiEvent);
+    property ValueLink: TGuiValueLink read FValueLink;
     procedure HandleEvent(var AEvent: TGuiEvent); virtual;
     function HitTest(const APoint: TGuiPoint): TGuiControl; virtual;
     function HitTestOverlay(const APoint: TGuiPoint): TGuiControl; virtual;
@@ -265,6 +308,9 @@ type
     procedure UpdateInteraction(AStage: TGuiInteractionStage); virtual;
     procedure DetachedFromContext; virtual;
     function WantsMenuKeys: Boolean; virtual;
+    function DismissChildPopup(AFocused: TGuiControl): Boolean; virtual;
+    function WantsTextInput: Boolean; virtual;
+    function PopupOpen: Boolean; virtual;
     function DispatchShortcut(var AEvent: TGuiEvent): Boolean; virtual;
     function HandleFocusNavigation(AReverse: Boolean): Boolean; virtual;
     procedure PrepareFocusNavigation(AReverse: Boolean); virtual;
@@ -282,6 +328,8 @@ type
     property OnClick: TGuiNotifyEvent read FOnClick write FOnClick;
     property OnPrepareDrag: TGuiPrepareDragEvent read FOnPrepareDrag write FOnPrepareDrag;
     property OnDragOver: TGuiDragOverEvent read FOnDragOver write FOnDragOver;
+    property OnFileDrop: TGuiFileDropEvent read FOnFileDrop write FOnFileDrop;
+    property OnFileOver: TGuiFileOverEvent read FOnFileOver write FOnFileOver;
     property OnDragDrop: TGuiDragDropEvent read FOnDragDrop write FOnDragDrop;
     property OnDragEnd: TGuiDragEndEvent read FOnDragEnd write FOnDragEnd;
     property OnMouseEnter: TGuiNotifyEvent read FOnMouseEnter write FOnMouseEnter;
@@ -297,7 +345,6 @@ type
   TGuiPopupControl = class(TGuiControl)
   public
     procedure PopupAt(const APoint: TGuiPoint); virtual;
-    function PopupOpen: Boolean; virtual;
   end;
 
 function GuiScrollThumbLength(AViewportLength, AContentLength, ATrackLength, AMinLength: TGuiFloat): TGuiFloat;
@@ -310,6 +357,115 @@ procedure GuiClampControlBounds(AControl: TGuiControl; var ABounds: TGuiRect);
 procedure GuiPaintFocusIndicator(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStyle: TGuiStyle);
 
 implementation
+
+constructor TGuiControlRef.Create(AControl: TGuiControl);
+begin
+  inherited Create;
+  SetControl(AControl);
+end;
+
+destructor TGuiControlRef.Destroy;
+begin
+  SetControl(nil);
+  inherited;
+end;
+
+procedure TGuiControlRef.SetControl(AValue: TGuiControl);
+begin
+  if FControl = AValue then Exit;
+  if Assigned(FPrevious) then FPrevious.FNext:=FNext
+  else if Assigned(FControl) then FControl.FReferences:=FNext;
+  if Assigned(FNext) then FNext.FPrevious:=FPrevious;
+  FNext:=nil;
+  FPrevious:=nil;
+  FControl:=AValue;
+  if NOT Assigned(AValue) then Exit;
+  FNext:=AValue.FReferences;
+  if Assigned(FNext) then FNext.FPrevious:=Self;
+  AValue.FReferences:=Self;
+end;
+
+constructor TGuiValueLink.Create(AControl: TGuiControl);
+begin
+  if NOT Assigned(AControl) OR Assigned(AControl.FValueLink) then
+    raise EArgumentException.Create('A value link needs an unbound control');
+  inherited Create;
+  FTarget:=TGuiControlRef.Create(AControl);
+  AControl.FValueLink:=Self;
+end;
+
+destructor TGuiValueLink.Destroy;
+begin
+  if Assigned(FTarget) AND Assigned(Control) then Control.FValueLink:=nil;
+  FTarget.Free;
+  inherited;
+end;
+
+function TGuiValueLink.GetControl: TGuiControl;
+begin
+  Result:=FTarget.Control;
+end;
+
+function TGuiValueLink.Reset: Boolean;
+begin
+  Result:=False;
+end;
+
+procedure TGuiValueLink.BeforeEvent(var AEvent: TGuiEvent);
+begin
+end;
+
+procedure TGuiValueLink.AfterEvent(const AEvent: TGuiEvent);
+begin
+end;
+
+procedure TGuiContextServices.ReleaseCapture(AControl: TGuiControl);
+begin
+end;
+
+procedure TGuiValueLink.Detached;
+begin
+end;
+
+procedure TGuiValueLink.ReleaseCapture;
+begin
+  if Assigned(Control) AND Assigned(Control.FContext) then Control.FContext.ReleaseCapture(Control);
+end;
+
+function TGuiControl.AcceptBoundValue: Boolean;
+var
+  Guard: TControlGuard;
+begin
+  if NOT Assigned(FValueLink) then Exit(True);
+  BeginGuard(Guard);
+  try
+    Result:=FValueLink.Changed AND Guard.Alive;
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
+end;
+
+procedure TGuiControl.DispatchEvent(var AEvent: TGuiEvent);
+var
+  Guard: TControlGuard;
+  Link: TGuiValueLink;
+begin
+  Link:=FValueLink;
+  if NOT Assigned(Link) then
+  begin
+    HandleEvent(AEvent);
+    Exit;
+  end;
+  BeginGuard(Guard);
+  try
+    Link.BeforeEvent(AEvent);
+    if NOT Guard.Alive OR AEvent.Handled then Exit;
+    HandleEvent(AEvent);
+    if Guard.Alive AND (FValueLink = Link) then Link.AfterEvent(AEvent);
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
+end;
 
 function GuiScrollTrackRect(const ABounds: TGuiRect; AOrientation: TGuiOrientation;
   ASize, AStartInset, AEndInset: TGuiFloat): TGuiRect;
@@ -459,6 +615,7 @@ end;
 procedure TGuiControl.PaintField(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
 var
   Edge: TGuiColor;
+  Inset, H: TGuiFloat;
 begin
   ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, AStates), ARect, Style.CornerRadius);
   Edge:=GuiResolveBorderColor(Style, AStates);
@@ -466,6 +623,17 @@ begin
     (Style.FocusWidth > 0) AND (Edge.A > 0) AND (NOT Assigned(Context) OR Context.FocusIndicatorsEnabled) then
     Edge:=GuiMixColor(Edge, Style.FocusedBorderColor, 0.72);
   DrawControlBorder(ACanvas, ARect, Edge);
+  if (Style.InputUnderline.A = 0) OR (gcvsDisabled IN AStates) OR (Edge.A = 0) OR (Style.BorderWidth <= 0) then Exit;
+  Edge:=Style.InputUnderline;
+  H:=1;
+  if (gcvsFocused IN AStates) AND ShowFocus AND (Style.FocusWidth > 0) AND (NOT Assigned(Context) OR Context.FocusIndicatorsEnabled) then
+  begin
+    Edge:=Style.FocusedBorderColor;
+    H:=2;
+  end;
+  Inset:=Max(0, Style.CornerRadius - 2);
+  if (ARect.Width > 2 * Inset) AND (ARect.Height >= H) then
+    ACanvas.FillRoundedRect(GuiRect(ARect.Left + Inset, ARect.Top + ARect.Height - H, ARect.Width - 2 * Inset, H), H / 2, Edge);
 end;
 
 procedure TGuiControl.PaintPopupShadow(ACanvas: TGuiCanvas; const ARect: TGuiRect);
@@ -620,6 +788,9 @@ end;
 destructor TGuiControl.Destroy;
 var Guard: PControlGuard;
 begin
+  if Assigned(FValueLink) then FValueLink.Detached;
+  FValueLink:=nil;
+  while Assigned(FReferences) do FReferences.Control:=nil;
   Guard:=FControlGuard;
   while Guard <> nil do
   begin
@@ -670,7 +841,10 @@ begin
     Exit;
 
   if Assigned(FContext) then
+  begin
+    if Assigned(FValueLink) then FValueLink.Detached;
     FContext.DetachControl(Self);
+  end;
   FContext:=AContext;
   for I:=0 to ChildCount - 1 do
     Children[I].AttachContext(AContext);
@@ -751,10 +925,12 @@ var
   I: Integer;
   State: TGuiLayoutState;
 begin
+  if FLayoutDirty then Exit(True);
   State:=CurrentLayoutState;
-  Result:=FLayoutDirty OR (NOT CompareMem(@State, @FLayoutState, SizeOf(State)));
+  Result:=NOT CompareMem(@State, @FLayoutState, SizeOf(State));
 
-  if Result then
+  { Visibility changes are checked above. Hidden descendants can wait until reveal. }
+  if Result OR NOT State.Visible then
     Exit;
 
   for I:=0 to ChildCount - 1 do
@@ -944,6 +1120,32 @@ begin
   FControlGuard:=AGuard.FPrevious;
 end;
 
+procedure TGuiControl.PaintFace(ACanvas: TGuiCanvas);
+var
+  Guard: TControlGuard;
+  Stats: TGuiFrameStats;
+  Started: UInt64;
+  Primitives, Batches: Integer;
+begin
+  Stats:=ACanvas.FrameStats;
+  if NOT Assigned(Stats) OR NOT Assigned(Stats.OnPaintSample) then
+  begin
+    PaintSelf(ACanvas);
+    Exit;
+  end;
+  BeginGuard(Guard);
+  try
+    Started:=Stats.Start;
+    Primitives:=Stats.Primitives;
+    Batches:=Stats.Batches;
+    PaintSelf(ACanvas);
+    if Guard.Alive AND Assigned(Stats.OnPaintSample) then
+      Stats.OnPaintSample(Self, Stats.Start - Started, Stats.Primitives - Primitives, Stats.Batches - Batches);
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
+end;
+
 procedure TGuiControl.Paint(ACanvas: TGuiCanvas);
 var
   I: Integer;
@@ -959,7 +1161,7 @@ begin
   try
     ACanvas.FontName:=FontName;
     try
-      PaintSelf(ACanvas);
+      PaintFace(ACanvas);
     finally
       ACanvas.FontName:=PreviousFont;
     end;
@@ -1221,6 +1423,11 @@ procedure TGuiControl.DetachedFromContext;
 begin
 end;
 
+function TGuiControl.DismissChildPopup(AFocused: TGuiControl): Boolean;
+begin
+  Result:=False;
+end;
+
 function TGuiControl.WantsMenuKeys: Boolean;
 begin
   Result:=False;
@@ -1295,7 +1502,12 @@ procedure TGuiPopupControl.PopupAt(const APoint: TGuiPoint);
 begin
 end;
 
-function TGuiPopupControl.PopupOpen: Boolean;
+function TGuiControl.WantsTextInput: Boolean;
+begin
+  Result:=False;
+end;
+
+function TGuiControl.PopupOpen: Boolean;
 begin
   Result:=False;
 end;

@@ -57,6 +57,13 @@ projects=(
   MenusImportTests
   BarsImportTests
   DialogsImportTests
+  TransformsImportTests
+  PlotsImportTests
+  ConsoleImportTests
+  TexturesImportTests
+  PromptsImportTests
+  FeedbackImportTests
+  DockingImportTests
   ContextImportTests
   LayoutImportTests
 )

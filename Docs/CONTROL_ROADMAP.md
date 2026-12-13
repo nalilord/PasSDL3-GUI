@@ -1,10 +1,10 @@
 # Control roadmap
 
 The priority list and all four phases are complete. Chat and LED matrix displays
-followed as additional controls. The [seven open improvements](#existing-control-improvements)
+followed as additional controls. The [remaining improvements](#existing-control-improvements)
 cover existing controls and shared behaviour.
 
-[Browse all 101 classes](CONTROLS.md) · [See the gallery](GALLERY.md) · [Try Test Lab](../Examples/01_test_lab/README.md)
+[Browse all 121 classes](CONTROLS.md) · [See the gallery](GALLERY.md) · [Try Test Lab](../Examples/01_test_lab/README.md)
 
 ## Phase 1 — Core editing and interaction
 
@@ -53,10 +53,12 @@ cover existing controls and shared behaviour.
 
 ## Existing control improvements
 
-- [ ] **Docking** — Tabbed tool windows, split docking areas, and workspace layout persistence.
+The [six-priority framework roadmap](FRAMEWORK_ROADMAP.md) records the implementation and verification, including performance, developer tools, docking, data handling and sixteen controls.
+
+- [x] **Docking** — [Document tabs, split docking areas and persistent workspaces](DEVELOPER_GUIDE.md#docking-workspaces).
 - [ ] **Tree view** — Image columns, checkboxes, inline renaming, and drag-and-drop reparenting.
-- [ ] **List view** — Editable cells, embedded controls, and virtual data sources. Share data access and editing behaviour with the data grid where practical.
-- [ ] **Drag and drop** — Add external file drops from the desktop. [Transfers within a context and caption previews](DEVELOPER_GUIDE.md#drag-and-drop-between-controls) already work.
-- [ ] **Tooltips** — Rich content, images, and keyboard shortcut hints.
-- [ ] **Dialogs** — Reusable message, confirmation, input, and progress dialogs.
+- [ ] **List view** — [Editable cells](DEVELOPER_GUIDE.md#column-layouts-and-cell-editing) and shared columns are available. General-purpose embedded controls and virtual list-view data sources remain open.
+- [x] **Drag and drop** — [Desktop file drops](DEVELOPER_GUIDE.md#desktop-file-drops) work in the host and detached windows. [Transfers within a context and caption previews](DEVELOPER_GUIDE.md#drag-and-drop-between-controls) already work.
+- [x] **Tooltips** — [Rich content, images and keyboard shortcut hints](DEVELOPER_GUIDE.md#rich-tooltips-and-status).
+- [x] **Dialogs** — [Reusable message, confirmation, input and progress dialogs](DEVELOPER_GUIDE.md#standard-dialogs).
 - [ ] **Animations** — Shared transitions for hover, focus, expansion, and popup appearance.

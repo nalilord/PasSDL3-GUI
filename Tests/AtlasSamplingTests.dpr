@@ -9,6 +9,9 @@ program AtlasSamplingTests;
 uses
   SysUtils, Math, SDL3, PasSDL3.GUI.Types, PasSDL3.GUI.Renderer.SDL3;
 
+type
+  TReferenceCanvas = class(TGuiSDL3Canvas);
+
 procedure Check(ACondition: Boolean; const AMessage: String);
 begin
   if NOT ACondition then raise Exception.Create(AMessage);
@@ -92,6 +95,54 @@ begin
   end;
 end;
 
+procedure TestRoundedShapes(Renderer: PSDL_Renderer; Canvas: TGuiSDL3Canvas);
+var
+  Reference: TReferenceCanvas;
+  Expected, Actual: PSDL_Surface;
+  Scale: Integer;
+
+  function RenderShapes(ACanvas: TGuiSDL3Canvas): PSDL_Surface;
+  begin
+    SDL_SetRenderDrawColor(Renderer, 21, 33, 54, 255);
+    SDL_RenderClear(Renderer);
+    ACanvas.PushClipRect(GuiRect(7, 3, 210, 68));
+    try
+      ACanvas.FillRoundedGradient(GuiRect(2.5, 6, 148, 50), 8, GuiColor(24, 80, 197), GuiColor(241, 130, 77, 194));
+      ACanvas.DrawRoundedBorder(GuiRect(4, 1, 150, 73), 12, 3, GuiColor(35, 182, 91, 128));
+      ACanvas.DrawBubble(GuiRect(118, 7.25, 99, 60), 5, -9, GuiColor(120, 35, 47, 144), GuiColor(10, 91, 89));
+    finally
+      ACanvas.PopClipRect;
+    end;
+    Result:=SDL_RenderReadPixels(Renderer, nil);
+  end;
+
+begin
+  Reference:=TReferenceCanvas.Create(Renderer);
+  try
+    for Scale:=2 to 4 do
+    begin
+      SDL_SetRenderScale(Renderer, Scale / 2, Scale / 2);
+      Expected:=RenderShapes(Reference);
+      try
+        Actual:=RenderShapes(Canvas);
+        try
+          Check(Assigned(Expected) AND Assigned(Actual) AND (Expected.pitch = Actual.pitch) AND
+            CompareMem(Expected.pixels, Actual.pixels, Expected.pitch * Expected.h),
+            'Rounded shapes differ from individual fills at scale ' + FloatToStr(Scale / 2));
+        finally
+          SDL_DestroySurface(Actual);
+        end;
+      finally
+        SDL_DestroySurface(Expected);
+      end;
+    end;
+    WriteLn('PASS: clipped rounded shapes match individual fills at 100%, 150% and 200%');
+  finally
+    SDL_SetRenderScale(Renderer, 1, 1);
+    Reference.Free;
+  end;
+end;
+
 procedure Run;
 var Window: PSDL_Window;
     Renderer: PSDL_Renderer;
@@ -106,6 +157,7 @@ begin
     Renderer:=SDL_CreateRenderer(Window, nil);
     Check(Assigned(Renderer), 'Create renderer');
     Canvas:=TGuiSDL3Canvas.Create(Renderer);
+    TestRoundedShapes(Renderer, Canvas);
     TestRegion(Renderer, Canvas, 16, 9);
     TestRegion(Renderer, Canvas, 1, 1);
     WriteLn('PASS: scaled atlas pixels match isolated textures on ', String(SDL_GetRendererName(Renderer)));

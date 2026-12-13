@@ -347,7 +347,7 @@ begin
     Exit;
 
   FValue:=AValue;
-  if Assigned(FOnChange) then
+  if AcceptBoundValue AND Assigned(FOnChange) then
     FOnChange(Self);
 end;
 

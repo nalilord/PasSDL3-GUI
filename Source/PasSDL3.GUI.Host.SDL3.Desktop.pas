@@ -41,6 +41,8 @@ type
     FLastSize: TGuiSize;
     FAnchor: TGuiDockAnchor;
     FTarget: PSDL_Texture;
+    FPresented, FInspected: Boolean;
+    FPresentedRevision: UInt64;
     FWidth, FHeight: Integer;
     FDragging, FNativeDrag, FGlobalDrag, FWorkspaceDrag: Boolean;
     FOriginalAlign: TGuiAlign;
@@ -49,6 +51,7 @@ type
     FOffset: TGuiPoint;
     FHoverEdge: TGuiAlign;
     FStartX, FStartY: Integer;
+    FLastScale: TGuiFloat;
     function InputAllowed: Boolean;
     procedure SyncDialogSize;
     function Home: TGuiControl;
@@ -61,6 +64,9 @@ type
     function Open(ADialog: TGuiDialog; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
     procedure ReturnToWorkspace; override;
     procedure ReleaseWindow; override;
+    function GetPlacement(out ABounds: TGuiRect; out AScale: TGuiFloat): Boolean; override;
+    function RestorePlacement(const ABounds: TGuiRect; AScale: TGuiFloat): Boolean; override;
+    procedure RecoverPlacement;
     property WorkspaceDrag: Boolean read FWorkspaceDrag;
     procedure SyncVisibility;
     procedure CancelDrag;
@@ -68,13 +74,17 @@ type
     procedure ProcessEvent(const AEvent: TSDL_Event; AManageTextInput: Boolean);
     procedure Render(AManageTextInput: Boolean);
     property Tool: TGuiToolWindow read FTool;
+    property DesktopContext: TGuiContext read FContext;
     property Dialog: TGuiDialog read FDialog;
+    function InputContext: TGuiContext;
     property Window: PSDL_Window read FWindow;
   end;
 
+function GuiRecoverSDLBounds(const ABounds: TGuiRect; AScale: TGuiFloat; out R: TGuiRect; out Scale: TGuiFloat): Boolean;
+
 implementation
 
-uses PasSDL3.GUI.Input.SDL3, PasSDL3.GUI.Controls.Text, PasSDL3.GUI.Controls.Lists;
+uses PasSDL3.GUI.Docking.Workspaces, PasSDL3.GUI.Diagnostics, PasSDL3.GUI.Input.SDL3, PasSDL3.GUI.Controls.Text, PasSDL3.GUI.Controls.Lists;
 
 destructor TGuiDockAnchor.Destroy;
 begin
@@ -121,6 +131,9 @@ begin
   FCanvas:=ACanvas;
   FOwnerContext:=AOwnerContext;
   FContext:=TGuiContext.Create;
+  FContext.OwnerContext:=FOwnerContext;
+  FContext.UseTooltipStyle:=FOwnerContext.UseTooltipStyle;
+  FContext.TooltipStyle:=FOwnerContext.TooltipStyle;
 end;
 
 function TGuiSDLDesktopWindow.Home: TGuiControl;
@@ -194,6 +207,8 @@ begin
   if Assigned(FTool) then FTool.FloatAt(GuiPoint(0, 0))
   else FDialog.Arrange(GuiRect(0, 0, W, H));
   FLastSize:=GuiSize(W, H);
+  FLastScale:=SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(FWindow));
+  if FLastScale <= 0 then FLastScale:=1;
   if Assigned(Focus) then FContext.SetFocus(Focus) else FContext.SetFocus(FDialog);
   FDragging:=FWorkspaceDrag;
   if NOT FWorkspaceDrag then SDL_RaiseWindow(FWindow);
@@ -280,9 +295,79 @@ begin
   if NOT Assigned(NewTarget) then Exit(False);
   if Assigned(FTarget) then SDL_DestroyTexture(FTarget);
   FTarget:=NewTarget;
+  FPresented:=False;
   FWidth:=AWidth;
   FHeight:=AHeight;
   Result:=True;
+end;
+
+function TGuiSDLDesktopWindow.GetPlacement(out ABounds: TGuiRect; out AScale: TGuiFloat): Boolean;
+var
+  X, Y, W, H: Integer;
+begin
+  Result:=Assigned(FDialog) AND SDL_GetWindowPosition(FWindow, @X, @Y) AND SDL_GetWindowSize(FWindow, @W, @H);
+  if NOT Result then Exit;
+  ABounds:=GuiRect(X, Y, W, H);
+  AScale:=SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(FWindow));
+  if AScale <= 0 then AScale:=1;
+end;
+
+function GuiRecoverSDLBounds(const ABounds: TGuiRect; AScale: TGuiFloat; out R: TGuiRect; out Scale: TGuiFloat): Boolean;
+var
+  Displays: TGuiDockDisplays;
+  IDs, ID: PSDL_DisplayID;
+  Count, I: Integer;
+  Area: TSDL_Rect;
+begin
+  Result:=False;
+  Count:=0;
+  IDs:=SDL_GetDisplays(@Count);
+  if NOT Assigned(IDs) then Exit;
+  try
+    ID:=IDs;
+    SetLength(Displays, Count);
+    for I:=0 to Count - 1 do
+    begin
+      if SDL_GetDisplayUsableBounds(ID^, @Area) then
+      begin
+        Displays[I].WorkArea:=GuiRect(Area.x, Area.y, Area.w, Area.h);
+        Displays[I].Scale:=SDL_GetDisplayContentScale(ID^);
+        if Displays[I].Scale <= 0 then Displays[I].Scale:=1;
+      end;
+      Inc(ID);
+    end;
+  finally
+    SDL_free(IDs);
+  end;
+  Result:=GuiRecoverDockBounds(ABounds, AScale, Displays, R, Scale);
+end;
+
+function TGuiSDLDesktopWindow.RestorePlacement(const ABounds: TGuiRect; AScale: TGuiFloat): Boolean;
+var
+  R: TGuiRect;
+  Scale: TGuiFloat;
+begin
+  Result:=False;
+  if NOT Assigned(FDialog) OR FDragging OR (FDialog.WindowState <> gdsNormal) then Exit;
+  if NOT GuiRecoverSDLBounds(ABounds, AScale, R, Scale) then Exit;
+  if NOT SDL_SetWindowPosition(FWindow, Round(R.Left), Round(R.Top)) then Exit;
+  if NOT Assigned(FTool) then
+  begin
+    if NOT SDL_SetWindowSize(FWindow, Round(R.Width), Round(R.Height)) then Exit;
+    SDL_SyncWindow(FWindow);
+    SyncDialogSize;
+  end;
+  FLastScale:=Scale;
+  FPresented:=False;
+  Result:=True;
+end;
+
+procedure TGuiSDLDesktopWindow.RecoverPlacement;
+var
+  R: TGuiRect;
+  Scale: TGuiFloat;
+begin
+  if GetPlacement(R, Scale) then RestorePlacement(R, FLastScale);
 end;
 
 procedure TGuiSDLDesktopWindow.SyncVisibility;
@@ -311,6 +396,7 @@ begin
   Blocked:=NOT FOwnerContext.AllowsModalInput(FAnchor);
   if Blocked <> FHiddenByModal then
   begin
+    FPresented:=False;
     FHiddenByModal:=Blocked;
     if Blocked then
     begin
@@ -319,6 +405,11 @@ begin
     end else
       SDL_ShowWindow(FWindow);
   end;
+end;
+
+function TGuiSDLDesktopWindow.InputContext: TGuiContext;
+begin
+  if InputAllowed AND NOT FHiddenByModal then Result:=FContext else Result:=nil;
 end;
 
 function TGuiSDLDesktopWindow.InputAllowed: Boolean;
@@ -390,6 +481,8 @@ var
   Renderer: PSDL_Renderer;
   Previous: PSDL_Texture;
   Frame, Surface: PSDL_Surface;
+  Stats: TGuiFrameStats;
+  Started, Revision: UInt64;
   W, H: Integer;
   Red, Green, Blue, Alpha: Single;
   Blend: TSDL_BlendMode;
@@ -398,10 +491,27 @@ begin
   if NOT Assigned(FTool) then SyncDialogSize;
   if NOT SDL_GetWindowSize(FWindow, @W, @H) then Exit;
   if Assigned(FTool) AND ((W <> Max(1, Ceil(FTool.FloatingSize.Width))) OR (H <> Max(1, Ceil(FTool.FloatingSize.Height)))) then
+  begin
     SDL_SetWindowSize(FWindow, Max(1, Ceil(FTool.FloatingSize.Width)), Max(1, Ceil(FTool.FloatingSize.Height)));
+    if NOT SDL_GetWindowSize(FWindow, @W, @H) then Exit;
+  end;
   Surface:=SDL_GetWindowSurface(FWindow);
   if NOT Assigned(Surface) OR (W <= 0) OR (H <= 0) OR NOT EnsureTarget(Surface.w, Surface.h) then Exit;
 
+  Stats:=FCanvas.FrameStats;
+  if Assigned(Stats) then Stats.RecordDesktop(UInt64(FWidth) * UInt64(FHeight) * 4, UInt64(Surface.pitch) * UInt64(Surface.h));
+  Revision:=FDialog.DesktopRevision;
+  if FDialog.DesktopOnDemand AND NOT FInspected AND NOT Assigned(FContext.Observer) AND FPresented AND (Revision = FPresentedRevision) AND
+    (FContext.Root.Bounds.Width = W) AND (FContext.Root.Bounds.Height = H) AND
+    NOT FDragging AND NOT Assigned(FContext.CapturedControl) AND NOT Assigned(FContext.PressedControl) AND
+    NOT Assigned(FContext.HoveredControl) AND NOT (FContext.FocusedControl IS TGuiEdit) AND
+    NOT FContext.LayoutPending then
+  begin
+    if Assigned(Stats) then FContext.RecordControls(Stats);
+    SyncTextInput(AManageTextInput);
+    Exit;
+  end;
+  FPresented:=False;
   { Render with the owner's renderer so borrowed atlas textures, fonts and
     renderer-specific custom controls remain valid in every tool window. }
   Renderer:=FCanvas.Renderer;
@@ -415,8 +525,15 @@ begin
     SDL_SetRenderDrawColor(Renderer, 0, 0, 0, 255);
     SDL_RenderClear(Renderer);
     if (FContext.Root.Bounds.Width <> W) OR (FContext.Root.Bounds.Height <> H) then FContext.Resize(W, H);
+    FInspected:=Assigned(FContext.Observer);
     FContext.Paint(FCanvas);
+    if Assigned(Stats) then Started:=Stats.Start else Started:=0;
     Frame:=SDL_RenderReadPixels(Renderer, nil);
+    if Assigned(Stats) then
+    begin
+      Stats.RecordReadback;
+      if Assigned(Frame) then Stats.RecordTemporarySurface(UInt64(Frame.pitch) * UInt64(Frame.h));
+    end;
   finally
     SDL_SetRenderTarget(Renderer, Previous);
     SDL_SetRenderDrawColorFloat(Renderer, Red, Green, Blue, Alpha);
@@ -425,10 +542,15 @@ begin
   if Assigned(Frame) then
   try
     SDL_SetSurfaceBlendMode(Frame, SDL_BLENDMODE_NONE);
-    if Assigned(FDialog) AND SDL_BlitSurface(Frame, nil, Surface, nil) then SDL_UpdateWindowSurface(FWindow);
+    if Assigned(FDialog) AND SDL_BlitSurface(Frame, nil, Surface, nil) AND SDL_UpdateWindowSurface(FWindow) then
+    begin
+      FPresentedRevision:=Revision;
+      FPresented:=True;
+    end;
   finally
     SDL_DestroySurface(Frame);
   end;
+  if Assigned(Stats) then Stats.Finish(grpTransfer, Started);
   SyncTextInput(AManageTextInput);
 end;
 
@@ -438,6 +560,7 @@ var
 begin
   if NOT FDragging then Exit;
   FDragging:=False;
+  if Assigned(FDialog) AND FDialog.DesktopDock(gddsCancel, GuiPoint(0, 0)) then Exit;
   if FWorkspaceDrag then
   begin
     Palette:=FTool;
@@ -470,8 +593,9 @@ var
   GX, GY, LX, LY: Single;
   Workspace: TGuiControl;
   Palette: TGuiToolWindow;
-  AnchorRect: TGuiRect;
-  OverWorkspace: Boolean;
+  Area, AnchorRect: TGuiRect;
+  Origin: TGuiPoint;
+  FitsWorkspace: Boolean;
 begin
   if NOT SDL_GetWindowPosition(ASource, @X, @Y) then
   begin
@@ -490,15 +614,29 @@ begin
   if (SDL_GetGlobalMouseState(@GX, @GY) AND SDL_BUTTON_LMASK) <> 0 then FGlobalDrag:=True;
   if FGlobalDrag then Global:=GuiPoint(GX, GY);
   Workspace:=Home;
-  OverWorkspace:=False;
+  FitsWorkspace:=False;
   FHoverEdge:=gaNone;
   if Assigned(Workspace) AND SDL_GetWindowPosition(SDL_GetRenderWindow(FCanvas.Renderer), @MainX, @MainY) AND
     SDL_RenderCoordinatesFromWindow(FCanvas.Renderer, Global.X - MainX, Global.Y - MainY, @LX, @LY) then
   begin
+    if ARelease then
+    begin
+      if FDialog.DesktopDock(gddsDrop, GuiPoint(LX, LY)) then Exit;
+    end
+    else FDialog.DesktopDock(gddsPreview, GuiPoint(LX, LY));
     if Assigned(FTool) then FHoverEdge:=FTool.DockEdgeAt(Workspace, GuiPoint(LX, LY));
-    if ARelease AND (FWorkspaceDrag OR NOT Assigned(FTool)) then
-      if Assigned(FTool) then OverWorkspace:=FTool.WorkspaceContains(Workspace, GuiPoint(LX, LY))
-      else OverWorkspace:=GuiRectContains(Workspace.AbsoluteBounds, GuiPoint(LX, LY));
+    if ARelease AND (FHoverEdge = gaNone) AND (FWorkspaceDrag OR NOT Assigned(FTool)) then
+    begin
+      { Mirror tear-off in workspace units. The title bar can still be
+        under the pointer inside the workspace while the window straddles it. }
+      Origin:=GuiPoint(LX - FOffset.X, LY - FOffset.Y);
+      Area:=Workspace.AbsoluteBounds;
+      if Assigned(FTool) then Area:=GuiInflateRect(Area, Workspace.Padding);
+      FitsWorkspace:=(Origin.X >= Area.Left) AND (Origin.Y >= Area.Top) AND
+        (Origin.X + FDialog.Bounds.Width <= Area.Left + Area.Width) AND
+        (Origin.Y + FDialog.Bounds.Height <= Area.Top + Area.Height);
+      if FitsWorkspace AND Assigned(FTool) then FitsWorkspace:=FTool.WorkspaceContains(Workspace, GuiPoint(LX, LY));
+    end;
   end;
   if ARelease then
   begin
@@ -508,18 +646,19 @@ begin
       FTool.DockTo(FHoverEdge);
       Exit;
     end;
-    if OverWorkspace then
+    if FitsWorkspace then
     begin
       Palette:=FTool;
       AnchorRect:=FAnchor.AbsoluteBounds;
+      Origin:=GuiPoint(Origin.X - AnchorRect.Left, Origin.Y - AnchorRect.Top);
       if NOT Assigned(Palette) then
       begin
         FDroppedInWorkspace:=True;
-        FHomeBounds.Left:=LX - AnchorRect.Left - FOffset.X;
-        FHomeBounds.Top:=LY - AnchorRect.Top - FOffset.Y;
+        FHomeBounds.Left:=Origin.X;
+        FHomeBounds.Top:=Origin.Y;
       end;
       ReturnToWorkspace;
-      if Assigned(Palette) then Palette.FloatAt(GuiPoint(LX - AnchorRect.Left - FOffset.X, LY - AnchorRect.Top - FOffset.Y));
+      if Assigned(Palette) then Palette.FloatAt(Origin);
       Exit;
     end;
     if FWorkspaceDrag then
@@ -560,6 +699,7 @@ procedure TGuiSDLDesktopWindow.ProcessEvent(const AEvent: TSDL_Event; AManageTex
 var
   Event: TGuiEvent;
 begin
+  FPresented:=False;
   SyncVisibility;
   if NOT Assigned(FDialog) then Exit;
   if AEvent.type_ = SDL_EVENT_WINDOW_MOUSE_LEAVE then
@@ -574,11 +714,21 @@ begin
   end;
   if AEvent.type_ = SDL_EVENT_WINDOW_FOCUS_LOST then
   begin
-    if FWorkspaceDrag then CancelDrag else FDragging:=False;
+    if FDragging then CancelDrag;
     FContext.CancelInput;
     Exit;
   end;
-  if NOT InputAllowed then Exit;
+  if NOT InputAllowed then
+  begin
+    FContext.CancelFileDrop;
+    Exit;
+  end;
+  if AEvent.type_ = SDL_EVENT_WINDOW_DISPLAY_CHANGED then
+  begin
+    FLastScale:=SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(FWindow));
+    if FLastScale <= 0 then FLastScale:=1;
+    Exit;
+  end;
   if AEvent.type_ = SDL_EVENT_WINDOW_RESIZED then
   begin
     if NOT Assigned(FTool) then SyncDialogSize;
@@ -602,6 +752,8 @@ begin
   if (Event.Kind = gekMouseDown) AND (Event.Button = gmbLeft) AND
     (FContext.Root.HitTestOverlay(Event.Position) = nil) AND FDialog.IsTitleDragPoint(Event.Position) then
   begin
+    if Assigned(FContext.Observer) AND FContext.Observer.Intercept(FContext, Event.Kind, Event.Position, Event.Button, False) then Exit;
+    if (Event.Clicks >= 2) AND FDialog.DesktopDock(gddsRedock, GuiPoint(0, 0)) then Exit;
     FContext.ClosePopups(nil);
     FContext.ClearHover;
     FContext.SetFocus(FDialog);

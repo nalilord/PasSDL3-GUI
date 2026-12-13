@@ -7,7 +7,7 @@ unit PasSDL3.GUI.Renderer.Canvas;
 interface
 
 uses
-  PasSDL3.GUI.Types;
+  PasSDL3.GUI.Diagnostics, PasSDL3.GUI.Types;
 
 type
   TGuiCaretPositions = array of TGuiFloat;
@@ -26,16 +26,49 @@ type
   end;
   TGuiTextRows = array of TGuiTextRow;
 
+  TGuiFillSpan = record
+  private
+    FBounds: TGuiRect;
+    FColor: TGuiColor;
+  public
+    property Bounds: TGuiRect read FBounds write FBounds;
+    property Color: TGuiColor read FColor write FColor;
+  end;
+
+  TGuiPixels = array of TGuiColor;
+  TGuiCanvas = class;
+
+  { A canvas invalidates its outstanding uploads before releasing the renderer. }
+  TGuiPixelImage = class
+  private
+    FCanvas: TGuiCanvas;
+    FNext, FPrevious: TGuiPixelImage;
+  protected
+    procedure ReleaseTexture; virtual; abstract;
+  public
+    constructor Create(ACanvas: TGuiCanvas);
+    destructor Destroy; override;
+    procedure Draw(const ADest: TGuiRect); virtual; abstract;
+    property Canvas: TGuiCanvas read FCanvas;
+  end;
+
   TGuiCanvas = class
   private
+    FUploads: TGuiPixelImage;
     FFontName: String;
+    FFrameStats: TGuiFrameStats;
     procedure DrawNineSlice(const ADrawable: TGuiDrawable; const ARect: TGuiRect);
     procedure PaintRounded(const ARect: TGuiRect; ARadius, AWidth: TGuiFloat; const AColor, AEndColor: TGuiColor;
       AGradient: Boolean; ATail: TGuiFloat = 0);
   protected
+    procedure FillSpans(const ASpans: array of TGuiFillSpan; ACount: Integer); virtual;
     { Draw a standalone sprite whose filtered edges must stay inside its atlas region. }
     procedure DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); virtual;
   public
+    destructor Destroy; override;
+    function ReadTexture(ATexture: TGuiTexture; out AWidth, AHeight: Integer; out APixels: TGuiPixels): Boolean; virtual;
+    function UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage; virtual;
+    property FrameStats: TGuiFrameStats read FFrameStats write FFrameStats;
     property FontName: String read FFontName write FFontName;
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); virtual; abstract;
     procedure FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor); virtual;
@@ -59,6 +92,7 @@ type
     procedure DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor; AHorizontalAlign: TGuiHorizontalTextAlign = ghtaLeft;
       AVerticalAlign: TGuiVerticalTextAlign = gvtaCenter); virtual; abstract;
     function MeasureText(const AText: String): TGuiSize; virtual;
+    function FitCaption(const AText: String; AWidth: TGuiFloat): String;
     function TextMetricsKey: String; virtual;
     procedure PushClipRect(const ARect: TGuiRect); virtual; abstract;
     procedure PopClipRect; virtual; abstract;
@@ -72,6 +106,55 @@ function GuiLayoutText(ACanvas: TGuiCanvas; const AText: String;
 implementation
 
 uses SysUtils, Math, PasSDL3.GUI.Text, PasSDL3.GUI.Grapheme;
+
+constructor TGuiPixelImage.Create(ACanvas: TGuiCanvas);
+begin
+  inherited Create;
+  FCanvas:=ACanvas;
+  FNext:=ACanvas.FUploads;
+  if Assigned(FNext) then FNext.FPrevious:=Self;
+  ACanvas.FUploads:=Self;
+end;
+
+destructor TGuiPixelImage.Destroy;
+begin
+  if Assigned(FCanvas) then
+  begin
+    ReleaseTexture;
+    if Assigned(FPrevious) then FPrevious.FNext:=FNext else FCanvas.FUploads:=FNext;
+    if Assigned(FNext) then FNext.FPrevious:=FPrevious;
+  end;
+  inherited;
+end;
+
+destructor TGuiCanvas.Destroy;
+var Image: TGuiPixelImage;
+begin
+  while Assigned(FUploads) do
+  begin
+    Image:=FUploads;
+    FUploads:=Image.FNext;
+    Image.ReleaseTexture;
+    Image.FCanvas:=nil;
+    Image.FPrevious:=nil;
+    Image.FNext:=nil;
+  end;
+  inherited;
+end;
+
+function TGuiCanvas.ReadTexture(ATexture: TGuiTexture; out AWidth, AHeight: Integer; out APixels: TGuiPixels): Boolean;
+begin
+  AWidth:=0;
+  AHeight:=0;
+  APixels:=nil;
+  Result:=False;
+end;
+
+function TGuiCanvas.UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage;
+begin
+  Result:=nil;
+end;
+
 
 procedure TGuiCanvas.FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor);
 var X, Y, I: Integer;
@@ -211,13 +294,33 @@ begin
   Result:=FontName;
 end;
 
+procedure TGuiCanvas.FillSpans(const ASpans: array of TGuiFillSpan; ACount: Integer);
+var
+  I: Integer;
+begin
+  for I:=0 to ACount - 1 do FillRect(ASpans[I].Bounds, ASpans[I].Color);
+end;
+
 procedure TGuiCanvas.PaintRounded(const ARect: TGuiRect; ARadius, AWidth: TGuiFloat; const AColor, AEndColor: TGuiColor;
   AGradient: Boolean; ATail: TGuiFloat);
 var
-  Row: Integer;
+  Row, Count: Integer;
+  Spans: array[0..127] of TGuiFillSpan;
   Y, H, Inset, InnerInset, InnerRadius, InnerY, TopHeight: TGuiFloat;
   LEdge, REdge, LInner, RInner: TGuiFloat;
   RowColor: TGuiColor;
+
+  procedure AddSpan(const ABounds: TGuiRect; const AColor: TGuiColor);
+  begin
+    Spans[Count].Bounds:=ABounds;
+    Spans[Count].Color:=AColor;
+    Inc(Count);
+    if Count = Length(Spans) then
+    begin
+      FillSpans(Spans, Count);
+      Count:=0;
+    end;
+  end;
 
   function CurveInset(AY, AHeight, AR: TGuiFloat): TGuiFloat;
   var D: TGuiFloat;
@@ -237,14 +340,18 @@ var
     if L = R then
     begin
       C.A:=Round(RowColor.A * (ARight - ALeft));
-      FillRect(GuiRect(L, Y, 1, H), C);
+      AddSpan(GuiRect(L, Y, 1, H), C);
       Exit;
     end;
-    C.A:=Round(RowColor.A * (L + 1 - ALeft));
-    FillRect(GuiRect(L, Y, 1, H), C);
-    if R > L + 1 then FillRect(GuiRect(L + 1, Y, R - L - 1, H), RowColor);
+    if ALeft > L then
+    begin
+      C.A:=Round(RowColor.A * (L + 1 - ALeft));
+      AddSpan(GuiRect(L, Y, 1, H), C);
+      Inc(L);
+    end;
+    if R > L then AddSpan(GuiRect(L, Y, R - L, H), RowColor);
     C.A:=Round(RowColor.A * (ARight - R));
-    if C.A > 0 then FillRect(GuiRect(R, Y, 1, H), C);
+    if C.A > 0 then AddSpan(GuiRect(R, Y, 1, H), C);
   end;
 
 begin
@@ -252,6 +359,7 @@ begin
   ARadius:=Max(0, Min(ARadius, Min(ARect.Width, ARect.Height) / 2));
   InnerRadius:=Max(0, ARadius - AWidth);
   TopHeight:=Max(Max(ARadius, AWidth), Abs(ATail));
+  Count:=0;
   Row:=0;
   RowColor:=AColor;
   while Row < Ceil(ARect.Height) do
@@ -296,6 +404,7 @@ begin
     end;
     Inc(Row, Ceil(H));
   end;
+  if Count > 0 then FillSpans(Spans, Count);
 end;
 
 procedure TGuiCanvas.FillRoundedRect(const ARect: TGuiRect; ARadius: TGuiFloat; const AColor: TGuiColor);
@@ -577,6 +686,26 @@ begin
     gdkImage: DrawImageRegion(ADrawable.Texture, ADrawable.SourceRect, ARect);
     gdkNineSlice: DrawNineSlice(ADrawable, ARect);
   end;
+end;
+
+function TGuiCanvas.FitCaption(const AText: String; AWidth: TGuiFloat): String;
+var
+  Offsets: TGuiTextOffsets;
+  L, U, M: Integer;
+begin
+  if (AWidth <= 0) OR (AText = '') then Exit('');
+  if MeasureText(AText).Width <= AWidth then Exit(AText);
+  if MeasureText('...').Width > AWidth then Exit('');
+  Offsets:=GuiGraphemeBoundaries(AText);
+  L:=0;
+  U:=High(Offsets) - 1;
+  while L < U do
+  begin
+    M:=(L + U + 1) DIV 2;
+    if MeasureText(Copy(AText, 1, Offsets[M]) + '...').Width <= AWidth then L:=M
+    else U:=M - 1;
+  end;
+  Result:=Copy(AText, 1, Offsets[L]) + '...';
 end;
 
 function TGuiCanvas.MeasureText(const AText: String): TGuiSize;

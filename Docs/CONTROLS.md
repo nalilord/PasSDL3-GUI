@@ -1,6 +1,6 @@
 # Control index
 
-Browse the **101 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
+Browse the **121 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
 
 Choose a task to open the developer guide, a class to open its implementation or a Test Lab section to see the example code. Some examples combine several controls. For instance, the chat page adds a composer and emoji picker to the message history.
 
@@ -18,7 +18,10 @@ Choose a task to open the developer guide, a class to open its implementation or
 | [Arrange children](DEVELOPER_GUIDE.md#layout-containers) | [`TGuiStackPanel`](../Source/PasSDL3.GUI.Controls.Containers.pas), [`TGuiGridPanel`](../Source/PasSDL3.GUI.Controls.Containers.pas), [`TGuiTransparentPanel`](../Source/PasSDL3.GUI.Controls.Containers.pas), [`TGuiTransparentStackPanel`](../Source/PasSDL3.GUI.Controls.Containers.pas) | [Layout & scrolling](../Examples/01_test_lab/TestLab.App.pas) |
 | [Scroll and divide panes](DEVELOPER_GUIDE.md#scrolling) | [`TGuiScrollBox`](../Source/PasSDL3.GUI.Controls.Containers.pas), [`TGuiSplitter`](../Source/PasSDL3.GUI.Controls.Containers.pas) | [Layout & scrolling](../Examples/01_test_lab/TestLab.App.pas) |
 | [Collapse sections](DEVELOPER_GUIDE.md#expanders) | [`TGuiExpander`](../Source/PasSDL3.GUI.Controls.Containers.pas) | [Studio inspector](../Examples/01_test_lab/TestLab.Inspector.pas) |
+| [Build a title strip and ribbon](DEVELOPER_GUIDE.md#desktop-windows-and-ribbons) | [`TGuiTitleBar`](../Source/PasSDL3.GUI.Controls.TitleBar.pas), [`TGuiRibbon`](../Source/PasSDL3.GUI.Controls.Ribbon.pas), [`TGuiRibbonGroup`](../Source/PasSDL3.GUI.Controls.Ribbon.pas), [`TGuiRibbonGallery`](../Source/PasSDL3.GUI.Controls.Ribbon.pas) | [Desktop ribbon](../Examples/01_test_lab/TestLab.Ribbon.pas) |
 | [Open a window or block input](DEVELOPER_GUIDE.md#dialog-windows) | [`TGuiDialog`](../Source/PasSDL3.GUI.Controls.Dialogs.pas), [`TGuiModalOverlay`](../Source/PasSDL3.GUI.Controls.Dialogs.pas) | [Dialogs & layers](../Examples/01_test_lab/TestLab.App.pas) |
+| [Confirm, validate or report progress](DEVELOPER_GUIDE.md#standard-dialogs) | [`TGuiMessageDialog`](../Source/PasSDL3.GUI.Controls.Prompts.pas), [`TGuiInputDialog`](../Source/PasSDL3.GUI.Controls.Prompts.pas), [`TGuiProgressDialog`](../Source/PasSDL3.GUI.Controls.Prompts.pas) | [Dialogs & layers](../Examples/01_test_lab/TestLab.Prompts.pas) |
+| [Arrange panels and documents](DEVELOPER_GUIDE.md#docking-workspaces) | [`TGuiDockSpace`](../Source/PasSDL3.GUI.Controls.Docking.pas), [`TGuiDocumentTabs`](../Source/PasSDL3.GUI.Controls.Docking.pas) | [Tabs & menus](../Examples/01_test_lab/TestLab.Docking.pas) |
 | [Dock or detach a palette](DEVELOPER_GUIDE.md#desktop-floating) | [`TGuiToolWindow`](../Source/PasSDL3.GUI.Controls.Dialogs.pas) | [Tabs & menus](../Examples/01_test_lab/TestLab.App.pas) |
 | [Show timed messages and actions](DEVELOPER_GUIDE.md#notification-center) | [`TGuiNotificationCenter`](../Source/PasSDL3.GUI.Controls.Notifications.pas) | [Dialogs & layers](../Examples/01_test_lab/TestLab.App.pas) |
 
@@ -45,6 +48,8 @@ Choose a task to open the developer guide, a class to open its implementation or
 | [Edit one or several lines](DEVELOPER_GUIDE.md#text-fields) | [`TGuiEdit`](../Source/PasSDL3.GUI.Controls.Text.pas), [`TGuiMemo`](../Source/PasSDL3.GUI.Controls.Text.pas) | [Text & editing](../Examples/01_test_lab/TestLab.App.pas) |
 | [Filter and suggest matches](DEVELOPER_GUIDE.md#search-edit) | [`TGuiSearchEdit`](../Source/PasSDL3.GUI.Controls.Search.pas) | [Thumbnail gallery](../Examples/01_test_lab/TestLab.Gallery.pas) |
 | [Adjust a number in steps](DEVELOPER_GUIDE.md#spin-editor) | [`TGuiSpinEdit`](../Source/PasSDL3.GUI.Controls.Text.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
+| [Edit vectors, linked scale and rotation](DEVELOPER_GUIDE.md#vectors-and-transforms) | [`TGuiVectorEdit`](../Source/PasSDL3.GUI.Controls.Transforms.pas), [`TGuiTransformEdit`](../Source/PasSDL3.GUI.Controls.Transforms.pas), [`TGuiAngleEdit`](../Source/PasSDL3.GUI.Controls.Transforms.pas) | [Studio inspector](../Examples/01_test_lab/TestLab.Transform.pas) |
+| [Enter commands and browse logs](DEVELOPER_GUIDE.md#console-and-log-view) | [`TGuiConsole`](../Source/PasSDL3.GUI.Controls.Console.pas), [`TGuiLogView`](../Source/PasSDL3.GUI.Controls.Console.pas) | [Commands & tags](../Examples/01_test_lab/TestLab.Console.pas) |
 | [Drag to change a decimal value](DEVELOPER_GUIDE.md#numeric-editor) | [`TGuiNumericEdit`](../Source/PasSDL3.GUI.Controls.Numeric.pas) | [Studio inspector](../Examples/01_test_lab/TestLab.Inspector.pas) |
 | [Record a shortcut](DEVELOPER_GUIDE.md#hotkey-editor) | [`TGuiHotkeyEdit`](../Source/PasSDL3.GUI.Controls.Hotkeys.pas) | [Commands & tags](../Examples/01_test_lab/TestLab.Desktop.pas) |
 | [Complete and remove tags](DEVELOPER_GUIDE.md#tag-editor) | [`TGuiTagEdit`](../Source/PasSDL3.GUI.Controls.Tags.pas) | [Commands & tags](../Examples/01_test_lab/TestLab.Desktop.pas) |
@@ -60,7 +65,7 @@ Choose a task to open the developer guide, a class to open its implementation or
 
 | Task | Class and source | Test Lab |
 | --- | --- | --- |
-| [Select or reorder items](DEVELOPER_GUIDE.md#list-boxes) | [`TGuiListBox`](../Source/PasSDL3.GUI.Controls.Lists.pas) | [Lists & selection](../Examples/01_test_lab/TestLab.App.pas) |
+| [Select by key or browse virtual rows](DEVELOPER_GUIDE.md#shared-selection-and-virtual-rows) | [`TGuiListBox`](../Source/PasSDL3.GUI.Controls.Lists.pas) | [Lists & selection](../Examples/01_test_lab/TestLab.App.pas) |
 | [Check rows and toggle switches](DEVELOPER_GUIDE.md#check-and-switch-lists) | [`TGuiCheckListBox`](../Source/PasSDL3.GUI.Controls.Lists.pas), [`TGuiSwitchListBox`](../Source/PasSDL3.GUI.Controls.Lists.pas) | [Lists & selection](../Examples/01_test_lab/TestLab.App.pas) |
 | [Choose one option](DEVELOPER_GUIDE.md#wheel-picker) | [`TGuiRadioGroup`](../Source/PasSDL3.GUI.Controls.Lists.pas), [`TGuiWheelPicker`](../Source/PasSDL3.GUI.Controls.Lists.pas) | [Lists & selection](../Examples/01_test_lab/TestLab.App.pas) |
 | [Pick from a dropdown](DEVELOPER_GUIDE.md#combo-box-selection-and-navigation) | [`TGuiComboBox`](../Source/PasSDL3.GUI.Controls.Lists.pas) | [Lists & selection](../Examples/01_test_lab/TestLab.App.pas) |
@@ -70,7 +75,7 @@ Choose a task to open the developer guide, a class to open its implementation or
 | [Reorder layers and toggle visibility](DEVELOPER_GUIDE.md#image-list-boxes) | [`TGuiImageListBox`](../Source/PasSDL3.GUI.Controls.ImageList.pas) | [Composition designer](../Examples/01_test_lab/TestLab.Designer.pas) |
 | [Browse a grid of previews](DEVELOPER_GUIDE.md#thumbnail-lists) | [`TGuiThumbnailList`](../Source/PasSDL3.GUI.Controls.Thumbnails.pas) | [Thumbnail gallery](../Examples/01_test_lab/TestLab.Gallery.pas) |
 | [Navigate local files](DEVELOPER_GUIDE.md#file-browser) | [`TGuiFileBrowser`](../Source/PasSDL3.GUI.Controls.Files.pas) | [File browser](../Examples/01_test_lab/TestLab.Desktop.pas) |
-| [Edit typed cells and use virtual rows](DEVELOPER_GUIDE.md#data-grid) | [`TGuiDataGrid`](../Source/PasSDL3.GUI.Controls.DataGrid.pas) | [Data grid](../Examples/01_test_lab/TestLab.Desktop.pas) |
+| [Edit typed cells or load pages on demand](DEVELOPER_GUIDE.md#data-grid) | [`TGuiDataGrid`](../Source/PasSDL3.GUI.Controls.DataGrid.pas) | [Data grid](../Examples/01_test_lab/TestLab.Desktop.pas) |
 | [Inspect and reset properties](DEVELOPER_GUIDE.md#property-inspector) | [`TGuiPropertyInspector`](../Source/PasSDL3.GUI.Controls.Inspector.pas) | [Composition designer](../Examples/01_test_lab/TestLab.Designer.pas) |
 
 ## Ranges and displays
@@ -80,8 +85,11 @@ Choose a task to open the developer guide, a class to open its implementation or
 | [Set a value or interval](DEVELOPER_GUIDE.md#sliders-and-knobs) | [`TGuiSlider`](../Source/PasSDL3.GUI.Controls.Range.pas), [`TGuiRangeSlider`](../Source/PasSDL3.GUI.Controls.Range.pas), [`TGuiKnob`](../Source/PasSDL3.GUI.Controls.Range.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
 | [Control a viewport](DEVELOPER_GUIDE.md#scrolling) | [`TGuiScrollBar`](../Source/PasSDL3.GUI.Controls.Range.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
 | [Show progress or activity](DEVELOPER_GUIDE.md#indicators) | [`TGuiProgressBar`](../Source/PasSDL3.GUI.Controls.Progress.pas), [`TGuiActivityIndicator`](../Source/PasSDL3.GUI.Controls.Progress.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
+| [Show illustrated help and labelled states](DEVELOPER_GUIDE.md#rich-tooltips-and-status) | [`TGuiRichToolTip`](../Source/PasSDL3.GUI.Controls.Feedback.pas), [`TGuiStatusIndicator`](../Source/PasSDL3.GUI.Controls.Feedback.pas) | [Buttons & states](../Examples/01_test_lab/TestLab.Feedback.pas) |
 | [Show a dial or radar sweep](DEVELOPER_GUIDE.md#indicators) | [`TGuiDialGauge`](../Source/PasSDL3.GUI.Controls.Charts.pas), [`TGuiScope`](../Source/PasSDL3.GUI.Controls.Charts.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
+| [Plot samples and distributions](DEVELOPER_GUIDE.md#plots-and-distributions) | [`TGuiPlot`](../Source/PasSDL3.GUI.Controls.Plots.pas), [`TGuiHistogram`](../Source/PasSDL3.GUI.Controls.Plots.pas), [`TGuiSparkline`](../Source/PasSDL3.GUI.Controls.Plots.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.Plots.pas) |
 | [Render textures and symbols](DEVELOPER_GUIDE.md#images-and-icons) | [`TGuiImage`](../Source/PasSDL3.GUI.Controls.Images.pas), [`TGuiIcon`](../Source/PasSDL3.GUI.Controls.Images.pas) | [Rendering & themes](../Examples/01_test_lab/TestLab.App.pas) |
+| [Inspect texture pixels and channels](DEVELOPER_GUIDE.md#texture-viewer) | [`TGuiTextureViewer`](../Source/PasSDL3.GUI.Controls.Textures.pas) | [Rendering & themes](../Examples/01_test_lab/TestLab.Textures.pas) |
 | [Display digits or glyphs](DEVELOPER_GUIDE.md#segment-displays) | [`TGuiSegmentDisplay`](../Source/PasSDL3.GUI.Controls.Displays.pas) | [Segment displays](../Examples/01_test_lab/TestLab.Displays.pas) |
 | [Scroll a dot matrix sign](DEVELOPER_GUIDE.md#led-matrix) | [`TGuiLEDMatrix`](../Source/PasSDL3.GUI.Controls.Displays.pas) | [LED matrix](../Examples/01_test_lab/TestLab.Displays.pas) |
 

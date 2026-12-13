@@ -25,7 +25,6 @@ type
     procedure SetShowAlpha(AValue: Boolean);
     procedure ApplyHSV(AAlpha: Byte);
     procedure Pick(const APoint: TGuiPoint);
-    procedure CommitHex;
     function SwatchRect: TGuiRect;
     function PopupRect: TGuiRect;
     function PartRect(APart: TPart): TGuiRect;
@@ -38,6 +37,9 @@ type
     procedure SetParent(AParent: TGuiControl); override;
   public
     constructor Create; override;
+    function CommitEdit: Boolean;
+    function Editing: Boolean;
+    function PopupOpen: Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
     function HitTestOverlay(const APoint: TGuiPoint): TGuiControl; override;
@@ -148,7 +150,7 @@ begin
   end;
   FColor:=AValue;
   SyncText;
-  if Assigned(OnChange) then OnChange(Self);
+  if AcceptBoundValue AND Assigned(OnChange) then OnChange(Self);
 end;
 
 procedure TGuiColorPicker.ApplyHSV(AAlpha: Byte);
@@ -164,15 +166,22 @@ begin
   if SameColor(C, FColor) then Exit;
   FColor:=C;
   SyncText;
-  if Assigned(OnChange) then OnChange(Self);
+  if AcceptBoundValue AND Assigned(OnChange) then OnChange(Self);
 end;
 
-procedure TGuiColorPicker.CommitHex;
+function TGuiColorPicker.Editing: Boolean;
+begin
+  Result:=Text <> ColorText;
+end;
+
+function TGuiColorPicker.CommitEdit: Boolean;
 var
   S: String;
   I: Integer;
   C: TGuiColor;
 begin
+  Result:=False;
+  if CompositionText <> '' then Exit;
   S:=Trim(Text);
   if Copy(S, 1, 1) = '#' then Delete(S, 1, 1);
   if (Length(S) <> 6) AND ((Length(S) <> 8) OR NOT FShowAlpha) then
@@ -190,6 +199,7 @@ begin
   if Length(S) = 8 then C.A:=StrToInt('$' + Copy(S, 7, 2))
   else if FShowAlpha then C.A:=255;
   SetColor(C);
+  Result:=True;
 end;
 
 procedure TGuiColorPicker.SetShowAlpha(AValue: Boolean);
@@ -458,6 +468,11 @@ begin
   ApplyHSV(FColor.A);
 end;
 
+function TGuiColorPicker.PopupOpen: Boolean;
+begin
+  Result:=DroppedDown;
+end;
+
 procedure TGuiColorPicker.HandleEvent(var AEvent: TGuiEvent);
 var
   Part: TPart;
@@ -521,7 +536,7 @@ begin
       if AEvent.KeyCode = 13 then
       begin
         AEvent.Handled:=True;
-        if FDroppedDown then ClosePopup else CommitHex;
+        if FDroppedDown then ClosePopup else CommitEdit;
         Exit;
       end;
       if FDroppedDown then

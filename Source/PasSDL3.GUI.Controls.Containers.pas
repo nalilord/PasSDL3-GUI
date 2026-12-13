@@ -877,7 +877,7 @@ begin
   if NOT Visible then
     Exit;
 
-  PaintSelf(ACanvas);
+  PaintFace(ACanvas);
 
   RecalculateContentHeight;
   Rect:=AbsoluteBounds;

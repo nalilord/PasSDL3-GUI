@@ -34,16 +34,22 @@ type
 
   TGuiToolFloatScope = (gtfsWorkspace, gtfsDesktop);
 
+  TGuiDesktopDragStage = (gddsPreview, gddsDrop, gddsCancel, gddsRedock);
+
   TGuiToolWindowPeer = class
   public
     procedure ReturnToWorkspace; virtual; abstract;
     procedure ReleaseWindow; virtual; abstract;
+    function GetPlacement(out ABounds: TGuiRect; out AScale: TGuiFloat): Boolean; virtual;
+    function RestorePlacement(const ABounds: TGuiRect; AScale: TGuiFloat): Boolean; virtual;
   end;
 
   TGuiDialog = class(TGuiPanel)
   private
     FFloatScope: TGuiToolFloatScope;
     FDesktopPeer: TGuiToolWindowPeer;
+    FDesktopOnDemand: Boolean;
+    FDesktopRevision: UInt64;
     FWindowMode: TGuiDialogWindowMode;
     FShowTitleBar, FMovable, FResizable: Boolean;
     FTitleBarHeight: TGuiFloat;
@@ -88,6 +94,7 @@ type
   protected
     procedure SetParent(AParent: TGuiControl); override;
     procedure SetFloatScope(AValue: TGuiToolFloatScope); virtual;
+    procedure PaintMessage(ACanvas: TGuiCanvas; const ARect: TGuiRect); virtual;
     procedure PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRect;
       const AFrameColor: TGuiColor); virtual;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
@@ -103,10 +110,17 @@ type
     function FloatOnDesktop: Boolean;
     procedure ReturnToWorkspace;
     procedure AttachDesktopPeer(APeer: TGuiToolWindowPeer);
+    function DesktopPlacement(out ABounds: TGuiRect; out AScale: TGuiFloat): Boolean;
+    function RestoreDesktopPlacement(const ABounds: TGuiRect; AScale: TGuiFloat): Boolean;
+    function DesktopDock(AStage: TGuiDesktopDragStage; const APoint: TGuiPoint): Boolean; virtual;
     function IsTitleDragPoint(const APoint: TGuiPoint): Boolean;
     function GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean; virtual;
     property FloatScope: TGuiToolFloatScope read FFloatScope write SetFloatScope;
     property DesktopFloating: Boolean read GetDesktopFloating;
+    { Static panels may opt in. Invalidate after external model or image changes. }
+    procedure InvalidateDesktop;
+    property DesktopOnDemand: Boolean read FDesktopOnDemand write FDesktopOnDemand;
+    property DesktopRevision: UInt64 read FDesktopRevision;
     function ActivateWindow: Boolean; override;
     function KeepCurrentFocusOnPointerDown: Boolean; override;
     function DefinesFocusScope: Boolean; override;
@@ -774,6 +788,11 @@ begin
   DrawControlBorder(ACanvas, ARect, AFrameColor);
 end;
 
+procedure TGuiDialog.PaintMessage(ACanvas: TGuiCanvas; const ARect: TGuiRect);
+begin
+  DrawControlText(ACanvas, FMessage, ARect, Style.TextColor, ghtaLeft, gvtaTop);
+end;
+
 procedure TGuiDialog.PaintSelf(ACanvas: TGuiCanvas);
 var
   Rect: TGuiRect;
@@ -862,7 +881,7 @@ begin
   if FMessage <> '' then
   begin
     MessageRect:=GuiRect(Rect.Left + Padding.Left, Rect.Top + Padding.Top, Rect.Width - Padding.Left - Padding.Right, 48);
-    DrawControlText(ACanvas, FMessage, MessageRect, Style.TextColor, ghtaLeft, gvtaTop);
+    PaintMessage(ACanvas, MessageRect);
   end;
 
   if FButtonPanel.Visible then
@@ -886,6 +905,31 @@ begin
   DockTo(gaTop);
 end;
 
+function TGuiToolWindowPeer.GetPlacement(out ABounds: TGuiRect; out AScale: TGuiFloat): Boolean;
+begin
+  Result:=False;
+end;
+
+function TGuiToolWindowPeer.RestorePlacement(const ABounds: TGuiRect; AScale: TGuiFloat): Boolean;
+begin
+  Result:=False;
+end;
+
+function TGuiDialog.DesktopPlacement(out ABounds: TGuiRect; out AScale: TGuiFloat): Boolean;
+begin
+  Result:=Assigned(FDesktopPeer) AND FDesktopPeer.GetPlacement(ABounds, AScale);
+end;
+
+function TGuiDialog.RestoreDesktopPlacement(const ABounds: TGuiRect; AScale: TGuiFloat): Boolean;
+begin
+  Result:=DesktopFloating AND FDesktopPeer.RestorePlacement(ABounds, AScale);
+end;
+
+function TGuiDialog.DesktopDock(AStage: TGuiDesktopDragStage; const APoint: TGuiPoint): Boolean;
+begin
+  Result:=False;
+end;
+
 function TGuiDialog.GetDesktopFloating: Boolean;
 begin
   Result:=Assigned(FDesktopPeer);
@@ -898,6 +942,11 @@ begin
   if DesktopFloating then Exit(True);
   R:=AbsoluteBounds;
   Result:=RequestDesktop(GuiPoint(R.Left, R.Top));
+end;
+
+procedure TGuiDialog.InvalidateDesktop;
+begin
+  Inc(FDesktopRevision);
 end;
 
 procedure TGuiDialog.ReturnToWorkspace;

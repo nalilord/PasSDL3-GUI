@@ -7,7 +7,7 @@ unit PasSDL3.GUI.Controls.Commands;
 interface
 
 uses
-  PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Renderer.Canvas,
+  PasSDL3.GUI.Actions, PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Controls.Search, PasSDL3.GUI.Controls.Lists;
 
 type
@@ -18,6 +18,7 @@ type
     TCommand = record
       FID, FCaption, FShortcut, FKeywords: String;
       FEnabled: Boolean;
+      FLink: TGuiActionLink;
     end;
   private
     FCommands: array of TCommand;
@@ -32,12 +33,18 @@ type
     procedure QueryChanged(Sender: TGuiControl);
     function HandleKey(var AEvent: TGuiEvent): Boolean;
     procedure Rebuild;
+    procedure ActionChanged(Sender: TObject);
+    procedure ReleaseActions;
+    function GetAction(AIndex: Integer): TGuiAction;
     function GetEnabled(AIndex: Integer): Boolean;
     procedure SetEnabled(AIndex: Integer; AValue: Boolean);
   protected
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
+    destructor Destroy; override;
+    function AddAction(AAction: TGuiAction; const AKeywords: String = ''): Integer;
+    property Actions[AIndex: Integer]: TGuiAction read GetAction;
     function AddCommand(const AID, ACaption: String; const AShortcut: String = ''; const AKeywords: String = ''): Integer;
     procedure ClearCommands;
     procedure Arrange(const ABounds: TGuiRect); override;
@@ -116,7 +123,8 @@ procedure TCommandList.PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; co
 var Palette: TGuiCommandPalette;
     Index: Integer;
     C: TGuiColor;
-    W: TGuiFloat;
+    W, L: TGuiFloat;
+    Action: TGuiAction;
 begin
   Palette:=TGuiCommandPalette(Parent);
   if AIndex >= Length(Palette.FMatches) then Exit;
@@ -124,7 +132,16 @@ begin
   C:=Style.TextColor;
   if NOT Palette.CommandEnabled[Index] then C:=Style.DisabledTextColor;
   W:=Min(ARect.Width * 0.45, ACanvas.MeasureText(Palette.FCommands[Index].FShortcut).Width + 18);
-  DrawControlText(ACanvas, Items[AIndex], GuiInflateRect(ARect, GuiBoxLTRB(10, 0, W + 6, 0)), C);
+  Action:=Palette.Actions[Index];
+  L:=10;
+  if Assigned(Action) AND ((Action.Icon.Kind <> gdkNone) OR Action.Checked) then
+  begin
+    if Action.Checked then ACanvas.DrawRoundedBorder(GuiRect(ARect.Left + 6, ARect.Top + (ARect.Height - 18) / 2, 18, 18), 3, 1, C);
+    if Action.Icon.Kind <> gdkNone then ACanvas.DrawDrawable(Action.Icon, GuiRect(ARect.Left + 8, ARect.Top + (ARect.Height - 14) / 2, 14, 14))
+    else ACanvas.FillRoundedRect(GuiRect(ARect.Left + 11, ARect.Top + (ARect.Height - 8) / 2, 8, 8), 3, C);
+    L:=32;
+  end;
+  DrawControlText(ACanvas, Items[AIndex], GuiInflateRect(ARect, GuiBoxLTRB(L, 0, W + 6, 0)), C);
   DrawControlText(ACanvas, Palette.FCommands[Index].FShortcut, GuiInflateRect(ARect, GuiBoxLTRB(ARect.Width - W, 0, 10, 0)),
     GuiMixColor(C, Style.BackgroundColor, 0.28), ghtaRight);
 end;
@@ -183,6 +200,65 @@ begin
   if (I >= 0) AND (I < MatchCount) then Result:=FCommands[FMatches[I]].FID else Result:='';
 end;
 
+destructor TGuiCommandPalette.Destroy;
+begin
+  ReleaseActions;
+  inherited;
+end;
+
+procedure TGuiCommandPalette.ReleaseActions;
+var
+  I: Integer;
+begin
+  for I:=0 to Count - 1 do FCommands[I].FLink.Free;
+  FCommands:=nil;
+end;
+
+function TGuiCommandPalette.GetAction(AIndex: Integer): TGuiAction;
+begin
+  if (AIndex < 0) OR (AIndex >= Count) then raise ERangeError.Create('Unknown command');
+  if Assigned(FCommands[AIndex].FLink) then Result:=FCommands[AIndex].FLink.Action else Result:=nil;
+end;
+
+function TGuiCommandPalette.AddAction(AAction: TGuiAction; const AKeywords: String): Integer;
+begin
+  if NOT Assigned(AAction) then raise EArgumentException.Create('Missing command action');
+  Result:=AddCommand(AAction.ID, AAction.Caption, AAction.ShortcutText, AKeywords);
+  FCommands[Result].FLink:=TGuiActionLink.Create(ActionChanged);
+  FCommands[Result].FLink.Action:=AAction;
+end;
+
+procedure TGuiCommandPalette.ActionChanged(Sender: TObject);
+var
+  I, J: Integer;
+  ID: String;
+  Action: TGuiAction;
+begin
+  for I:=0 to Count - 1 do
+    if FCommands[I].FLink = Sender then
+    begin
+      Action:=Actions[I];
+      { The row reads the icon and checked state directly during paint. }
+      if Assigned(Action) AND (FCommands[I].FEnabled = Action.Enabled) AND
+        (FCommands[I].FCaption = Action.Caption) AND (FCommands[I].FShortcut = Action.ShortcutText) then Exit;
+      ID:=SelectedID;
+      FCommands[I].FEnabled:=Assigned(Action) AND Action.Enabled;
+      if Assigned(Action) then
+      begin
+        FCommands[I].FCaption:=Action.Caption;
+        FCommands[I].FShortcut:=Action.ShortcutText;
+      end;
+      Rebuild;
+      for J:=0 to MatchCount - 1 do
+        if (FCommands[FMatches[J]].FID = ID) AND FCommands[FMatches[J]].FEnabled then
+        begin
+          FResults.SelectedIndex:=J;
+          Break;
+        end;
+      Exit;
+    end;
+end;
+
 function TGuiCommandPalette.AddCommand(const AID, ACaption, AShortcut, AKeywords: String): Integer;
 var I: Integer;
 begin
@@ -208,13 +284,18 @@ end;
 procedure TGuiCommandPalette.SetEnabled(AIndex: Integer; AValue: Boolean);
 begin
   if GetEnabled(AIndex) = AValue then Exit;
+  if Assigned(FCommands[AIndex].FLink) then
+  begin
+    if Assigned(Actions[AIndex]) then Actions[AIndex].Enabled:=AValue;
+    Exit;
+  end;
   FCommands[AIndex].FEnabled:=AValue;
   Rebuild;
 end;
 
 procedure TGuiCommandPalette.ClearCommands;
 begin
-  FCommands:=nil;
+  ReleaseActions;
   Rebuild;
 end;
 
@@ -300,14 +381,26 @@ function TGuiCommandPalette.ExecuteSelected: Boolean;
 var I: Integer;
     ID: String;
     Handler: TGuiCommandEvent;
+    Link: TGuiActionLink;
 begin
   I:=FResults.SelectedIndex;
   Result:=(I >= 0) AND (I < MatchCount) AND CommandEnabled[FMatches[I]];
   if NOT Result then Exit;
   ID:=SelectedID;
   Handler:=FOnExecute;
-  if Assigned(Context) AND (Context.ModalControl = Self) then Context.CloseModal(Self);
-  if Assigned(Handler) then Handler(Self, ID);
+  Link:=nil;
+  try
+    if Assigned(Actions[FMatches[I]]) then
+    begin
+      Link:=TGuiActionLink.Create(nil);
+      Link.Action:=Actions[FMatches[I]];
+    end;
+    if Assigned(Context) AND (Context.ModalControl = Self) then Context.CloseModal(Self);
+    if Assigned(Link) then Result:=Assigned(Link.Action) AND Link.Action.Execute
+    else if Assigned(Handler) then Handler(Self, ID);
+  finally
+    Link.Free;
+  end;
 end;
 
 procedure TGuiCommandPalette.Cancel;

@@ -1437,7 +1437,7 @@ begin
   if NOT Visible then
     Exit;
 
-  PaintSelf(ACanvas);
+  PaintFace(ACanvas);
   if (FSelectedIndex >= 0) AND (FSelectedIndex < FPages.Count) then
     TGuiPage(FPages[FSelectedIndex]).Paint(ACanvas);
 end;

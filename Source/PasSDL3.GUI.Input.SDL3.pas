@@ -43,6 +43,18 @@ begin
   AEvent.Handled:=False;
 
   case ASdlEvent.type_ of
+    SDL_EVENT_DROP_BEGIN: AEvent.Kind:=gekDropBegin;
+    SDL_EVENT_DROP_COMPLETE: AEvent.Kind:=gekDropComplete;
+    SDL_EVENT_DROP_POSITION, SDL_EVENT_DROP_FILE:
+    begin
+      AEvent.Position:=GuiPoint(ASdlEvent.drop.x, ASdlEvent.drop.y);
+      if ASdlEvent.type_ = SDL_EVENT_DROP_POSITION then AEvent.Kind:=gekDropPosition
+      else
+      begin
+        AEvent.Kind:=gekDropFile;
+        if Assigned(ASdlEvent.drop.data) then AEvent.Text:=UTF8String(ASdlEvent.drop.data);
+      end;
+    end;
     SDL_EVENT_MOUSE_MOTION:
     begin
       AEvent.Kind:=gekMouseMove;

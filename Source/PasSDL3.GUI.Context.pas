@@ -11,9 +11,11 @@ uses
   SysUtils,
   Math,
   PasSDL3.GUI.Types,
+  PasSDL3.GUI.Diagnostics,
   PasSDL3.GUI.Text,
   PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Core,
+  PasSDL3.GUI.Actions,
   PasSDL3.GUI.Controls.Containers;
 
 type
@@ -31,9 +33,33 @@ type
     function HitTestOverlay(const APoint: TGuiPoint): TGuiControl; override;
   end;
 
+  TGuiContext = class;
+  TGuiRouteStage = (grsControl, grsShortcut, grsOwnerShortcut, grsMenu);
+  { A single optional observer follows the host and all its desktop contexts.
+    No text, captions or unmodified keys cross the trace boundary. }
+  TGuiContextObserver = class
+  private
+    FOwner: TGuiContext;
+  public
+    constructor Create(AOwner: TGuiContext);
+    destructor Destroy; override;
+    function Intercept(AContext: TGuiContext; AKind: TGuiEventKind; const APosition: TGuiPoint;
+      AButton: TGuiMouseButton; AEscape: Boolean): Boolean; virtual; abstract;
+    procedure Trace(AContext: TGuiContext; AStage: TGuiRouteStage; const ATarget: String; AKind: TGuiEventKind;
+      AShortcut: Integer; AHandled: Boolean); virtual; abstract;
+    procedure Overlay(AContext: TGuiContext; ACanvas: TGuiCanvas); virtual; abstract;
+    procedure BeginFrame; virtual; abstract;
+    procedure Sample(AControl: TGuiControl; ATimeNS: UInt64; APrimitives, ABatches: Integer); virtual; abstract;
+    property Owner: TGuiContext read FOwner;
+  end;
+
   TGuiContext = class(TGuiContextServices)
   private
     FRoot: TGuiControl;
+    FShortcuts: TGuiShortcutRouter;
+    FOwnerContext: TGuiContext;
+    FPeers: TList;
+    FObserver: TGuiContextObserver;
     FLayers: array[TGuiLayerKind] of TGuiControl;
     FModalStack: TList;
     { Original identity for modal windows represented by a desktop anchor. }
@@ -44,6 +70,10 @@ type
     FFocusRevision, FPointerPressRevision: UInt64;
     FCapturedControl: TGuiControl;
     FPressedControl: TGuiControl;
+    FFileTarget: TGuiControl;
+    FFilePosition: TGuiPoint;
+    FFilePaths: TGuiFilePaths;
+    FFileDropActive: Boolean;
     FDragSource, FDragTarget: TGuiControl;
     FDragOrigin: TGuiPoint;
     FDragData: TGuiDragData;
@@ -54,12 +84,23 @@ type
     FShowFocus: Boolean;
     FKeyboardFocus: Boolean;
     FHoverSince: UInt64;
+    FHintDismissed: Boolean;
     FMousePosition: TGuiPoint;
+    FTooltipStyle: TGuiStyle;
+    FUseTooltipStyle: Boolean;
     FTooltipDelay: Cardinal;
     FTooltipMaxWidth: TGuiFloat;
     FTooltipsEnabled: Boolean;
+    function GetObserver: TGuiContextObserver;
+    function GetPeerCount: Integer;
+    function GetPeer(AIndex: Integer): TGuiContext;
+    procedure SetOwnerContext(AValue: TGuiContext);
+    procedure DispatchTo(AControl: TGuiControl; var AEvent: TGuiEvent);
+    procedure TraceRoute(AStage: TGuiRouteStage; const ATarget: String; const AEvent: TGuiEvent);
     function CanReceiveInput(AControl: TGuiControl): Boolean;
     function ProcessDrag(var AEvent: TGuiEvent): Boolean;
+    procedure ProcessFileDrop(var AEvent: TGuiEvent);
+    procedure PaintFileTarget(ACanvas: TGuiCanvas);
     procedure UpdateDragTarget(const APosition: TGuiPoint);
     procedure FinishDrag(ADrop: Boolean);
     procedure ClearDrag;
@@ -73,9 +114,10 @@ type
     procedure MoveFocus(AReverse: Boolean; var AEvent: TGuiEvent);
     function GamepadAxisState(AValue: TGuiFloat): Integer;
     function CanFocusControl(AControl: TGuiControl): Boolean;
-    function HitTest(const APoint: TGuiPoint): TGuiControl;
     function ActiveFocusRoot: TGuiControl;
     function ModalInputRoot: TGuiControl;
+    procedure LayoutLayers(AStats: TGuiFrameStats);
+    procedure PaintLayers(ACanvas: TGuiCanvas);
     function GetLayer(AKind: TGuiLayerKind): TGuiControl;
     function NextFocusableControl(AFrom: TGuiControl; AReverse: Boolean): TGuiControl;
     function FindFocusableAfter(AControl, AFrom: TGuiControl; AReverse: Boolean; var AFoundFrom: Boolean): TGuiControl;
@@ -90,8 +132,15 @@ type
   public
     constructor Create;
     destructor Destroy; override;
+    function HitTest(const APoint: TGuiPoint): TGuiControl;
+    procedure RecordPaintSample(AControl: TObject; ATimeNS: UInt64; APrimitives, ABatches: Integer);
+    property Observer: TGuiContextObserver read GetObserver;
+    property PeerCount: Integer read GetPeerCount;
+    property Peers[AIndex: Integer]: TGuiContext read GetPeer;
     procedure Resize(AWidth, AHeight: TGuiFloat);
     procedure UpdateLayout;
+    function LayoutPending: Boolean;
+    procedure RecordControls(AStats: TGuiFrameStats);
     procedure Paint(ACanvas: TGuiCanvas);
     procedure ProcessEvent(var AEvent: TGuiEvent);
     procedure ShowModal(AControl: TGuiControl);
@@ -110,8 +159,14 @@ type
     procedure ClearFocus;
     procedure ClearHover;
     procedure CancelInput; override;
+    procedure ReleaseCapture(AControl: TGuiControl); override;
     function ControlContains(AParent, AControl: TGuiControl): Boolean; override;
     procedure ClosePopups(AExcept: TGuiControl); override;
+    function WantsMouse: Boolean;
+    function WantsKeyboard: Boolean;
+    function WantsTextInput: Boolean;
+    property Shortcuts: TGuiShortcutRouter read FShortcuts;
+    property OwnerContext: TGuiContext read FOwnerContext write SetOwnerContext;
     property Root: TGuiControl read FRoot;
     property Layers[AKind: TGuiLayerKind]: TGuiControl read GetLayer;
     property ModalControl: TGuiControl read GetModalControl;
@@ -119,11 +174,15 @@ type
     property FocusedControl: TGuiControl read FFocusedControl;
     property FocusRevision: UInt64 read FFocusRevision;
     property PointerPressRevision: UInt64 read FPointerPressRevision;
+    procedure CancelFileDrop;
+    property FileDropTarget: TGuiControl read FFileTarget;
     property Dragging: Boolean read FDragging;
     property DragTarget: TGuiControl read FDragTarget;
     property CapturedControl: TGuiControl read FCapturedControl;
     property PressedControl: TGuiControl read FPressedControl;
     property ShowFocus: Boolean read FShowFocus write SetShowFocus;
+    property TooltipStyle: TGuiStyle read FTooltipStyle write FTooltipStyle;
+    property UseTooltipStyle: Boolean read FUseTooltipStyle write FUseTooltipStyle;
     property TooltipDelay: Cardinal read FTooltipDelay write FTooltipDelay;
     property TooltipMaxWidth: TGuiFloat read FTooltipMaxWidth write FTooltipMaxWidth;
     property TooltipsEnabled: Boolean read FTooltipsEnabled write FTooltipsEnabled;
@@ -131,6 +190,100 @@ type
   end;
 
 implementation
+
+uses PasSDL3.GUI.Controls.Feedback;
+
+constructor TGuiContextObserver.Create(AOwner: TGuiContext);
+begin
+  inherited Create;
+  if NOT Assigned(AOwner) OR Assigned(AOwner.OwnerContext) OR Assigned(AOwner.Observer) then
+    raise EArgumentException.Create('A free host context is required');
+  FOwner:=AOwner;
+  FOwner.FObserver:=Self;
+end;
+
+destructor TGuiContextObserver.Destroy;
+begin
+  if Assigned(FOwner) then FOwner.FObserver:=nil;
+  inherited;
+end;
+
+procedure TGuiContext.SetOwnerContext(AValue: TGuiContext);
+begin
+  if FOwnerContext = AValue then Exit;
+  if Assigned(AValue) then
+  begin
+    if (Self = AValue) OR Assigned(AValue.OwnerContext) OR Assigned(FObserver) OR (PeerCount > 0) then
+      raise EArgumentException.Create('Invalid context owner');
+    if NOT Assigned(AValue.FPeers) then AValue.FPeers:=TList.Create;
+    AValue.FPeers.Add(Self);
+  end;
+  if Assigned(FOwnerContext) then FOwnerContext.FPeers.Remove(Self);
+  FOwnerContext:=AValue;
+end;
+
+function TGuiContext.GetPeerCount: Integer;
+begin
+  if Assigned(FPeers) then Result:=FPeers.Count else Result:=0;
+end;
+
+function TGuiContext.GetPeer(AIndex: Integer): TGuiContext;
+begin
+  if (AIndex < 0) OR (AIndex >= PeerCount) then raise EArgumentOutOfRangeException.Create('Invalid peer index');
+  Result:=TGuiContext(FPeers[AIndex]);
+end;
+
+function TGuiContext.GetObserver: TGuiContextObserver;
+begin
+  if Assigned(FOwnerContext) then Result:=FOwnerContext.FObserver else Result:=FObserver;
+end;
+
+procedure TGuiContext.RecordPaintSample(AControl: TObject; ATimeNS: UInt64; APrimitives, ABatches: Integer);
+begin
+  if Assigned(Observer) then Observer.Sample(TGuiControl(AControl), ATimeNS, APrimitives, ABatches);
+end;
+
+procedure TGuiContext.TraceRoute(AStage: TGuiRouteStage; const ATarget: String; const AEvent: TGuiEvent);
+var
+  Key: Integer;
+begin
+  if NOT Assigned(Observer) then Exit;
+  Key:=0;
+  if (AEvent.Kind = gekKeyDown) AND (AEvent.Modifiers = [gemCtrl]) then Key:=AEvent.KeyCode;
+  Observer.Trace(Self, AStage, ATarget, AEvent.Kind, Key, AEvent.Handled);
+end;
+
+procedure TGuiContext.DispatchTo(AControl: TGuiControl; var AEvent: TGuiEvent);
+var
+  Target: String;
+begin
+  if NOT Assigned(Observer) then
+  begin
+    AControl.DispatchEvent(AEvent);
+    Exit;
+  end;
+  { The handler can destroy the target or detach the observer. }
+  Target:=AControl.ClassName;
+  AControl.DispatchEvent(AEvent);
+  TraceRoute(grsControl, Target, AEvent);
+end;
+
+function TGuiContext.WantsMouse: Boolean;
+begin
+  Result:=Assigned(FFileTarget) OR FDragging OR Assigned(FCapturedControl) OR (ModalInputRoot <> nil) OR
+    (CanReceiveInput(FHoveredControl) AND NOT (FHoveredControl IS TGuiLayerControl)) OR
+    (CanReceiveInput(FFocusedControl) AND FFocusedControl.PopupOpen);
+end;
+
+function TGuiContext.WantsKeyboard: Boolean;
+begin
+  Result:=(ModalInputRoot <> nil) OR CanReceiveInput(FFocusedControl);
+end;
+
+function TGuiContext.WantsTextInput: Boolean;
+begin
+  Result:=CanReceiveInput(FFocusedControl) AND FFocusedControl.WantsTextInput;
+end;
 
 function TGuiContext.MouseCursor: TGuiMouseCursor;
 var Control, Ancestor: TGuiControl;
@@ -156,6 +309,7 @@ end;
 function TGuiContext.DispatchMenuKey(AControl: TGuiControl; var AEvent: TGuiEvent): Boolean;
 begin
   Result:=Assigned(AControl) AND AControl.DispatchShortcut(AEvent);
+  if Result AND Assigned(Observer) then TraceRoute(grsMenu, 'Menu / local shortcut', AEvent);
 end;
 
 function TGuiLayerControl.HitTest(const APoint: TGuiPoint): TGuiControl;
@@ -234,6 +388,7 @@ begin
   FRoot:=FLayers[glkWorld];
   FRoot.Name:='Root';
   FRoot.BackgroundColor:=GuiColor(22, 25, 29);
+  FShortcuts:=TGuiShortcutRouter.Create;
   FModalStack:=TList.Create;
   FModalAliases:=TList.Create;
   FFocusHistory:=TList.Create;
@@ -249,11 +404,17 @@ destructor TGuiContext.Destroy;
 var
   LayerKind: TGuiLayerKind;
 begin
+  if Assigned(FObserver) then FObserver.FOwner:=nil;
+  FObserver:=nil;
+  SetOwnerContext(nil);
+  while PeerCount > 0 do Peers[PeerCount - 1].OwnerContext:=nil;
+  FreeAndNil(FPeers);
   for LayerKind:=High(TGuiLayerKind) downto Low(TGuiLayerKind) do
   begin
     FLayers[LayerKind].Free;
     FLayers[LayerKind]:=nil;
   end;
+  FShortcuts.Free;
   FModalStack.Free;
   FModalAliases.Free;
   FFocusHistory.Free;
@@ -304,6 +465,7 @@ begin
     FHoveredControl.Hovered:=False;
     FHoveredControl:=nil;
   end;
+  if ControlContains(AControl, FFileTarget) then CancelFileDrop;
   if ControlContains(AControl, FDragSource) then ClearDrag;
   if ControlContains(AControl, FDragTarget) then FDragTarget:=nil;
   if ControlContains(AControl, FCapturedControl) then
@@ -334,6 +496,11 @@ begin
 end;
 
 procedure TGuiContext.UpdateLayout;
+begin
+  LayoutLayers(nil);
+end;
+
+procedure TGuiContext.LayoutLayers(AStats: TGuiFrameStats);
 var
   LayerKind: TGuiLayerKind;
 begin
@@ -341,24 +508,43 @@ begin
   begin
     if FLayers[LayerKind].LayoutDirty then
     begin
+      if Assigned(AStats) then AStats.RecordLayout;
       FLayers[LayerKind].Arrange(FLayers[LayerKind].Bounds);
       FLayers[LayerKind].CaptureLayoutState;
     end;
   end;
 end;
 
+function TGuiContext.LayoutPending: Boolean;
+var
+  Layer: TGuiLayerKind;
+begin
+  for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do
+    if FLayers[Layer].LayoutDirty then Exit(True);
+  Result:=False;
+end;
+
+procedure TGuiContext.RecordControls(AStats: TGuiFrameStats);
+var
+  Layer: TGuiLayerKind;
+
+  procedure CountControls(AControl: TGuiControl);
+  var
+    I: Integer;
+  begin
+    AStats.RecordControls(1);
+    for I:=0 to AControl.ChildCount - 1 do CountControls(AControl.Children[I]);
+  end;
+
+begin
+  for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do CountControls(FLayers[Layer]);
+end;
+
 procedure TGuiContext.Paint(ACanvas: TGuiCanvas);
 var
-  LayerKind: TGuiLayerKind;
   InteractionStage: TGuiInteractionStage;
-  Control, Ancestor: TGuiControl;
-  Size: TGuiSize;
-  Rect: TGuiRect;
-  PreviousFont: String;
-  HintText: String;
-  Rows: TGuiTextRows;
-  I: Integer;
-  LineHeight, Width: TGuiFloat;
+  Started: UInt64;
+  Stats: TGuiFrameStats;
 begin
   { Timed activation runs before traversal: handlers may remove controls safely. }
   for InteractionStage:=Low(TGuiInteractionStage) to High(TGuiInteractionStage) do
@@ -368,7 +554,38 @@ begin
     if Assigned(FFocusedControl) then
       FFocusedControl.UpdateInteraction(InteractionStage);
   end;
-  UpdateLayout;
+  Stats:=ACanvas.FrameStats;
+  if NOT Assigned(Stats) then
+  begin
+    UpdateLayout;
+    PaintLayers(ACanvas);
+    if Assigned(Observer) then Observer.Overlay(Self, ACanvas);
+    Exit;
+  end;
+
+  Started:=Stats.Start;
+  LayoutLayers(Stats);
+  Stats.Finish(grpLayout, Started);
+  Started:=Stats.Start;
+  PaintLayers(ACanvas);
+  Stats.Finish(grpPaint, Started);
+  RecordControls(Stats);
+  if Assigned(Observer) then Observer.Overlay(Self, ACanvas);
+end;
+
+procedure TGuiContext.PaintLayers(ACanvas: TGuiCanvas);
+var
+  LayerKind: TGuiLayerKind;
+  Control, Ancestor: TGuiControl;
+  Size: TGuiSize;
+  Rect: TGuiRect;
+  PreviousFont: String;
+  HintStyle: TGuiStyle;
+  HintText: String;
+  Rows: TGuiTextRows;
+  I: Integer;
+  LineHeight, Width: TGuiFloat;
+begin
 
   for LayerKind:=Low(TGuiLayerKind) to High(TGuiLayerKind) do
     FLayers[LayerKind].Paint(ACanvas);
@@ -376,7 +593,12 @@ begin
   for LayerKind:=Low(TGuiLayerKind) to High(TGuiLayerKind) do
     FLayers[LayerKind].PaintOverlay(ACanvas);
   if FDragging then PaintDrag(ACanvas);
-  if FTooltipsEnabled AND (NOT Assigned(FCapturedControl)) AND (TThread.GetTickCount64 - FHoverSince >= FTooltipDelay) then
+  if FFileDropActive then
+  begin
+    PaintFileTarget(ACanvas);
+    Exit;
+  end;
+  if FTooltipsEnabled AND NOT FHintDismissed AND NOT Assigned(FCapturedControl) AND (TThread.GetTickCount64 - FHoverSince >= FTooltipDelay) then
   begin
     Control:=FHoveredControl;
     Ancestor:=Control;
@@ -385,7 +607,18 @@ begin
       if NOT Ancestor.Visible OR NOT Ancestor.Enabled then Exit;
       Ancestor:=Ancestor.Parent;
     end;
-    while Assigned(Control) AND (Control.Hint = '') do Control:=Control.Parent;
+    while Assigned(Control) do
+    begin
+      for I:=0 to Control.ChildCount - 1 do
+        if (Control.Children[I] IS TGuiRichToolTip) AND Control.Children[I].Enabled then
+        begin
+          if HitTest(FMousePosition) = FHoveredControl then
+            TGuiRichToolTip(Control.Children[I]).ShowAt(ACanvas, FMousePosition, FRoot.AbsoluteBounds, FTooltipMaxWidth);
+          Exit;
+        end;
+      if Control.Hint <> '' then Break;
+      Control:=Control.Parent;
+    end;
     if Assigned(Control) AND Control.Visible then
     begin
       PreviousFont:=ACanvas.FontName;
@@ -403,15 +636,16 @@ begin
           Min(FRoot.Bounds.Width, Width + 16), Min(FRoot.Bounds.Height, Length(Rows) * LineHeight + 12));
         Rect.Left:=Max(0, Min(Rect.Left, FRoot.Bounds.Width - Rect.Width));
         Rect.Top:=Max(0, Min(Rect.Top, FRoot.Bounds.Height - Rect.Height));
-        ACanvas.DrawSurface(Control.Style.Background, Rect, Control.Style.CornerRadius);
-        ACanvas.DrawRoundedBorder(Rect, Control.Style.CornerRadius, 1, Control.Style.BorderColor);
+        if FUseTooltipStyle then HintStyle:=FTooltipStyle else HintStyle:=Control.Style;
+        ACanvas.DrawSurface(HintStyle.Background, Rect, HintStyle.CornerRadius);
+        ACanvas.DrawRoundedBorder(Rect, HintStyle.CornerRadius, 1, HintStyle.BorderColor);
         ACanvas.PushClipRect(GuiInflateRect(Rect, GuiBoxLTRB(8, 6, 8, 6)));
         try
           for I:=0 to High(Rows) do
           begin
             if I * LineHeight >= Rect.Height - 12 then Break;
             ACanvas.DrawText(Copy(HintText, Rows[I].StartIndex + 1, Rows[I].TextLength),
-              GuiRect(Rect.Left + 8, Rect.Top + 6 + I * LineHeight, Max(0, Rect.Width - 16), LineHeight), Control.Style.TextColor);
+              GuiRect(Rect.Left + 8, Rect.Top + 6 + I * LineHeight, Max(0, Rect.Width - 16), LineHeight), HintStyle.TextColor);
           end;
         finally
           ACanvas.PopClipRect;
@@ -430,14 +664,16 @@ begin
   FMousePosition:=APosition;
   if FHoveredControl = AControl then
     Exit;
+  FHintDismissed:=False;
   FHoverSince:=TThread.GetTickCount64;
 
+  Event:=Default(TGuiEvent);
   Event.Kind:=gekMouseLeave;
   Event.Position:=APosition;
   Event.Handled:=False;
 
   if Assigned(FHoveredControl) then
-    FHoveredControl.HandleEvent(Event);
+    DispatchTo(FHoveredControl, Event);
 
   FHoveredControl:=AControl;
 
@@ -445,7 +681,7 @@ begin
   Event.Handled:=False;
 
   if Assigned(FHoveredControl) then
-    FHoveredControl.HandleEvent(Event);
+    DispatchTo(FHoveredControl, Event);
 end;
 
 procedure TGuiContext.SetFocusedControl(AControl: TGuiControl);
@@ -457,6 +693,7 @@ begin
     Exit;
 
   OldControl:=FFocusedControl;
+  Event:=Default(TGuiEvent);
   Event.Kind:=gekBlur;
   Event.Position:=GuiPoint(0, 0);
   Event.Handled:=False;
@@ -465,7 +702,7 @@ begin
   begin
     FFocusedControl.Focused:=False;
     FFocusedControl.FocusVisible:=False;
-    FFocusedControl.HandleEvent(Event);
+    DispatchTo(FFocusedControl, Event);
   end;
 
   FFocusedControl:=AControl;
@@ -483,7 +720,7 @@ begin
   begin
     FFocusedControl.Focused:=True;
     FFocusedControl.FocusVisible:=FShowFocus AND FKeyboardFocus AND FFocusedControl.ShowFocus;
-    FFocusedControl.HandleEvent(Event);
+    DispatchTo(FFocusedControl, Event);
   end;
 
   if Assigned(FOnFocusChanged) then
@@ -630,6 +867,7 @@ end;
 
 procedure TGuiContext.ClearHover;
 begin
+  CancelFileDrop;
   SetHoveredControl(nil, FMousePosition);
 end;
 
@@ -638,14 +876,24 @@ begin
   SetFocusedControl(nil);
 end;
 
+procedure TGuiContext.ReleaseCapture(AControl: TGuiControl);
+begin
+  if NOT Assigned(AControl) then Exit;
+  if FPressedControl = AControl then FPressedControl:=nil;
+  if FCapturedControl = AControl then FCapturedControl:=nil;
+  if FDragSource = AControl then ClearDrag;
+  AControl.Pressed:=False;
+end;
+
 procedure TGuiContext.CancelInput;
 var
   Event: TGuiEvent;
 begin
   Event:=Default(TGuiEvent);
   Event.Kind:=gekCancel;
+  CancelFileDrop;
   if FDragging then FinishDrag(False) else ClearDrag;
-  if Assigned(FCapturedControl) then FCapturedControl.HandleEvent(Event);
+  if Assigned(FCapturedControl) then DispatchTo(FCapturedControl, Event);
   FCapturedControl:=nil;
   FPressedControl:=nil;
   FGamepadAxisXState:=0;
@@ -1005,7 +1253,7 @@ begin
     FPressedControl:=nil;
     Cancel:=Default(TGuiEvent);
     Cancel.Kind:=gekCancel;
-    FDragSource.HandleEvent(Cancel);
+    DispatchTo(FDragSource, Cancel);
     SetHoveredControl(nil, FMousePosition);
     if AbortDrag then
     begin
@@ -1063,6 +1311,98 @@ begin
   end;
 end;
 
+procedure TGuiContext.CancelFileDrop;
+begin
+  FFileTarget:=nil;
+  FFileDropActive:=False;
+  FFilePaths:=nil;
+end;
+
+procedure TGuiContext.ProcessFileDrop(var AEvent: TGuiEvent);
+var
+  Target: TGuiControl;
+  Paths: TGuiFilePaths;
+  Position: TGuiPoint;
+begin
+  if AEvent.Kind = gekDropBegin then
+  begin
+    CancelFileDrop;
+    FFileDropActive:=NOT FDragging;
+    Exit;
+  end;
+  if NOT FFileDropActive then Exit;
+  if FDragging then
+  begin
+    CancelFileDrop;
+    Exit;
+  end;
+  if AEvent.Kind = gekDropComplete then
+  begin
+    Target:=FFileTarget;
+    Position:=FFilePosition;
+    Paths:=FFilePaths;
+    CancelFileDrop;
+    if (Length(Paths) = 0) OR NOT CanReceiveInput(Target) OR NOT Assigned(Target.OnFileDrop) OR
+      NOT ControlContains(Target, HitTest(Position)) then Exit;
+    AEvent.Handled:=True;
+    Target.OnFileDrop(Target, Paths, Position);
+    Exit;
+  end;
+  Target:=HitTest(AEvent.Position);
+  while Assigned(Target) AND NOT Assigned(Target.OnFileDrop) do Target:=Target.Parent;
+  if NOT CanReceiveInput(Target) OR NOT GuiRectContains(Target.AbsoluteBounds, AEvent.Position) then Target:=nil;
+  if (Length(FFilePaths) > 0) AND (Target <> FFileTarget) then
+  begin
+    CancelFileDrop;
+    Exit;
+  end;
+  FFilePosition:=AEvent.Position;
+  FFileTarget:=Target;
+  if Assigned(Target) AND Assigned(Target.OnFileOver) AND NOT Target.OnFileOver(Target, AEvent.Position) then FFileTarget:=nil;
+  AEvent.Handled:=Assigned(FFileTarget);
+  if AEvent.Kind <> gekDropFile then Exit;
+  if NOT AEvent.Handled OR (AEvent.Text = '') then
+  begin
+    CancelFileDrop;
+    Exit;
+  end;
+  SetLength(FFilePaths, Length(FFilePaths) + 1);
+  FFilePaths[High(FFilePaths)]:=String(AEvent.Text);
+end;
+
+procedure TGuiContext.PaintFileTarget(ACanvas: TGuiCanvas);
+var
+  R, Clip: TGuiRect;
+  C: TGuiColor;
+  Ancestor: TGuiControl;
+begin
+  if NOT Assigned(FFileTarget) then Exit;
+  if NOT CanReceiveInput(FFileTarget) then
+  begin
+    CancelFileDrop;
+    Exit;
+  end;
+  R:=FFileTarget.AbsoluteBounds;
+  Ancestor:=FFileTarget.Parent;
+  while Assigned(Ancestor) do
+  begin
+    if Ancestor.ClipChildren then
+    begin
+      Clip:=Ancestor.AbsoluteBounds;
+      R.Width:=Max(0, Min(R.Left + R.Width, Clip.Left + Clip.Width) - Max(R.Left, Clip.Left));
+      R.Height:=Max(0, Min(R.Top + R.Height, Clip.Top + Clip.Height) - Max(R.Top, Clip.Top));
+      R.Left:=Max(R.Left, Clip.Left);
+      R.Top:=Max(R.Top, Clip.Top);
+    end;
+    Ancestor:=Ancestor.Parent;
+  end;
+  if (R.Width < 4) OR (R.Height < 4) then Exit;
+  C:=FFileTarget.Style.CheckedBorderColor;
+  if C.A = 0 then C:=GuiColor(55, 152, 255);
+  ACanvas.FillRoundedRect(R, FFileTarget.Style.CornerRadius, GuiColor(C.R, C.G, C.B, 28));
+  ACanvas.DrawRoundedBorder(R, FFileTarget.Style.CornerRadius, 2, C);
+end;
+
 procedure TGuiContext.ProcessEvent(var AEvent: TGuiEvent);
 var
   Target: TGuiControl;
@@ -1073,6 +1413,7 @@ var
   MenuOwner: TGuiControl;
   DragData: TGuiDragData;
   Layer: TGuiLayerKind;
+  PopupActive: Boolean;
   function DispatchAvailableMenuKey: Boolean;
   var Kind: TGuiLayerKind;
   begin
@@ -1092,6 +1433,24 @@ var
   end;
 begin
   UpdateLayout;
+  if AEvent.Kind IN [gekDropBegin, gekDropPosition, gekDropFile, gekDropComplete] then
+  begin
+    ProcessFileDrop(AEvent);
+    Exit;
+  end;
+  if AEvent.Kind IN [gekKeyDown, gekGamepadButtonDown, gekMouseDown] then FHintDismissed:=True;
+  if FFileDropActive AND ((AEvent.Kind = gekCancel) OR ((AEvent.Kind = gekKeyDown) AND (AEvent.KeyCode = 27))) then
+  begin
+    CancelFileDrop;
+    AEvent.Handled:=True;
+    Exit;
+  end;
+  if Assigned(Observer) AND Observer.Intercept(Self, AEvent.Kind, AEvent.Position, AEvent.Button,
+    (AEvent.Kind = gekKeyDown) AND (AEvent.KeyCode = 27)) then
+  begin
+    AEvent.Handled:=True;
+    Exit;
+  end;
   if ProcessDrag(AEvent) then Exit;
   if AEvent.Kind = gekMouseDown then SetKeyboardFocus(False)
   else if (AEvent.Kind IN [gekKeyDown, gekGamepadButtonDown]) OR
@@ -1112,6 +1471,7 @@ begin
     gekMouseDown:
     begin
       Inc(FPointerPressRevision);
+      FMousePosition:=AEvent.Position;
       Target:=HitTest(AEvent.Position);
       WindowControl:=Target;
       while Assigned(WindowControl) do
@@ -1143,6 +1503,7 @@ begin
       end;
 
       SetHoveredControl(Target, AEvent.Position);
+      FHintDismissed:=True;
       if CanFocusControl(Target) AND NOT Target.KeepCurrentFocusOnPointerDown then
         SetFocusedControl(Target);
       if Assigned(FFocusedControl) AND NOT CanFocusControl(FFocusedControl) then RestoreFocus;
@@ -1198,7 +1559,23 @@ begin
 
   if AEvent.Kind = gekKeyDown then
   begin
-    if ((AEvent.Modifiers = [gemAlt]) OR (AEvent.KeyCode = $40000043)) AND
+    PopupActive:=Assigned(Target) AND (Target.PopupOpen OR Target.WantsMenuKeys);
+    { Give the nearest enclosing flyout a chance to handle Escape before an
+      editor consumes it. A focused dropdown still owns its own popup. }
+    if Assigned(Target) AND NOT PopupActive AND (AEvent.KeyCode = 27) AND (AEvent.Modifiers = []) then
+    begin
+      BubbleTarget:=Target.Parent;
+      while Assigned(BubbleTarget) do
+      begin
+        if BubbleTarget.DismissChildPopup(Target) then
+        begin
+          AEvent.Handled:=True;
+          Exit;
+        end;
+        BubbleTarget:=BubbleTarget.Parent;
+      end;
+    end;
+    if NOT PopupActive AND ((AEvent.Modifiers = [gemAlt]) OR (AEvent.KeyCode = $40000043)) AND
       (NOT Assigned(Target) OR NOT Target.WantsMenuKeys) then
       if DispatchAvailableMenuKey then Exit;
     case AEvent.KeyCode of
@@ -1210,10 +1587,29 @@ begin
     end;
 
     if (NOT AEvent.Handled) AND Assigned(Target) then
-      Target.HandleEvent(AEvent);
+      DispatchTo(Target, AEvent);
 
-    if NOT AEvent.Handled then
+    if NOT AEvent.Handled AND NOT PopupActive then
+    begin
+      Modal:=ModalInputRoot;
+      Target:=FFocusedControl;
+      if NOT Assigned(Target) AND NOT Assigned(Modal) then Target:=Root;
+      if FShortcuts.Route(Target, Modal, AEvent) then
+      begin
+        if Assigned(Observer) then TraceRoute(grsShortcut, 'Action', AEvent);
+        Exit;
+      end;
+      if Assigned(FOwnerContext) then
+      begin
+        if (Modal = nil) AND Assigned(FOwnerContext.ModalControl) then Modal:=Root;
+        if FOwnerContext.Shortcuts.Route(Target, Modal, AEvent) then
+        begin
+          if Assigned(Observer) then TraceRoute(grsOwnerShortcut, 'Action', AEvent);
+          Exit;
+        end;
+      end;
       if DispatchAvailableMenuKey then Exit;
+    end;
 
     if NOT AEvent.Handled then
     begin
@@ -1228,7 +1624,7 @@ begin
   if AEvent.Kind IN [gekTextInput, gekTextEditing] then
   begin
     if Assigned(Target) then
-      Target.HandleEvent(AEvent);
+      DispatchTo(Target, AEvent);
   end else
   if AEvent.Kind = gekGamepadButtonDown then
   begin
@@ -1245,7 +1641,7 @@ begin
     end;
 
     if (NOT AEvent.Handled) AND Assigned(Target) then
-      Target.HandleEvent(AEvent);
+      DispatchTo(Target, AEvent);
   end else
   if AEvent.Kind = gekGamepadAxis then
   begin
@@ -1274,19 +1670,19 @@ begin
     end;
 
     if (NOT AEvent.Handled) AND Assigned(Target) then
-      Target.HandleEvent(AEvent);
+      DispatchTo(Target, AEvent);
   end else
   if AEvent.Kind = gekMouseWheel then
   begin
     BubbleTarget:=Target;
     while Assigned(BubbleTarget) AND (NOT AEvent.Handled) do
     begin
-      BubbleTarget.HandleEvent(AEvent);
+      DispatchTo(BubbleTarget, AEvent);
       BubbleTarget:=BubbleTarget.Parent;
     end;
   end else
   if Assigned(Target) then
-    Target.HandleEvent(AEvent);
+    DispatchTo(Target, AEvent);
 
   if AEvent.Kind = gekMouseUp then
   begin

@@ -10,6 +10,8 @@ uses
   Classes,
   SDL3,
   PasSDL3.GUI.Types,
+  PasSDL3.GUI.Diagnostics,
+  PasSDL3.GUI.Theme,
   PasSDL3.GUI.Core,
   PasSDL3.GUI.Context,
   PasSDL3.GUI.Controls.Dialogs,
@@ -20,8 +22,16 @@ uses
   PasSDL3.GUI.Fonts.SDLTTF;
 
 type
+  TGuiWin11Mode = (gwmLight, gwmDark, gwmSystem);
+  TGuiWin11ThemeEvent = procedure(const ATheme: TGuiTheme) of object;
+
   TGuiSDL3Host = class
   private
+    FFollowSystemTheme, FDarkFallback: Boolean;
+    FThemeDensity: TGuiThemeDensity;
+    FOnWin11ThemeChanged: TGuiWin11ThemeEvent;
+    FStats: TGuiFrameStats;
+    FProfiling: Boolean;
     FDesktopWindows: TList;
     FPreviousFloat: TGuiDesktopFloatEvent;
     FContext: TGuiContext;
@@ -43,6 +53,7 @@ type
     function RequestDesktop(AControl: TGuiControl; const AOrigin: TGuiPoint): Boolean;
     function OpenDesktop(ADialog: TGuiDialog; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
     procedure CollectDesktopWindows;
+    procedure RenderFrame(const ARegion: TGuiRect; APartial: Boolean);
     procedure SyncMouseCursor;
     procedure SyncTextInput;
     procedure OpenGamepad(AID: TSDL_JoystickID);
@@ -55,10 +66,21 @@ type
     destructor Destroy; override;
     function FloatOnDesktop(ADialog: TGuiDialog; const ADesktopPosition: TGuiPoint): Boolean;
     function DesktopWindowFor(ADialog: TGuiDialog): PSDL_Window;
+    function ContextForWindow(AWindow: PSDL_Window): TGuiContext;
+    function WantsMouse(AWindow: PSDL_Window = nil): Boolean;
+    function WantsKeyboard(AWindow: PSDL_Window = nil): Boolean;
+    function WantsTextInput(AWindow: PSDL_Window = nil): Boolean;
+    procedure ApplyTheme(const ATheme: TGuiTheme);
+    procedure UseWin11Theme(AMode: TGuiWin11Mode; ADensity: TGuiThemeDensity = gtdComfortable; ADarkFallback: Boolean = False);
+    property FollowSystemTheme: Boolean read FFollowSystemTheme;
+    property OnWin11ThemeChanged: TGuiWin11ThemeEvent read FOnWin11ThemeChanged write FOnWin11ThemeChanged;
     procedure CancelInput;
     function ProcessEvent(const ASdlEvent: TSDL_Event): Boolean;
     procedure Resize(AWidth, AHeight: TGuiFloat);
     procedure Render;
+    procedure RenderRegion(const ARegion: TGuiRect);
+    property Profiling: Boolean read FProfiling write FProfiling;
+    property FrameStats: TGuiFrameStats read FStats;
     property Context: TGuiContext read FContext;
     property Canvas: TGuiSDL3Canvas read FCanvas;
     property FontRenderer: TGuiSDLTTFFontRenderer read GetFontRenderer write SetFontRenderer;
@@ -66,9 +88,74 @@ type
     property ManageMouseCursor: Boolean read FManageMouseCursor write FManageMouseCursor;
   end;
 
+function GuiResolveWin11Theme(AMode: TGuiWin11Mode; ASystemTheme: TSDL_SystemTheme;
+  ADensity: TGuiThemeDensity = gtdComfortable; ADarkFallback: Boolean = False): TGuiTheme;
+
 implementation
 
 uses Math, SysUtils, PasSDL3.GUI.Host.SDL3.Desktop;
+
+function GuiResolveWin11Theme(AMode: TGuiWin11Mode; ASystemTheme: TSDL_SystemTheme;
+  ADensity: TGuiThemeDensity; ADarkFallback: Boolean): TGuiTheme;
+var
+  Dark: Boolean;
+begin
+  Dark:=AMode = gwmDark;
+  if AMode = gwmSystem then
+    Dark:=(ASystemTheme = SDL_SYSTEM_THEME_DARK) OR ((ASystemTheme = SDL_SYSTEM_THEME_UNKNOWN) AND ADarkFallback);
+  if Dark then Result:=GuiWin11DarkTheme(ADensity) else Result:=GuiWin11LightTheme(ADensity);
+end;
+
+procedure TGuiSDL3Host.ApplyTheme(const ATheme: TGuiTheme);
+var
+  I: Integer;
+  Peer: TGuiSDLDesktopWindow;
+  procedure ApplyContext(AContext: TGuiContext);
+  var
+    Layer: TGuiLayerKind;
+    Index: Integer;
+    Container: TGuiControl;
+  begin
+    AContext.TooltipStyle:=GuiThemeStyle(ATheme, gtrCard);
+    AContext.UseTooltipStyle:=True;
+    for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do
+    begin
+      Container:=AContext.Layers[Layer];
+      { Keep the transparent overlay roots intact. }
+      if Layer = glkWorld then GuiApplyTheme(Container, ATheme)
+      else
+        for Index:=0 to Container.ChildCount - 1 do GuiApplyTheme(Container.Children[Index], ATheme);
+      Container.InvalidateLayout;
+    end;
+  end;
+begin
+  FFollowSystemTheme:=False;
+  ApplyContext(FContext);
+  for I:=0 to FDesktopWindows.Count - 1 do
+  begin
+    Peer:=TGuiSDLDesktopWindow(FDesktopWindows[I]);
+    if NOT Assigned(Peer.Dialog) then Continue;
+    ApplyContext(Peer.DesktopContext);
+    Peer.Dialog.InvalidateDesktop;
+  end;
+end;
+
+procedure TGuiSDL3Host.UseWin11Theme(AMode: TGuiWin11Mode; ADensity: TGuiThemeDensity; ADarkFallback: Boolean);
+var
+  Theme: TGuiTheme;
+begin
+  Theme:=GuiResolveWin11Theme(AMode, SDL_GetSystemTheme, ADensity, ADarkFallback);
+  ApplyTheme(Theme);
+  FThemeDensity:=ADensity;
+  FDarkFallback:=ADarkFallback;
+  FFollowSystemTheme:=AMode = gwmSystem;
+  if Assigned(FOnWin11ThemeChanged) then FOnWin11ThemeChanged(Theme);
+end;
+
+function RenderClockNS: UInt64;
+begin
+  Result:=SDL_GetTicksNS;
+end;
 
 function TGuiSDL3Host.GetFontRenderer: TGuiSDLTTFFontRenderer;
 begin
@@ -87,6 +174,7 @@ var
 begin
   inherited Create;
 
+  FStats:=TGuiFrameStats.Create(RenderClockNS);
   FDesktopWindows:=TList.Create;
   FOwnsContext:=NOT Assigned(AContext);
   if Assigned(AContext) then
@@ -295,6 +383,7 @@ begin
   for I:=0 to Length(FGamepads) - 1 do
     SDL_CloseGamepad(FGamepads[I]);
   FCanvas.Free;
+  FStats.Free;
 
   if FOwnsContext then
     FContext.Free;
@@ -340,6 +429,48 @@ begin
     FContext.Resize(Viewport.w, Viewport.h);
 end;
 
+function TGuiSDL3Host.ContextForWindow(AWindow: PSDL_Window): TGuiContext;
+var
+  I: Integer;
+  Peer: TGuiSDLDesktopWindow;
+begin
+  if NOT Assigned(AWindow) OR (AWindow = FWindow) then Exit(FContext);
+  for I:=0 to FDesktopWindows.Count - 1 do
+  begin
+    Peer:=TGuiSDLDesktopWindow(FDesktopWindows[I]);
+    if Peer.Window = AWindow then Exit(Peer.InputContext);
+  end;
+  Result:=nil;
+end;
+
+function TGuiSDL3Host.WantsMouse(AWindow: PSDL_Window): Boolean;
+var
+  C: TGuiContext;
+  I: Integer;
+begin
+  C:=ContextForWindow(AWindow);
+  if C = FContext then
+    for I:=0 to FDesktopWindows.Count - 1 do
+      if TGuiSDLDesktopWindow(FDesktopWindows[I]).WorkspaceDrag then Exit(True);
+  Result:=Assigned(C) AND C.WantsMouse;
+end;
+
+function TGuiSDL3Host.WantsKeyboard(AWindow: PSDL_Window): Boolean;
+var
+  C: TGuiContext;
+begin
+  C:=ContextForWindow(AWindow);
+  Result:=Assigned(C) AND C.WantsKeyboard;
+end;
+
+function TGuiSDL3Host.WantsTextInput(AWindow: PSDL_Window): Boolean;
+var
+  C: TGuiContext;
+begin
+  C:=ContextForWindow(AWindow);
+  Result:=Assigned(C) AND C.WantsTextInput;
+end;
+
 procedure TGuiSDL3Host.CancelInput;
 var
   I: Integer;
@@ -363,9 +494,21 @@ var
   WindowWidth: Integer;
 begin
   Result:=False;
+  if ASdlEvent.type_ = SDL_EVENT_SYSTEM_THEME_CHANGED then
+  begin
+    if FFollowSystemTheme then UseWin11Theme(gwmSystem, FThemeDensity, FDarkFallback);
+    Exit(FFollowSystemTheme);
+  end;
   if FDesktopWindows.Count > 0 then
   begin
-    EventWindow:=SDL_GetWindowFromEvent(@ASdlEvent);
+    if (ASdlEvent.type_ = SDL_EVENT_DISPLAY_REMOVED) OR (ASdlEvent.type_ = SDL_EVENT_DISPLAY_MOVED) OR
+      (ASdlEvent.type_ = SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED) OR (ASdlEvent.type_ = SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED) then
+      for I:=0 to FDesktopWindows.Count - 1 do TGuiSDLDesktopWindow(FDesktopWindows[I]).RecoverPlacement;
+    case ASdlEvent.type_ of
+      SDL_EVENT_DROP_BEGIN, SDL_EVENT_DROP_POSITION, SDL_EVENT_DROP_FILE, SDL_EVENT_DROP_COMPLETE:
+        EventWindow:=SDL_GetWindowFromID(ASdlEvent.drop.windowID);
+      else EventWindow:=SDL_GetWindowFromEvent(@ASdlEvent);
+    end;
     if (ASdlEvent.type_ = SDL_EVENT_GAMEPAD_BUTTON_DOWN) OR (ASdlEvent.type_ = SDL_EVENT_GAMEPAD_BUTTON_UP) OR
       (ASdlEvent.type_ = SDL_EVENT_GAMEPAD_AXIS_MOTION) then EventWindow:=SDL_GetKeyboardFocus;
     for I:=0 to FDesktopWindows.Count - 1 do
@@ -456,6 +599,7 @@ begin
   end;
   case ASdlEvent.type_ of
     SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP,
+    SDL_EVENT_DROP_BEGIN, SDL_EVENT_DROP_POSITION, SDL_EVENT_DROP_FILE, SDL_EVENT_DROP_COMPLETE,
     SDL_EVENT_MOUSE_WHEEL, SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP, SDL_EVENT_TEXT_INPUT, SDL_EVENT_TEXT_EDITING:
       if Assigned(FWindow) AND (ASdlEvent.window.windowID <> SDL_GetWindowID(FWindow)) then Exit;
   end;
@@ -482,15 +626,54 @@ begin
 end;
 
 procedure TGuiSDL3Host.Render;
+begin
+  RenderFrame(GuiRect(0, 0, 0, 0), False);
+end;
+
+procedure TGuiSDL3Host.RenderRegion(const ARegion: TGuiRect);
+begin
+  { Only an application-owned target can preserve pixels across presents. }
+  RenderFrame(ARegion, Assigned(SDL_GetRenderTarget(FCanvas.Renderer)));
+end;
+
+procedure TGuiSDL3Host.RenderFrame(const ARegion: TGuiRect; APartial: Boolean);
 var
   I: Integer;
+  Started: UInt64;
+  Profile: Boolean;
 begin
-  CollectDesktopWindows;
-  SyncMouseCursor;
-  FContext.Paint(FCanvas);
-  for I:=0 to FDesktopWindows.Count - 1 do
-    TGuiSDLDesktopWindow(FDesktopWindows[I]).Render(FManageTextInput);
-  SyncTextInput;
+  Started:=0;
+  Profile:=FProfiling;
+  if Assigned(FContext.Observer) then FContext.Observer.BeginFrame;
+  if Profile then
+  begin
+    FStats.Reset;
+    if Assigned(FContext.Observer) then FStats.OnPaintSample:=FContext.RecordPaintSample;
+    FCanvas.FrameStats:=FStats;
+    Started:=FStats.Start;
+  end;
+  try
+    CollectDesktopWindows;
+    SyncMouseCursor;
+    if APartial then FCanvas.PushClipRect(ARegion);
+    try
+      FContext.Paint(FCanvas);
+    finally
+      if APartial then FCanvas.PopClipRect;
+    end;
+    for I:=0 to FDesktopWindows.Count - 1 do
+      TGuiSDLDesktopWindow(FDesktopWindows[I]).Render(FManageTextInput);
+    SyncTextInput;
+  finally
+    if Profile then
+    begin
+      FCanvas.FrameStats:=nil;
+      FStats.OnPaintSample:=nil;
+      FStats.Finish(grpFrame, Started);
+      if Assigned(FCanvas.Fonts) then FCanvas.Fonts.RecordUsage(FStats, FontRenderer)
+      else if Assigned(FontRenderer) then FStats.RecordFonts(FontRenderer.CacheCount, FontRenderer.TextureBytes);
+    end;
+  end;
 end;
 
 end.

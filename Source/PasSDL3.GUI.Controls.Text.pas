@@ -141,6 +141,7 @@ type
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
+    function WantsTextInput: Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     procedure DetachedFromContext; override;
     function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; override;
@@ -150,6 +151,7 @@ type
     procedure SetSelection(AAnchor, ACaret: Integer);
     procedure SelectAll;
     procedure LoadText(const AValue: String); virtual;
+    procedure ClearUndoHistory;
     procedure CopySelectionToClipboard;
     procedure CutSelectionToClipboard;
     function InsertText(const AText: String): Boolean;
@@ -1052,7 +1054,7 @@ end;
 procedure TGuiEdit.DoChange;
 begin
   RecordChange;
-  if Assigned(FOnChange) then
+  if AcceptBoundValue AND Assigned(FOnChange) then
     FOnChange(Self);
 end;
 
@@ -1095,6 +1097,11 @@ begin
   AssignTextSilently(AValue);
   SetSelection(0, 0);
   FTextOffsetX:=0;
+  ClearUndoHistory;
+end;
+
+procedure TGuiEdit.ClearUndoHistory;
+begin
   FHistoryIndex:=0;
   SetLength(FHistory, 1);
   FHistory[0].Text:=FText;
@@ -1266,6 +1273,11 @@ end;
 procedure TGuiEdit.HandleControlEvent(var AEvent: TGuiEvent);
 begin
   inherited HandleEvent(AEvent);
+end;
+
+function TGuiEdit.WantsTextInput: Boolean;
+begin
+  Result:=NOT ReadOnly;
 end;
 
 procedure TGuiEdit.HandleEvent(var AEvent: TGuiEvent);

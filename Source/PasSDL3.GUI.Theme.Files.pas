@@ -128,6 +128,7 @@ begin
     Result.PopupShadow:=ReadColor(Ini, 'PopupShadow', Result.PopupShadow);
     Result.HeaderBackground:=ReadColor(Ini, 'HeaderBackground', Result.HeaderBackground);
     Result.InputBorder:=ReadColor(Ini, 'InputBorder', Result.InputBorder);
+    Result.InputUnderline:=ReadColor(Ini, 'InputUnderline', Result.InputUnderline);
     Result.SliderThumbColor:=ReadColor(Ini, 'SliderThumbColor', Result.SliderThumbColor);
     Result.SliderTrackColor:=ReadColor(Ini, 'SliderTrackColor', Result.SliderTrackColor);
     Result.ScrollThumbColor:=ReadColor(Ini, 'ScrollThumbColor', Result.ScrollThumbColor);
@@ -197,6 +198,7 @@ begin
     WriteColor(Ini, 'PopupShadow', ATheme.PopupShadow);
     WriteColor(Ini, 'HeaderBackground', ATheme.HeaderBackground);
     WriteColor(Ini, 'InputBorder', ATheme.InputBorder);
+    WriteColor(Ini, 'InputUnderline', ATheme.InputUnderline);
     WriteColor(Ini, 'SliderThumbColor', ATheme.SliderThumbColor);
     WriteColor(Ini, 'SliderTrackColor', ATheme.SliderTrackColor);
     WriteColor(Ini, 'ScrollThumbColor', ATheme.ScrollThumbColor);

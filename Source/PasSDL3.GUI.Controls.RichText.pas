@@ -47,6 +47,8 @@ type
     function Hit(const P: TGuiPoint; out ASpan: Integer): Integer;
     procedure Reveal;
   protected
+    function MeasureBody(ACanvas: TGuiCanvas; AWidth: TGuiFloat): TGuiFloat;
+    procedure DrawBody(ACanvas: TGuiCanvas; const View: TGuiRect);
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
@@ -327,34 +329,35 @@ begin
     end;
 end;
 
-procedure TGuiRichText.PaintSelf(ACanvas: TGuiCanvas);
+function TGuiRichText.MeasureBody(ACanvas: TGuiCanvas; AWidth: TGuiFloat): TGuiFloat;
+begin
+  if FDirty OR (FWidth <> AWidth) OR (FKey <> ACanvas.TextMetricsKey) then
+  begin
+    Layout(ACanvas, Max(1, AWidth));
+    FDirty:=False;
+    FKey:=ACanvas.TextMetricsKey;
+    FWidth:=AWidth;
+    FHeight:=-1;
+  end;
+  Result:=FContentHeight;
+end;
+
+procedure TGuiRichText.DrawBody(ACanvas: TGuiCanvas; const View: TGuiRect);
 var I, A, B: Integer;
-    R, View: TGuiRect;
+    R: TGuiRect;
     X, W: TGuiFloat;
     Span: TSpan;
     C: TGuiColor;
     Saved: String;
 begin
   Saved:=ACanvas.FontName;
-  View:=ScrollContentRect(False);
-  if FDirty OR (FWidth <> View.Width) OR (FHeight <> View.Height) OR (FKey <> ACanvas.TextMetricsKey) then
-  begin
-    Layout(ACanvas, Max(1, View.Width));
-    if MaxScrollY > 0 then Layout(ACanvas, Max(1, ScrollContentRect(True).Width));
-    FDirty:=False;
-    FKey:=ACanvas.TextMetricsKey;
-    FWidth:=View.Width;
-    FHeight:=View.Height;
-  end;
-  SetScroll(FScroll);
-  View:=ScrollContentRect(MaxScrollY > 0);
-  ACanvas.DrawSurface(Style.Background, AbsoluteBounds, Style.CornerRadius);
-  DrawControlBorder(ACanvas, AbsoluteBounds, Style.BorderColor);
   ACanvas.PushClipRect(View);
   try
     for I:=0 to FCount - 1 do
     begin
-      R:=PartRect(I);
+      R:=FParts[I].FRect;
+      R.Left:=R.Left + View.Left;
+      R.Top:=R.Top + View.Top - FScroll;
       if R.Top + R.Height < View.Top then Continue;
       if R.Top > View.Top + View.Height + R.Height then Continue;
       Span:=FSpans[FParts[I].FSpan];
@@ -384,6 +387,26 @@ begin
     ACanvas.FontName:=Saved;
     ACanvas.PopClipRect;
   end;
+end;
+
+procedure TGuiRichText.PaintSelf(ACanvas: TGuiCanvas);
+var View: TGuiRect;
+begin
+  View:=ScrollContentRect(False);
+  if FDirty OR (FWidth <> View.Width) OR (FHeight <> View.Height) OR (FKey <> ACanvas.TextMetricsKey) then
+  begin
+    Layout(ACanvas, Max(1, View.Width));
+    if MaxScrollY > 0 then Layout(ACanvas, Max(1, ScrollContentRect(True).Width));
+    FDirty:=False;
+    FKey:=ACanvas.TextMetricsKey;
+    FWidth:=View.Width;
+    FHeight:=View.Height;
+  end;
+  SetScroll(FScroll);
+  View:=ScrollContentRect(MaxScrollY > 0);
+  ACanvas.DrawSurface(Style.Background, AbsoluteBounds, Style.CornerRadius);
+  DrawControlBorder(ACanvas, AbsoluteBounds, Style.BorderColor);
+  DrawBody(ACanvas, View);
   if MaxScrollY > 0 then PaintScrollBar(ACanvas, Track, Thumb, goVertical, FDragging);
   if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;

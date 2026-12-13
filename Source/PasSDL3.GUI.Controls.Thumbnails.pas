@@ -7,7 +7,7 @@ unit PasSDL3.GUI.Controls.Thumbnails;
 interface
 
 uses
-  SysUtils, Math, Generics.Collections, PasSDL3.GUI.Types, PasSDL3.GUI.Core,
+  SysUtils, Math, Generics.Collections, PasSDL3.GUI.Types, PasSDL3.GUI.Selection, PasSDL3.GUI.Core,
   PasSDL3.GUI.Renderer.Canvas, PasSDL3.GUI.Controls.Images;
 
 type
@@ -29,6 +29,13 @@ type
       FColumns: Integer;
       FWidth, FHeight, FRowStep, FMaxScroll: TGuiFloat;
     end;
+  private
+    FSelectionLink: TGuiSelectionLink;
+    FOnItemKey: TGuiItemKeyEvent;
+    function GetSelection: TGuiSelection;
+    procedure SetSelection(AValue: TGuiSelection);
+    function SelectionKey(AIndex: Integer): String;
+    function SelectionArea(const AGrid: TGrid): TGuiSelectionArea;
   private
     FItems: TObjectList<TGuiThumbnailItem>;
     FSelected, FPressedItem: Integer;
@@ -56,6 +63,11 @@ type
     procedure PaintTile(ACanvas: TGuiCanvas; const ARect: TGuiRect; AIndex: Integer); virtual;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
+    function IsSelected(AIndex: Integer): Boolean;
+    property Selection: TGuiSelection read GetSelection write SetSelection;
+    property OnItemKey: TGuiItemKeyEvent read FOnItemKey write FOnItemKey;
+    procedure UpdateInteraction(AStage: TGuiInteractionStage); override;
+    function SuppressReleaseClick: Boolean; override;
     constructor Create; override;
     destructor Destroy; override;
     function AddItem(const ACaption: String; const AImage: TGuiDrawable): TGuiThumbnailItem;
@@ -80,9 +92,36 @@ type
 
 implementation
 
+function TGuiThumbnailList.GetSelection: TGuiSelection;
+begin
+  Result:=FSelectionLink.Model;
+end;
+
+procedure TGuiThumbnailList.SetSelection(AValue: TGuiSelection);
+begin
+  FSelectionLink.Model:=AValue;
+end;
+
+function TGuiThumbnailList.SelectionKey(AIndex: Integer): String;
+begin
+  if Assigned(FOnItemKey) then Result:=FOnItemKey(Self, AIndex)
+  else Result:=FItems[AIndex].Caption;
+end;
+
+function TGuiThumbnailList.IsSelected(AIndex: Integer): Boolean;
+begin
+  Result:=(AIndex >= 0) AND (AIndex < Count) AND FSelectionLink.Selected(AIndex, AIndex = FSelected);
+end;
+
+function TGuiThumbnailList.SuppressReleaseClick: Boolean;
+begin
+  Result:=FSelectionLink.Suppress OR inherited SuppressReleaseClick;
+end;
+
 constructor TGuiThumbnailList.Create;
 begin
   inherited;
+  FSelectionLink:=TGuiSelectionLink.Create(SelectionKey);
   FItems:=TObjectList<TGuiThumbnailItem>.Create(True);
   FSelected:=-1;
   FPressedItem:=-1;
@@ -101,6 +140,7 @@ end;
 destructor TGuiThumbnailList.Destroy;
 begin
   FItems.Free;
+  FreeAndNil(FSelectionLink);
   inherited;
 end;
 
@@ -124,6 +164,7 @@ end;
 
 procedure TGuiThumbnailList.DeleteItem(AIndex: Integer);
 begin
+  FSelectionLink.Cancel;
   FItems.Delete(AIndex);
   FPressedItem:=-1;
   SetScrollY(FScrollY);
@@ -133,6 +174,7 @@ end;
 
 procedure TGuiThumbnailList.ClearItems;
 begin
+  FSelectionLink.Cancel;
   FItems.Clear;
   FPressedItem:=-1;
   FDraggingBar:=False;
@@ -272,7 +314,7 @@ begin
   Outline:=GuiMixColor(BackgroundColor, Style.TextColor, 0.17);
   Ink:=Style.TextColor;
   if NOT Enabled then Ink:=Style.DisabledTextColor
-  else if AIndex = FSelected then
+  else if IsSelected(AIndex) then
   begin
     CardColor:=GuiMixColor(CardColor, Style.CheckedBorderColor, 0.15);
     Outline:=Style.CheckedBorderColor;
@@ -326,6 +368,7 @@ begin
   finally
     ACanvas.PopClipRect;
   end;
+  FSelectionLink.Paint(ACanvas, Layout.FView, FScrollY, Style.CheckedBorderColor);
   if Layout.FMaxScroll > 0 then
   begin
     Track:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize));
@@ -333,6 +376,26 @@ begin
       goVertical, FDraggingBar, True);
   end;
   if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
+end;
+
+function TGuiThumbnailList.SelectionArea(const AGrid: TGrid): TGuiSelectionArea;
+begin
+  Result.FFrozen:=0;
+  Result.FView:=AGrid.FView;
+  Result.FFirst:=TileRect(AGrid, 0);
+  Result.FColumns:=AGrid.FColumns;
+  Result.FCount:=Count;
+  Result.FStepX:=AGrid.FWidth + FTileGap;
+  Result.FStepY:=AGrid.FRowStep;
+end;
+
+procedure TGuiThumbnailList.UpdateInteraction(AStage: TGuiInteractionStage);
+var Layout: TGrid;
+begin
+  inherited;
+  if (AStage <> gisMotion) OR NOT FSelectionLink.Dragging then Exit;
+  Layout:=Grid;
+  FSelectionLink.Tick(SelectionArea(Layout), FScrollY, Layout.FMaxScroll);
 end;
 
 procedure TGuiThumbnailList.HandleKey(var AEvent: TGuiEvent; const AGrid: TGrid);
@@ -350,6 +413,7 @@ begin
     $4000004E: Inc(Target, Page);
     $4000004A: Target:=0;
     $4000004D: Target:=Count - 1;
+    32: if NOT Assigned(Selection) then Exit;
     13:
     begin
       AEvent.Handled:=True;
@@ -360,7 +424,9 @@ begin
   end;
   if (FSelected < 0) AND (AEvent.KeyCode <> $4000004D) then Target:=0;
   AEvent.Handled:=True;
-  SetSelected(EnsureRange(Target, 0, Count - 1));
+  Target:=EnsureRange(Target, 0, Count - 1);
+  FSelectionLink.Choose(Target, Count, AEvent);
+  SetSelected(Target);
 end;
 
 procedure TGuiThumbnailList.HandleEvent(var AEvent: TGuiEvent);
@@ -370,14 +436,20 @@ var Layout: TGrid;
     Index: Integer;
 begin
   inherited;
-  if AEvent.Kind = gekCancel then
+  if (AEvent.Kind IN [gekBlur, gekCancel]) OR NOT Enabled then
   begin
+    FSelectionLink.Cancel;
     FDraggingBar:=False;
     FPressedItem:=-1;
     Exit;
   end;
   if NOT Enabled OR AEvent.Handled then Exit;
   Layout:=Grid;
+  if FSelectionLink.Handle(AEvent, SelectionArea(Layout), FScrollY) then
+  begin
+    FPressedItem:=-1;
+    Exit;
+  end;
   Track:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize));
   Thumb:=GuiVerticalScrollThumbRect(Track, Layout.FView.Height, Layout.FView.Height + Layout.FMaxScroll, FScrollY);
   case AEvent.Kind of
@@ -401,10 +473,15 @@ begin
         FDraggingBar:=True;
         AEvent.Handled:=True;
       end
-      else if FPressedItem >= 0 then
+      else
       begin
-        AEvent.Handled:=True;
-        SetSelected(FPressedItem);
+        FSelectionLink.Start(AEvent, Layout.FView, FScrollY);
+        AEvent.Handled:=(FPressedItem >= 0) OR Assigned(Selection);
+        if FPressedItem >= 0 then
+        begin
+          FSelectionLink.Choose(FPressedItem, Count, AEvent);
+          SetSelected(FPressedItem);
+        end;
       end;
     end;
     gekMouseMove:
@@ -431,6 +508,7 @@ end;
 
 procedure TGuiThumbnailList.DetachedFromContext;
 begin
+  if Assigned(FSelectionLink) then FSelectionLink.Cancel;
   FDraggingBar:=False;
   FPressedItem:=-1;
   inherited;

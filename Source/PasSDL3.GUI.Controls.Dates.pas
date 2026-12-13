@@ -68,6 +68,7 @@ type
     constructor Create; override;
     destructor Destroy; override;
     function Commit: Boolean;
+    function PopupOpen: Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     procedure DetachedFromContext; override;
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
@@ -620,6 +621,11 @@ function TGuiDatePicker.HitTestOverlay(const APoint: TGuiPoint): TGuiControl;
 begin
   Result:=nil;
   if FOpen AND Enabled AND Visible AND NOT ReadOnly AND GuiRectContains(PopupRect, APoint) then Result:=Self;
+end;
+
+function TGuiDatePicker.PopupOpen: Boolean;
+begin
+  Result:=DroppedDown;
 end;
 
 procedure TGuiDatePicker.HandleEvent(var AEvent: TGuiEvent);

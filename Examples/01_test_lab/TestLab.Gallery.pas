@@ -7,13 +7,15 @@ unit TestLab.Gallery;
 interface
 
 uses
-  SysUtils, SDL3, PasSDL3.GUI.Controls, PasSDL3.GUI.Types, PasSDL3.GUI.Resources;
+  SysUtils, SDL3, PasSDL3.GUI.Renderer.Canvas, PasSDL3.GUI.Controls, PasSDL3.GUI.Types, PasSDL3.GUI.Resources;
 
 type
   TTestLabGallery = class(TGuiPanel)
   private
     FBins: TGuiListBox;
     FList: TGuiThumbnailList;
+    FSelection: TGuiSelection;
+    FRevision: UInt64;
     FSearch: TGuiSearchEdit;
     FPreferred: String;
     FEmpty: TGuiLabel;
@@ -26,6 +28,8 @@ type
     procedure UpdateStatus(Sender: TGuiControl);
   public
     constructor CreateGallery(AResources: TGuiResourceCatalog);
+    destructor Destroy; override;
+    procedure PaintSelf(ACanvas: TGuiCanvas); override;
     property Search: TGuiSearchEdit read FSearch;
     property Collections: TGuiListBox read FBins;
     property Thumbnails: TGuiThumbnailList read FList;
@@ -128,6 +132,8 @@ begin
   FList:=TGuiThumbnailList.Create;
   FList.FontName:='inspector';
   FList.Bounds:=GuiRect(168, 34, 802, 432);
+  FSelection:=TGuiSelection.Create;
+  FList.Selection:=FSelection;
   FList.OnSelect:=UpdateStatus;
   Add(FList);
   FEmpty:=TGuiLabel.Create;
@@ -147,6 +153,18 @@ begin
   SelectBin(FBins);
 end;
 
+destructor TTestLabGallery.Destroy;
+begin
+  FSelection.Free;
+  inherited;
+end;
+
+procedure TTestLabGallery.PaintSelf(ACanvas: TGuiCanvas);
+begin
+  inherited;
+  if FRevision <> FSelection.Revision then UpdateStatus(nil);
+end;
+
 procedure TTestLabGallery.SelectBin(Sender: TGuiControl);
 var
   I, First, Last: Integer;
@@ -159,6 +177,7 @@ begin
     Last:=First + 3;
   end;
   FPreferred:='';
+  FSelection.Clear;
   FSearch.Suggestions.BeginUpdate;
   try
     FSearch.Suggestions.Clear;
@@ -190,6 +209,8 @@ begin
       FList.AddItem(Caption, Image);
     end;
     FList.SelectedIndex:=Selected;
+    if (FSelection.Count = 0) AND (FList.SelectedIndex >= 0) then
+      FSelection.Select(FList[FList.SelectedIndex].Caption);
   finally
     FList.OnSelect:=UpdateStatus;
   end;
@@ -212,6 +233,8 @@ begin
   if FList.SelectedIndex >= 0 then
     FStatus.Caption:=Format('%s    /    %d of %d', [FList[FList.SelectedIndex].Caption, FList.SelectedIndex + 1, FList.Count])
   else FStatus.Caption:=IntToStr(FList.Count) + ' stills';
+  FRevision:=FSelection.Revision;
+  FStatus.Caption:=FStatus.Caption + Format('       %d selected      Ctrl / Shift or drag to select', [FSelection.Count]);
 end;
 
 end.
