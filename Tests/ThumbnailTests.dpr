@@ -12,8 +12,8 @@ uses
 
 type
   TCaptionProbe = class(TDataTestCanvas)
-    Title, Detail: TGuiRect;
-    DetailColor: TGuiColor;
+    FTitle, FDetail: TGuiRect;
+    FDetailColor: TGuiColor;
     procedure DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
       AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign); override;
   end;
@@ -21,11 +21,11 @@ type
 procedure TCaptionProbe.DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
   AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign);
 begin
-  if AText = 'Clip' then Title:=ARect;
+  if AText = 'Clip' then FTitle:=ARect;
   if (AText = 'Video') OR (AText = 'Edited') then
   begin
-    Detail:=ARect;
-    DetailColor:=AColor;
+    FDetail:=ARect;
+    FDetailColor:=AColor;
   end;
 end;
 
@@ -47,7 +47,7 @@ begin
     Parent:=TGuiPanel.Create;
     try
       View:=Loader.LoadFromString('<thumbnaillist subTextHeight="18" captionBesideImage="true">' +
-        '<item caption="Clip" subText="Video"/></thumbnaillist>', Parent) as TGuiThumbnailList;
+        '<item caption="Clip" subText="Video"/></thumbnaillist>', Parent) AS TGuiThumbnailList;
       Check(View.CaptionBesideImage AND (View.SubTextHeight = 18) AND (View[0].SubText = 'Video'), 'XML details');
     finally
       Parent.Free;
@@ -81,19 +81,19 @@ begin
     for I:=1 to 5 do Gallery.AddItem(IntToStr(I), GuiEmptyDrawable);
     Context.UpdateLayout;
     Context.Paint(Canvas);
-    Check((Gallery.ItemRect(0).Height = 82) AND (Canvas.Detail.Height = 0), 'Default caption layout');
+    Check((Gallery.ItemRect(0).Height = 82) AND (Canvas.FDetail.Height = 0), 'Default caption layout');
     Gallery.SubTextHeight:=18;
     Context.Paint(Canvas);
     R:=Gallery.ItemRect(0);
     Check((R.Height = 100) AND (Gallery.ItemRect(1).Top = R.Top) AND
-      (Canvas.Title.Height > 0) AND (Canvas.Detail.Top >= Canvas.Title.Top + Canvas.Title.Height) AND
-      (Canvas.DetailColor.R = 91), 'Distinct subtext line with item colour');
+      (Canvas.FTitle.Height > 0) AND (Canvas.FDetail.Top >= Canvas.FTitle.Top + Canvas.FTitle.Height) AND
+      (Canvas.FDetailColor.R = 91), 'Distinct subtext line with item colour');
     Check((Gallery.ItemIndexAtPoint(GuiPoint(R.Left + 5, R.Top + 97)) = 0) AND
       (Gallery.ItemIndexAtPoint(GuiPoint(R.Left + 5, R.Top + 102)) = -1), 'Subtext is clickable, gap is empty');
     Gallery[0].SubText:='Edited';
-    Canvas.Detail:=GuiRect(0, 0, 0, 0);
+    Canvas.FDetail:=GuiRect(0, 0, 0, 0);
     Context.Paint(Canvas);
-    Check(Canvas.Detail.Height > 0, 'Edits invalidate fitted subtext');
+    Check(Canvas.FDetail.Height > 0, 'Edits invalidate fitted subtext');
     Gallery.SelectedIndex:=5;
     Gallery.CaptionBesideImage:=True;
     R:=Gallery.ItemRect(5);
@@ -102,8 +102,8 @@ begin
       (Gallery.ItemIndexAtPoint(GuiPoint(R.Left + 180, R.Top + 40)) = 5), 'Selected row visible after switching');
     Gallery.SelectedIndex:=0;
     Context.Paint(Canvas);
-    Check((Canvas.Title.Left > Gallery.ItemRect(0).Left + 100) AND
-      (Canvas.Title.Left = Canvas.Detail.Left) AND (Canvas.ClipDepth = 0), 'Both lines beside preview');
+    Check((Canvas.FTitle.Left > Gallery.ItemRect(0).Left + 100) AND
+      (Canvas.FTitle.Left = Canvas.FDetail.Left) AND (Canvas.ClipDepth = 0), 'Both lines beside preview');
     Writeln('PASS thumbnail captions, compact rows, hit testing and scrolling');
   finally
     Canvas.Free;
