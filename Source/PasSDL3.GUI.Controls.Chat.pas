@@ -248,12 +248,12 @@ end;
 
 function TGuiChatBox.Track: TGuiRect;
 begin
-  Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize));
+  Result:=VerticalScrollTrack(AbsoluteBounds);
 end;
 
 function TGuiChatBox.Thumb: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(Track, ScrollContentRect(True).Height, FContentHeight, FScroll);
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(Track, Style.ClassicEdges), ScrollContentRect(True).Height, FContentHeight, FScroll);
 end;
 
 function TGuiChatBox.UnreadRect: TGuiRect;
@@ -736,6 +736,11 @@ begin
     AEvent.Handled:=True;
     if (MaxScrollY > 0) AND GuiRectContains(Track, P) then
     begin
+      if Style.ClassicEdges AND NOT GuiRectContains(Thumb, P) then
+      begin
+        SetScroll(FScroll + GuiScrollStep(Track, Thumb, P, 18, Page));
+        Exit;
+      end;
       if NOT GuiRectContains(Thumb, P) then SetScroll(FScroll + Sign(P.Y - Thumb.Top) * Page);
       FStartY:=P.Y;
       FStartScroll:=FScroll;
@@ -752,7 +757,7 @@ begin
   end;
   if FDragging AND (AEvent.Kind = gekMouseMove) then
   begin
-    SetScroll(FStartScroll + GuiScrollOffsetFromThumbDelta(P.Y - FStartY, Track.Height, Thumb.Height, MaxScrollY));
+    SetScroll(FStartScroll + GuiScrollOffsetFromThumbDelta(P.Y - FStartY, GuiScrollLane(Track, Style.ClassicEdges).Height, Thumb.Height, MaxScrollY));
     AEvent.Handled:=True;
     Exit;
   end;

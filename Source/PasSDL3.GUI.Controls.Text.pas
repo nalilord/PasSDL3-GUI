@@ -332,6 +332,8 @@ type
 
 implementation
 
+uses PasSDL3.GUI.Classic;
+
 function GuiEditIsWordChar(AChar: Char): Boolean;
 begin
   Result:=((AChar >= 'A') AND (AChar <= 'Z')) OR
@@ -1168,6 +1170,7 @@ var
   CaretLeft: TGuiFloat;
   CaretHeight: TGuiFloat;
   DrawRect: TGuiRect;
+  HighlightRect: TGuiRect;
   SelectionLeft: TGuiFloat;
   SelectionRight: TGuiFloat;
   States: TGuiControlVisualStates;
@@ -1208,12 +1211,17 @@ begin
 
   ACanvas.PushClipRect(InnerRect);
   try
+    HighlightRect:=GuiRect(0, 0, 0, 0);
     if HasSelection AND ((FComposition='') OR (FPasswordChar<>#0)) then
     begin
       SelectionLeft:=InnerRect.Left+CaretPixelX(FSelectionStart)-FTextOffsetX;
       SelectionRight:=InnerRect.Left+CaretPixelX(FSelectionEnd)-FTextOffsetX;
-      ACanvas.DrawDrawable(Style.Selection,GuiRect(SelectionLeft,InnerRect.Top+3,
-        SelectionRight-SelectionLeft,InnerRect.Height-6));
+      if Style.ClassicEdges then
+      begin
+        HighlightRect:=GuiRect(SelectionLeft, InnerRect.Top, SelectionRight - SelectionLeft, InnerRect.Height);
+        ACanvas.FillRect(HighlightRect, Style.FocusedBorderColor);
+      end else
+        ACanvas.DrawDrawable(Style.Selection, GuiRect(SelectionLeft, InnerRect.Top + 3, SelectionRight - SelectionLeft, InnerRect.Height - 6));
     end;
 
     DrawRect:=InnerRect;
@@ -1222,6 +1230,15 @@ begin
     DrawRect.Top:=DrawRect.Top+Style.TextOffset.Y+TextOffset.Y;
     DrawRect.Width:=Max(DrawRect.Width,ACanvas.MeasureText(TextToDraw).Width);
     ACanvas.DrawText(TextToDraw,DrawRect,DrawColor,ghtaLeft,TextVerticalAlign);
+    if HighlightRect.Width > 0 then
+    begin
+      ACanvas.PushClipRect(HighlightRect);
+      try
+        ACanvas.DrawText(TextToDraw, DrawRect, GuiColor(255, 255, 255), ghtaLeft, TextVerticalAlign);
+      finally
+        ACanvas.PopClipRect;
+      end;
+    end;
     if (FComposition<>'') AND (FPasswordChar=#0) then
     begin
       CompositionLeft:=CompositionPixelX(ACanvas,CompositionInsertionStart);
@@ -1266,7 +1283,7 @@ begin
     ACanvas.PopClipRect;
   end;
 
-  if Focused AND FocusVisible then
+  if Focused AND FocusVisible AND NOT Style.ClassicEdges then
     GuiPaintFocusIndicator(ACanvas, Rect, Style);
 end;
 
@@ -1717,7 +1734,7 @@ begin
     ACanvas.PopClipRect;
   end;
   if MaxScrollY>0 then PaintScrollBar(ACanvas,GetScrollBarRect,GetScrollThumbRect,goVertical,FDraggingScrollBar);
-  if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas,AbsoluteBounds,Style);
+  if Focused AND FocusVisible AND NOT Style.ClassicEdges then GuiPaintFocusIndicator(ACanvas,AbsoluteBounds,Style);
 end;
 
 function TGuiMemo.TextInputRect(ACanvas: TGuiCanvas): TGuiRect;
@@ -1858,12 +1875,13 @@ end;
 
 function TGuiMemo.GetScrollBarRect: TGuiRect;
 begin
-  Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize));
+  Result:=VerticalScrollTrack(AbsoluteBounds);
 end;
 
 function TGuiMemo.GetScrollThumbRect: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(GetScrollBarRect, GetContentRect.Height, VisualLineCount * Max(1, FLineHeight), FScrollY);
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(GetScrollBarRect, Style.ClassicEdges),
+    GetContentRect.Height, VisualLineCount * Max(1, FLineHeight), FScrollY);
 end;
 
 function TGuiMemo.ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
@@ -1879,7 +1897,7 @@ begin
 
   BarRect:=GetScrollBarRect;
   ThumbRect:=GetScrollThumbRect;
-  TrackHeight:=BarRect.Height;
+  TrackHeight:=GuiScrollLane(BarRect, Style.ClassicEdges).Height;
   Result:=GuiScrollOffsetFromThumbDelta(ADeltaY, TrackHeight, ThumbRect.Height, MaxScrollY);
 end;
 
@@ -1892,7 +1910,7 @@ procedure TGuiMemo.PaintSelf(ACanvas: TGuiCanvas);
 var
   I, StartIndex, StopIndex, Row: Integer;
   LeftValue, RightValue, Height: TGuiFloat;
-  Rect, LineRect: TGuiRect;
+  Rect, LineRect, HighlightRect: TGuiRect;
   States: TGuiControlVisualStates;
 begin
   UpdateVisualRows(ACanvas);
@@ -1932,15 +1950,27 @@ begin
       if (LineRect.Top + Height < Rect.Top) OR (LineRect.Top > Rect.Top + Rect.Height) then Continue;
       StartIndex:=FVisualRows[I].StartIndex;
       StopIndex:=StartIndex + FVisualRows[I].TextLength;
+      HighlightRect:=GuiRect(0, 0, 0, 0);
       if HasSelection AND (FSelectionEnd > StartIndex) AND (FSelectionStart <= StopIndex) then
       begin
         LeftValue:=VisualRowX(I, Max(StartIndex, FSelectionStart));
         RightValue:=VisualRowX(I, Min(StopIndex, FSelectionEnd));
         if (FSelectionEnd > StopIndex) AND (StopIndex < Length(FText)) AND (FText[StopIndex + 1] = #10) then
           RightValue:=RightValue + 5;
-        ACanvas.DrawDrawable(Style.Selection, GuiRect(LineRect.Left + LeftValue, LineRect.Top, Max(0, RightValue - LeftValue), Height));
+        HighlightRect:=GuiRect(LineRect.Left + LeftValue, LineRect.Top, Max(0, RightValue - LeftValue), Height);
+        if Style.ClassicEdges then ACanvas.FillRect(HighlightRect, Style.FocusedBorderColor)
+        else ACanvas.DrawDrawable(Style.Selection, HighlightRect);
       end;
       PaintRowText(ACanvas, FVisualRows[I], LineRect, GuiResolveTextColor(Style, States));
+      if Style.ClassicEdges AND (HighlightRect.Width > 0) then
+      begin
+        ACanvas.PushClipRect(HighlightRect);
+        try
+          DrawControlText(ACanvas, Copy(FText, StartIndex + 1, StopIndex - StartIndex), LineRect, GuiColor(255, 255, 255));
+        finally
+          ACanvas.PopClipRect;
+        end;
+      end;
     end;
     if Focused AND Enabled then
     begin
@@ -1954,7 +1984,7 @@ begin
     ACanvas.PopClipRect;
   end;
   if MaxScrollY > 0 then PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar);
-  if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
+  if Focused AND FocusVisible AND NOT Style.ClassicEdges then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 
 procedure TGuiMemo.HandleEvent(var AEvent: TGuiEvent);
@@ -1974,6 +2004,12 @@ begin
   if (AEvent.Kind = gekMouseDown) AND (AEvent.Button = gmbLeft) AND
     (MaxScrollY > 0) AND GuiRectContains(GetScrollBarRect, AEvent.Position) then
   begin
+    if Style.ClassicEdges AND NOT GuiRectContains(GetScrollThumbRect, AEvent.Position) then
+    begin
+      SetScrollY(FScrollY + GuiScrollStep(GetScrollBarRect, GetScrollThumbRect, AEvent.Position, Height, GetContentRect.Height));
+      AEvent.Handled:=True;
+      Exit;
+    end;
     if NOT GuiRectContains(GetScrollThumbRect, AEvent.Position) then
       SetScrollY(FScrollY + ScrollFromThumbDelta(AEvent.Position.Y - GetScrollThumbRect.Top - GetScrollThumbRect.Height / 2));
     FDraggingScrollBar:=True;
@@ -2401,7 +2437,15 @@ var
   States: TGuiControlVisualStates;
   ArrowStates: TGuiControlVisualStates;
   procedure PaintArrow(const ARect: TGuiRect; ADirection: Integer);
+  var
+    R: TGuiRect;
   begin
+    if Style.ClassicEdges then
+    begin
+      R:=GuiInflateRect(ARect, GuiBoxLTRB(0, Ord(ADirection > 0), 1, Ord(ADirection < 0)));
+      GuiClassicArrow(ACanvas, R, goVertical, ADirection < 0, FRepeatDirection = ADirection, Enabled);
+      Exit;
+    end;
     ArrowStates:=States-[gcvsHovered,gcvsFocused];
     if FHotArrow=ADirection then Include(ArrowStates,gcvsHovered);
     if FRepeatDirection=ADirection then Include(ArrowStates,gcvsPressed);
@@ -2429,6 +2473,7 @@ begin
   inherited PaintSelf(ACanvas);
   PaintArrow(UpRect,1);
   PaintArrow(DownRect,-1);
+  if Style.ClassicEdges then Exit;
   ACanvas.FillRect(GuiRect(UpRect.Left, UpRect.Top + 3, 1, Max(0, BoundsRect.Height - 8)), Style.HoverBorderColor);
 
   GlyphRect:=GuiRect(UpRect.Left + (UpRect.Width / 2) - 4, UpRect.Top + (UpRect.Height / 2) - 2, 8, 4);

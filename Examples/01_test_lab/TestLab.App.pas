@@ -444,7 +444,9 @@ begin
   FThemeSelect.AddItem('Win11 Light');
   FThemeSelect.AddItem('Win11 Dark');
   FThemeSelect.AddItem('System');
-  FThemeSelect.SelectedIndex:=2;
+  FThemeSelect.AddItem('Windows 95');
+  if FindCmdLineSwitch('win95') then FThemeSelect.SelectedIndex:=6
+  else FThemeSelect.SelectedIndex:=2;
   FThemeSelect.OnSelect:=Changed;
   FFontSelect:=TGuiComboBox(Place(TGuiComboBox, Root, 'Font', 346, 17, 136, 34));
   FFontSelect.FontName:='inspector';
@@ -1788,6 +1790,7 @@ begin
     3: Result:=GuiWin11LightTheme;
     4: Result:=GuiWin11DarkTheme;
     5: Result:=GuiResolveWin11Theme(gwmSystem, SDL_GetSystemTheme);
+    6: Result:=GuiWin95Theme;
   end;
 end;
 
@@ -1816,7 +1819,7 @@ begin
   Theme:=CurrentTheme;
   if FFontSelect.SelectedIndex <= 0 then
   begin
-    if FThemeSelect.SelectedIndex = 2 then FFonts.DefaultFont:=FFonts.FindFont('inspector')
+    if FThemeSelect.SelectedIndex IN [2, 6] then FFonts.DefaultFont:=FFonts.FindFont('inspector')
     else if FThemeSelect.SelectedIndex >= 3 then FFonts.DefaultFont:=FFonts.FindFont('chat-body')
     else FFonts.DefaultFont:=FFonts.FindFont('body');
   end else
@@ -1824,8 +1827,11 @@ begin
   FHost.ApplyTheme(Theme);
   for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do Skin(FHost.Context.Layers[Layer]);
   S:=FNavigation.Style;
-  S.SelectionIndicatorWidth:=3;
-  S.CornerRadius:=4;
+  if NOT Theme.ClassicEdges then
+  begin
+    S.SelectionIndicatorWidth:=3;
+    S.CornerRadius:=4;
+  end;
   FNavigation.Style:=S;
   FNavigation.Padding:=GuiBox(4);
   FNavigation.ItemHeight:=32;
@@ -1838,6 +1844,7 @@ begin
   FLog.Style:=S;
   if FThemeSelect.SelectedIndex = 5 then
     FInspectorDemo.ResetTheme(Theme, 3 + Ord(SDL_GetSystemTheme = SDL_SYSTEM_THEME_DARK))
+  else if Theme.ClassicEdges then FInspectorDemo.ResetTheme(Theme, 5)
   else FInspectorDemo.ResetTheme(Theme, FThemeSelect.SelectedIndex);
   Log('Theme applied.');
 end;
@@ -4193,6 +4200,15 @@ begin
             FillChar(Event, SizeOf(Event), 0);
             Event.type_:=SDL_EVENT_KEY_DOWN;
             Event.key.windowID:=SDL_GetWindowID(FWindow);
+            if J = 6 then
+            begin
+              CaptureFrame('classic-combo-focus');
+              FThemeSelect.DroppedDown:=True;
+              Event.key.key:=SDLK_UP;
+              FHost.ProcessEvent(Event);
+              CaptureFrame('classic-combo-highlight');
+              FThemeSelect.DroppedDown:=False;
+            end;
             Event.key.key:=9; // Tab: font selector, then primary action.
             FHost.ProcessEvent(Event);
             FHost.ProcessEvent(Event);

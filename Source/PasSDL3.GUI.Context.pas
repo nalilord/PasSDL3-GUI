@@ -1509,6 +1509,7 @@ begin
       if Assigned(FFocusedControl) AND NOT CanFocusControl(FFocusedControl) then RestoreFocus;
       FCapturedControl:=Target;
       FPressedControl:=Target;
+      FPressPosition:=AEvent.Position;
       { Snapshot before selection can reveal a partially visible row and scroll the view. }
       if Assigned(Target) AND (AEvent.Button = gmbLeft) AND (AEvent.Clicks <= 1) AND Assigned(Target.OnPrepareDrag) then
       begin

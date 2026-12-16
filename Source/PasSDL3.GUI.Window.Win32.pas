@@ -35,7 +35,7 @@ type
 implementation
 
 {$IFDEF MSWINDOWS}
-uses System.Math;
+uses System.Math, PasSDL3.GUI.Classic;
 
 const
   DWMA_DARK = 20;
@@ -54,7 +54,7 @@ var
   P: TPoint;
   R: TRect;
   Part: TGuiTitlePart;
-  Edge: Integer;
+  EdgeX, EdgeY: Integer;
 begin
   P.X:=SmallInt(Word(ALParam AND $FFFF));
   P.Y:=SmallInt(Word((ALParam SHR 16) AND $FFFF));
@@ -62,21 +62,29 @@ begin
   GetClientRect(FHandle, R);
   if NOT IsZoomed(FHandle) AND ((GetWindowLong(FHandle, GWL_STYLE) AND WS_THICKFRAME) <> 0) then
   begin
-    Edge:=Max(4, MulDiv(6, GetDpiForWindow(FHandle), 96));
-    if P.Y < Edge then
+    if FBar.Style.ClassicEdges AND (FScaleX > 0) AND (FScaleY > 0) then
     begin
-      if P.X < Edge then Exit(HTTOPLEFT);
-      if P.X >= R.Right - Edge then Exit(HTTOPRIGHT);
+      EdgeX:=Max(1, Round(GuiClassicFrameSize / FScaleX));
+      EdgeY:=Max(1, Round(GuiClassicFrameSize / FScaleY));
+    end else
+    begin
+      EdgeX:=Max(4, MulDiv(6, GetDpiForWindow(FHandle), 96));
+      EdgeY:=EdgeX;
+    end;
+    if P.Y < EdgeY then
+    begin
+      if P.X < EdgeX then Exit(HTTOPLEFT);
+      if P.X >= R.Right - EdgeX then Exit(HTTOPRIGHT);
       Exit(HTTOP);
     end;
-    if P.Y >= R.Bottom - Edge then
+    if P.Y >= R.Bottom - EdgeY then
     begin
-      if P.X < Edge then Exit(HTBOTTOMLEFT);
-      if P.X >= R.Right - Edge then Exit(HTBOTTOMRIGHT);
+      if P.X < EdgeX then Exit(HTBOTTOMLEFT);
+      if P.X >= R.Right - EdgeX then Exit(HTBOTTOMRIGHT);
       Exit(HTBOTTOM);
     end;
-    if P.X < Edge then Exit(HTLEFT);
-    if P.X >= R.Right - Edge then Exit(HTRIGHT);
+    if P.X < EdgeX then Exit(HTLEFT);
+    if P.X >= R.Right - EdgeX then Exit(HTRIGHT);
   end;
   Part:=FBar.PartAt(GuiPoint(FOffsetX + P.X * FScaleX, FOffsetY + P.Y * FScaleY));
   case Part of

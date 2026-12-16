@@ -1676,12 +1676,14 @@ begin
     Thumbnails:=TGuiThumbnailList(AParent);
     if ANode.HasAttribute('thumbnailWidth') then Thumbnails.ThumbnailWidth:=StrToFloat(Attr(ANode, 'thumbnailWidth', ''));
     if ANode.HasAttribute('thumbnailHeight') then Thumbnails.ThumbnailHeight:=StrToFloat(Attr(ANode, 'thumbnailHeight', ''));
+    if ANode.HasAttribute('subTextHeight') then Thumbnails.SubTextHeight:=StrToFloat(Attr(ANode, 'subTextHeight', ''));
+    Thumbnails.CaptionBesideImage:=AttrBool(ANode, 'captionBesideImage', False);
     for I:=0 to ANode.ChildNodes.Count - 1 do
     begin
       ChildNode:=ANode.ChildNodes[I];
       if ChildNode.NodeType <> ntElement then Continue;
       if NOT SameText(ChildNode.NodeName, 'item') then raise EArgumentException.Create('Thumbnail list expects item children');
-      Thumbnails.AddItem(Attr(ChildNode, 'caption', ''), GuiEmptyDrawable);
+      Thumbnails.AddItem(Attr(ChildNode, 'caption', ''), GuiEmptyDrawable).SubText:=Attr(ChildNode, 'subText', '');
     end;
     Thumbnails.SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '-1'));
     Exit;

@@ -257,12 +257,12 @@ end;
 
 function TGuiDropDownButton.PopupTrackRect: TGuiRect;
 begin
-  Result:=GuiScrollTrackRect(DropDownRect, goVertical, Max(8, Style.ScrollBarSize));
+  Result:=VerticalScrollTrack(DropDownRect, 1);
 end;
 
 function TGuiDropDownButton.PopupThumbRect: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(PopupTrackRect, 6, FItems.Count, FFirstVisible);
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(PopupTrackRect, Style.ClassicEdges), 6, FItems.Count, FFirstVisible);
 end;
 
 function TGuiDropDownButton.HandlePopupScroll(var AEvent: TGuiEvent): Boolean;
@@ -281,10 +281,17 @@ begin
   if (AEvent.Kind = gekMouseDown) AND (AEvent.Button = gmbLeft) AND
     (Limit > 0) AND GuiRectContains(Track, AEvent.Position) then
   begin
+    if Style.ClassicEdges AND NOT GuiRectContains(Thumb, AEvent.Position) then
+    begin
+      FFirstVisible:=EnsureRange(FFirstVisible + Round(GuiScrollStep(Track, Thumb, AEvent.Position, 1, 6)), 0, Limit);
+      FHoveredIndex:=-1;
+      AEvent.Handled:=True;
+      Exit(True);
+    end;
     if NOT GuiRectContains(Thumb, AEvent.Position) then
       FFirstVisible:=EnsureRange(FFirstVisible + Round(GuiScrollOffsetFromThumbDelta(
         AEvent.Position.Y - Thumb.Top - Thumb.Height / 2,
-        Track.Height, Thumb.Height, Limit)), 0, Limit);
+        GuiScrollLane(Track, Style.ClassicEdges).Height, Thumb.Height, Limit)), 0, Limit);
     FDraggingPopupBar:=True;
     FPopupDragY:=AEvent.Position.Y;
     FPopupDragFirst:=FFirstVisible;
@@ -293,7 +300,7 @@ begin
   else if (AEvent.Kind = gekMouseMove) AND FDraggingPopupBar then
   begin
     FFirstVisible:=EnsureRange(FPopupDragFirst + Round(GuiScrollOffsetFromThumbDelta(
-      AEvent.Position.Y - FPopupDragY, Track.Height, Thumb.Height, Limit)), 0, Limit);
+      AEvent.Position.Y - FPopupDragY, GuiScrollLane(Track, Style.ClassicEdges).Height, Thumb.Height, Limit)), 0, Limit);
     Result:=True;
   end
   else if (AEvent.Kind = gekMouseUp) AND (AEvent.Button = gmbLeft) AND FDraggingPopupBar then
@@ -327,6 +334,7 @@ var
 begin
   Result:=-1;
   Rect:=DropDownRect;
+  if Style.ClassicEdges AND (FItems.Count > 6) AND GuiRectContains(PopupTrackRect, APoint) then Exit;
   if NOT GuiRectContains(Rect, APoint) then
     Exit;
 
@@ -378,14 +386,24 @@ var
   DropRect: TGuiRect;
   ItemsRect: TGuiRect;
   ItemRect, TextRect: TGuiRect;
-  I: Integer;
+  Ink: TGuiColor;
+  I, Hot: Integer;
 begin
   if FDroppedDown then
   begin
     DropRect:=DropDownRect;
-    PaintPopupShadow(ACanvas, DropRect);
-    ACanvas.DrawSurface(Style.Background, DropRect, Style.CornerRadius);
-    DrawControlBorder(ACanvas, DropRect, Style.BorderColor);
+    Hot:=FHoveredIndex;
+    if Hot < 0 then Hot:=FSelectedIndex;
+    if Style.ClassicEdges then
+    begin
+      ACanvas.FillRect(DropRect, GuiColor(255, 255, 255));
+      ACanvas.DrawBorder(DropRect, 1, Style.TextColor);
+    end else
+    begin
+      PaintPopupShadow(ACanvas, DropRect);
+      ACanvas.DrawSurface(Style.Background, DropRect, Style.CornerRadius);
+      DrawControlBorder(ACanvas, DropRect, Style.BorderColor);
+    end;
     ItemsRect:=GuiInflateRect(DropRect, GuiBox(1));
     ACanvas.PushClipRect(ItemsRect);
     try
@@ -393,14 +411,23 @@ begin
       for I:=FFirstVisible to Min(FItems.Count - 1, FFirstVisible + 5) do
       begin
         ItemRect:=GuiRect(ItemsRect.Left, DropRect.Top + ((I - FFirstVisible) * FItemHeight), ItemsRect.Width, FItemHeight);
-        PaintItemBackground(ACanvas, ItemRect, I = FSelectedIndex);
+        Ink:=Style.TextColor;
+        if Style.ClassicEdges then
+        begin
+          if I = Hot then
+          begin
+            ACanvas.FillRect(ItemRect, Style.FocusedBorderColor);
+            Ink:=GuiColor(255, 255, 255);
+          end;
+        end else
+          PaintItemBackground(ACanvas, ItemRect, I = FSelectedIndex);
 
         TextRect:=ItemRect;
         if FItems.Count > 6 then
           TextRect.Width:=Max(0, PopupTrackRect.Left - 4 - TextRect.Left);
         ACanvas.PushClipRect(TextRect);
         try
-          DrawControlText(ACanvas, FItems[I], GuiInflateRect(TextRect, GuiBoxLTRB(8, 2, 8, 2)), Style.TextColor, ghtaLeft, gvtaCenter);
+          DrawControlText(ACanvas, FItems[I], GuiInflateRect(TextRect, GuiBoxLTRB(8, 2, 8, 2)), Ink, ghtaLeft, gvtaCenter);
         finally
           ACanvas.PopClipRect;
         end;
@@ -432,6 +459,7 @@ begin
       if FDroppedDown then
       begin
         FFirstVisible:=EnsureRange(FFirstVisible - Round(AEvent.Delta.Y), 0, Max(0, FItems.Count - 6));
+        if Style.ClassicEdges then FHoveredIndex:=-1;
         AEvent.Handled:=True;
       end;
     gekBlur:
@@ -442,7 +470,7 @@ begin
 
     gekMouseLeave:
     begin
-      if NOT FDroppedDown then
+      if NOT FDroppedDown OR Style.ClassicEdges then
         FHoveredIndex:=-1;
     end;
 
@@ -958,8 +986,16 @@ begin
           ACanvas.FillRect(GuiRect(Row.Left + 8, Row.Top + 13, Max(0, Row.Width - 16), 1), Style.BorderColor)
         else
         begin
-          if (I = FHot[Level]) AND Item.Enabled then ACanvas.DrawSurface(Style.Selection, Row, Min(4, Style.CornerRadius));
           Color:=Style.TextColor;
+          if (I = FHot[Level]) AND Item.Enabled then
+          begin
+            if Style.ClassicEdges then
+            begin
+              Color:=GuiColor(255, 255, 255);
+              ACanvas.FillRect(Row, Style.FocusedBorderColor);
+            end else
+              ACanvas.DrawSurface(Style.Selection, Row, Min(4, Style.CornerRadius));
+          end;
           if NOT Item.Enabled then Color:=GuiResolveTextColor(Style, [gcvsDisabled]);
           ShortcutWidth:=0;
           if Item.ShortcutCaption <> '' then ShortcutWidth:=ACanvas.MeasureText(Item.ShortcutCaption).Width + 20;

@@ -279,7 +279,7 @@ var
   R: TGuiRect;
   States: TGuiControlVisualStates;
   Ink: TGuiColor;
-  X, W: TGuiFloat;
+  X, W, Size: TGuiFloat;
 begin
   if FShowCaption AND (Caption <> '') AND (FGlyph <> gtgNone) AND (Icon.Kind = gdkNone) then
   begin
@@ -302,7 +302,9 @@ begin
   inherited;
   if (FGlyph = gtgNone) OR (Icon.Kind <> gdkNone) then Exit;
   R:=AbsoluteBounds;
-  DrawGlyph(ACanvas, GuiRect(R.Left + R.Width / 2 - 8, R.Top + R.Height / 2 - 8, 16, 16),
+  Size:=16;
+  if Style.ClassicEdges then Size:=EnsureRange(Min(R.Width, R.Height) - 6, 0, 16);
+  DrawGlyph(ACanvas, GuiRect(R.Left + (R.Width - Size) / 2, R.Top + (R.Height - Size) / 2, Size, Size),
     GuiResolveTextColor(Style, VisualStates));
 end;
 

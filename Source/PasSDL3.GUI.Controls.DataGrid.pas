@@ -605,7 +605,7 @@ begin
       Result.Height:=Max(0, Result.Height - Max(12, Style.ScrollBarSize + 6));
     Result.Width:=Max(0, Result.Width - Max(12, Style.ScrollBarSize + 6));
   end;
-  if Assigned(FLayout) then FLayout.Prepare(Result, AbsoluteBounds, Style.ScrollBarSize);
+  if Assigned(FLayout) then FLayout.Prepare(Result, AbsoluteBounds, Style.ScrollBarSize, Style.ClassicEdges);
 end;
 
 function TGuiDataGrid.GetMaxScroll: TGuiFloat;
@@ -615,6 +615,12 @@ end;
 
 function TGuiDataGrid.Track: TGuiRect;
 begin
+  if Style.ClassicEdges then
+  begin
+    Result:=GuiScrollTrackRect(GuiInflateRect(AbsoluteBounds, GuiBox(2)), goVertical, Max(8, Style.ScrollBarSize), HEADER_HEIGHT + 3 - 2, 0);
+    if Assigned(FLayout) AND (FLayout.MaxScrollX > 0) then Result.Height:=Max(0, Result.Height - Style.ScrollBarSize);
+    Exit;
+  end;
   if Assigned(FLayout) AND (FLayout.MaxScrollX > 0) then
     Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize), HEADER_HEIGHT + 3, Style.ScrollBarSize + 5)
   else Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize), HEADER_HEIGHT + 3);
@@ -622,7 +628,7 @@ end;
 
 function TGuiDataGrid.Thumb: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(Track, Body.Height, MaxScrollY + Body.Height, FScroll);
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(Track, Style.ClassicEdges), Body.Height, MaxScrollY + Body.Height, FScroll);
 end;
 
 procedure TGuiDataGrid.SetScroll(AValue: TGuiFloat);
@@ -867,8 +873,14 @@ begin
   end;
   if (MaxScrollY > 0) AND GuiRectContains(Track, AEvent.Position) then
   begin
+    if Style.ClassicEdges AND NOT GuiRectContains(Thumb, AEvent.Position) then
+    begin
+      SetScroll(FScroll + GuiScrollStep(Track, Thumb, AEvent.Position, ROW_HEIGHT, Body.Height));
+      Exit;
+    end;
     if NOT GuiRectContains(Thumb, AEvent.Position) then
-      SetScroll(FScroll + GuiScrollOffsetFromThumbDelta(AEvent.Position.Y - Thumb.Top - Thumb.Height / 2, Track.Height, Thumb.Height, MaxScrollY));
+      SetScroll(FScroll + GuiScrollOffsetFromThumbDelta(AEvent.Position.Y - Thumb.Top - Thumb.Height / 2,
+        GuiScrollLane(Track, Style.ClassicEdges).Height, Thumb.Height, MaxScrollY));
     FDragging:=True;
     FStart:=AEvent.Position.Y;
     FInitial:=FScroll;
@@ -978,7 +990,8 @@ begin
         ClickCell(AEvent);
       end;
     gekMouseMove:
-      if FDragging then SetScroll(FInitial + GuiScrollOffsetFromThumbDelta(AEvent.Position.Y - FStart, Track.Height, Thumb.Height, MaxScrollY))
+      if FDragging then SetScroll(FInitial + GuiScrollOffsetFromThumbDelta(AEvent.Position.Y - FStart,
+        GuiScrollLane(Track, Style.ClassicEdges).Height, Thumb.Height, MaxScrollY))
       else if FResize >= 0 then
       begin
         if Assigned(FLayout) then

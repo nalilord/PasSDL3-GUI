@@ -312,6 +312,8 @@ var
   States: TGuiControlVisualStates;
   TextValue: String;
   I: Integer;
+  SegmentCountValue: Integer;
+  GapValue: TGuiFloat;
   SegmentWidth: TGuiFloat;
   SegmentHeight: TGuiFloat;
   EffectiveGap: TGuiFloat;
@@ -377,15 +379,22 @@ begin
 
   { Sub-unit cells are indistinguishable at the default GUI scale. Render their
     continuous envelope instead of iterating an unbounded requested count. }
-  if (FSegmentCount > 1) AND (FSegmentCount<=TrackLength) then
+  SegmentCountValue:=FSegmentCount;
+  GapValue:=FSegmentGap;
+  if Style.ClassicEdges AND (SegmentCountValue = 0) AND NOT FShowText then
+  begin
+    SegmentCountValue:=Max(1, Floor(TrackLength / 12));
+    GapValue:=2;
+  end;
+  if (SegmentCountValue > 1) AND (SegmentCountValue<=TrackLength) then
   begin
     ACanvas.PushClipRect(TrackRect);
     try
     if FOrientation = goHorizontal then
     begin
-      EffectiveGap:=Min(Max(0,FSegmentGap),TrackRect.Width/FSegmentCount/2);
-      SegmentWidth:=(TrackRect.Width - ((FSegmentCount - 1) * EffectiveGap)) / FSegmentCount;
-      for I:=0 to FSegmentCount - 1 do
+      EffectiveGap:=Min(Max(0,GapValue),TrackRect.Width/SegmentCountValue/2);
+      SegmentWidth:=(TrackRect.Width - ((SegmentCountValue - 1) * EffectiveGap)) / SegmentCountValue;
+      for I:=0 to SegmentCountValue - 1 do
       begin
         if FReverse then
           SegmentRect:=GuiRect(
@@ -403,13 +412,13 @@ begin
         else
           ACanvas.FillRect(SegmentRect, GuiColor(0, 0, 0, 55));
 
-        if ((I + 1) / FSegmentCount) <= Ratio then
+        if ((I + 1) / SegmentCountValue) <= Ratio then
           ACanvas.DrawDrawable(FillDrawable, SegmentRect)
         else
-        if (I / FSegmentCount) < Ratio then
+        if (I / SegmentCountValue) < Ratio then
         begin
           FillRect:=SegmentRect;
-          FillRect.Width:=SegmentRect.Width * (Ratio * FSegmentCount - I);
+          FillRect.Width:=SegmentRect.Width * (Ratio * SegmentCountValue - I);
           if FillRect.Width < 0 then
             FillRect.Width:=0;
           if FillRect.Width > SegmentRect.Width then
@@ -421,9 +430,9 @@ begin
       end;
     end else
     begin
-      EffectiveGap:=Min(Max(0,FSegmentGap),TrackRect.Height/FSegmentCount/2);
-      SegmentHeight:=(TrackRect.Height - ((FSegmentCount - 1) * EffectiveGap)) / FSegmentCount;
-      for I:=0 to FSegmentCount - 1 do
+      EffectiveGap:=Min(Max(0,GapValue),TrackRect.Height/SegmentCountValue/2);
+      SegmentHeight:=(TrackRect.Height - ((SegmentCountValue - 1) * EffectiveGap)) / SegmentCountValue;
+      for I:=0 to SegmentCountValue - 1 do
       begin
         if FReverse then
           SegmentRect:=GuiRect(
@@ -446,13 +455,13 @@ begin
         else
           ACanvas.FillRect(SegmentRect, GuiColor(0, 0, 0, 55));
 
-        if ((I + 1) / FSegmentCount) <= Ratio then
+        if ((I + 1) / SegmentCountValue) <= Ratio then
           ACanvas.DrawDrawable(FillDrawable, SegmentRect)
         else
-        if (I / FSegmentCount) < Ratio then
+        if (I / SegmentCountValue) < Ratio then
         begin
           FillRect:=SegmentRect;
-          FillRect.Height:=SegmentRect.Height * (Ratio * FSegmentCount - I);
+          FillRect.Height:=SegmentRect.Height * (Ratio * SegmentCountValue - I);
           if FillRect.Height < 0 then
             FillRect.Height:=0;
           if FillRect.Height > SegmentRect.Height then
@@ -528,6 +537,15 @@ begin
   begin
     TextValue:=FormatFloat('0', Ratio * 100) + '%';
     DrawControlText(ACanvas, TextValue, Rect, GuiResolveTextColor(Style, States), ghtaCenter, gvtaCenter);
+    if Style.ClassicEdges AND (SegmentCountValue <= 1) AND (Ratio > 0) then
+    begin
+      ACanvas.PushClipRect(FillRect);
+      try
+        DrawControlText(ACanvas, TextValue, Rect, GuiColor(255, 255, 255), ghtaCenter, gvtaCenter);
+      finally
+        ACanvas.PopClipRect;
+      end;
+    end;
   end;
   finally
     ACanvas.PopClipRect;

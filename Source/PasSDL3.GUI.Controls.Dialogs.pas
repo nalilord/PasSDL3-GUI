@@ -53,6 +53,7 @@ type
     FWindowMode: TGuiDialogWindowMode;
     FShowTitleBar, FMovable, FResizable: Boolean;
     FTitleBarHeight: TGuiFloat;
+    FCustomTitleHeight: Boolean;
     FTitleButtons: TGuiDialogButtons;
     FWindowState, FBeforeMinimize: TGuiDialogState;
     FNormalBounds: TGuiRect;
@@ -66,6 +67,7 @@ type
     function RequestDesktop(const AOrigin: TGuiPoint): Boolean;
     procedure SetWindowMode(AValue: TGuiDialogWindowMode);
     procedure SetShowTitleBar(AValue: Boolean);
+    procedure UpdateTitleBarHeight(AValue: TGuiFloat);
     procedure SetTitleBarHeight(AValue: TGuiFloat);
     procedure SetMovable(AValue: Boolean);
     procedure SetResizable(AValue: Boolean);
@@ -92,6 +94,8 @@ type
     function GetButtonCount: Integer;
     function GetButtonModalResult(AButton: TGuiButton): TGuiModalResult;
   protected
+    function DefaultTitleBarHeight: TGuiFloat; virtual;
+    function HasWindowCaption: Boolean; virtual;
     procedure SetParent(AParent: TGuiControl); override;
     procedure SetFloatScope(AValue: TGuiToolFloatScope); virtual;
     procedure PaintMessage(ACanvas: TGuiCanvas; const ARect: TGuiRect); virtual;
@@ -101,6 +105,7 @@ type
   public
     constructor Create; override;
     destructor Destroy; override;
+    procedure ApplyTitleMetrics;
     function AddButton(const ACaption: String; ADefault: Boolean = False; AModalResult: TGuiModalResult = gmrClose): TGuiButton;
     procedure Close(AModalResult: TGuiModalResult = gmrClose); virtual;
     procedure ExecuteDefault;
@@ -156,6 +161,10 @@ type
 
   TGuiToolWindow = class(TGuiDialog)
   private
+    FDockedTitleBar: Boolean;
+    procedure SetDockedTitleBar(AValue: Boolean);
+    procedure ApplyDockHeader;
+  private
     FAllowedEdges: TGuiDockEdges;
     FDockThickness: TGuiFloat;
     FFloatingSize: TGuiSize;
@@ -173,6 +182,8 @@ type
     function DragHandleAt(const APoint: TGuiPoint): Boolean;
     procedure MovePalette(const APoint: TGuiPoint; AContinueDrag: Boolean);
   protected
+    function DefaultTitleBarHeight: TGuiFloat; override;
+    function HasWindowCaption: Boolean; override;
     procedure SetFloatScope(AValue: TGuiToolFloatScope); override;
     procedure PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRect;
       const AFrameColor: TGuiColor); override;
@@ -191,6 +202,8 @@ type
     procedure DetachedFromContext; override;
     function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; override;
     property AllowedEdges: TGuiDockEdges read FAllowedEdges write SetAllowedEdges;
+    // Toolbars keep their compact grip. Panels can retain a draggable caption and close button.
+    property DockedTitleBar: Boolean read FDockedTitleBar write SetDockedTitleBar;
     property DockThickness: TGuiFloat read FDockThickness write SetDockThickness;
     property FloatingSize: TGuiSize read FFloatingSize write SetFloatingSize;
   end;
@@ -220,18 +233,18 @@ type
 implementation
 
 uses
-  PasSDL3.GUI.Controls.Bars;
+  PasSDL3.GUI.Classic, PasSDL3.GUI.Controls.Bars;
 
 constructor TGuiDialog.Create;
 begin
   inherited Create;
   FTitle:='Dialog';
   FShowTitleBar:=True;
-  FTitleBarHeight:=32;
+  FTitleBarHeight:=DefaultTitleBarHeight;
   FPressedTitleButton:=-1;
   FMessage:='';
   StyleClass:='Card';
-  Padding:=GuiBoxLTRB(18, 40, 18, 64);
+  Padding:=GuiBoxLTRB(18, FTitleBarHeight + 8, 18, 64);
   ClipChildren:=True;
   MinWidth:=260;
   MinHeight:=160;
@@ -327,7 +340,7 @@ begin
   end;
   FModalResult:=AModalResult;
   FDragEdges:=0;
-  if FWindowMode <> gdwmEmbedded then
+  if HasWindowCaption then
   begin
     Visible:=False;
     if Assigned(Context) then
@@ -461,6 +474,7 @@ begin
   if (AValue = gdwmEmbedded) AND Assigned(FDesktopPeer) then FDesktopPeer.ReturnToWorkspace;
   if (AValue = gdwmEmbedded) AND (FWindowState <> gdsNormal) then SetWindowState(gdsNormal);
   FWindowMode:=AValue;
+  ApplyTitleMetrics;
   FDragEdges:=0;
   FMovable:=AValue IN [gdwmMovable, gdwmResizable];
   FResizable:=AValue = gdwmResizable;
@@ -483,11 +497,34 @@ begin
   InvalidateLayout;
 end;
 
+function TGuiDialog.DefaultTitleBarHeight: TGuiFloat;
+begin
+  Result:=32;
+end;
+
+function TGuiDialog.HasWindowCaption: Boolean;
+begin
+  Result:=FWindowMode <> gdwmEmbedded;
+end;
+
+procedure TGuiDialog.ApplyTitleMetrics;
+begin
+  if FCustomTitleHeight then Exit;
+  if Style.ClassicEdges AND (FWindowMode <> gdwmEmbedded) then UpdateTitleBarHeight(GuiClassicTitleHeight)
+  else UpdateTitleBarHeight(DefaultTitleBarHeight);
+end;
+
 procedure TGuiDialog.SetTitleBarHeight(AValue: TGuiFloat);
+begin
+  FCustomTitleHeight:=True;
+  UpdateTitleBarHeight(Max(20, AValue));
+end;
+
+procedure TGuiDialog.UpdateTitleBarHeight(AValue: TGuiFloat);
 var
   CurrentPadding: TGuiBox;
 begin
-  AValue:=Max(20, AValue);
+  if FTitleBarHeight = AValue then Exit;
   if FShowTitleBar then
   begin
     CurrentPadding:=Padding;
@@ -506,23 +543,29 @@ begin
 end;
 
 function TGuiDialog.TitleButtonRect(AButton: TGuiDialogButton): TGuiRect;
-var B: TGuiDialogButton;
-Offset, Size: TGuiFloat;
-R: TGuiRect;
+var
+  B: TGuiDialogButton;
+  Offset, Size: TGuiFloat;
+  R: TGuiRect;
+  Index: Integer;
 begin
   R:=AbsoluteBounds;
   Result:=GuiRect(0, 0, 0, 0);
-  if (FWindowMode = gdwmEmbedded) OR NOT FShowTitleBar OR NOT (AButton IN FTitleButtons) then Exit;
+  if NOT HasWindowCaption OR NOT FShowTitleBar OR NOT (AButton IN FTitleButtons) then Exit;
   Size:=Max(20, FTitleBarHeight - 4);
   Offset:=4;
+  Index:=0;
   for B:=High(TGuiDialogButton) downto Low(TGuiDialogButton) do
     if B IN FTitleButtons then
     begin
       if B = AButton then
       begin
+        if Style.ClassicEdges then
+          Exit(GuiClassicButtonRect(GuiClassicCaptionRect(R, FTitleBarHeight), Index, gdbClose IN FTitleButtons));
         Result:=GuiRect(R.Left + R.Width - Offset - Size, R.Top + 2, Size, FTitleBarHeight - 4);
         Exit;
       end;
+      Inc(Index);
       Offset:=Offset + Size + 2;
     end;
 end;
@@ -627,7 +670,9 @@ begin
 end;
 
 function TGuiDialog.DragEdgesAt(const APoint: TGuiPoint): Integer;
-var R: TGuiRect;
+var
+  R: TGuiRect;
+  Edge: TGuiFloat;
 begin
   Result:=0;
   R:=AbsoluteBounds;
@@ -636,10 +681,11 @@ begin
   if (Align <> gaNone) OR NOT GuiRectContains(R, APoint) then Exit;
   if FResizable AND (FWindowState = gdsNormal) then
   begin
-    if APoint.X < R.Left + 6 then Result:=Result OR 1;
-    if APoint.X >= R.Left + R.Width - 6 then Result:=Result OR 2;
-    if APoint.Y < R.Top + 6 then Result:=Result OR 4;
-    if APoint.Y >= R.Top + R.Height - 6 then Result:=Result OR 8;
+    if Style.ClassicEdges then Edge:=GuiClassicFrameSize else Edge:=6;
+    if APoint.X < R.Left + Edge then Result:=Result OR 1;
+    if APoint.X >= R.Left + R.Width - Edge then Result:=Result OR 2;
+    if APoint.Y < R.Top + Edge then Result:=Result OR 4;
+    if APoint.Y >= R.Top + R.Height - Edge then Result:=Result OR 8;
   end;
   if (Result = 0) AND FMovable AND FShowTitleBar AND
     (APoint.Y < R.Top + FTitleBarHeight) then Result:=16;
@@ -785,7 +831,9 @@ procedure TGuiDialog.PaintWindowSurface(ACanvas: TGuiCanvas; const ARect: TGuiRe
 begin
   if (WindowMode <> gdwmEmbedded) AND NOT DesktopFloating then PaintPopupShadow(ACanvas, ARect);
   ACanvas.DrawSurface(Style.Background, ARect, Style.CornerRadius);
-  DrawControlBorder(ACanvas, ARect, AFrameColor);
+  if Style.ClassicEdges AND (WindowMode <> gdwmEmbedded) AND (BorderWidth <> 0) then
+    GuiClassicWindowEdge(ACanvas, ARect)
+  else DrawControlBorder(ACanvas, ARect, AFrameColor);
 end;
 
 procedure TGuiDialog.PaintMessage(ACanvas: TGuiCanvas; const ARect: TGuiRect);
@@ -800,6 +848,7 @@ var
   MessageRect: TGuiRect;
   SeparatorRect: TGuiRect;
   FrameColor: TGuiColor;
+  Glyph: TGuiClassicGlyph;
   I: Integer;
   B: TGuiDialogButton;
   ButtonRect: TGuiRect;
@@ -812,17 +861,23 @@ begin
   PaintWindowSurface(ACanvas, Rect, FrameColor);
   TitleRect:=GuiRect(Rect.Left + 1, Rect.Top + 1, Max(0, Rect.Width - 2),
     Max(0, Min(FTitleBarHeight - 1, Rect.Height - 2)));
-  if (FWindowMode <> gdwmEmbedded) AND FShowTitleBar then
+  if HasWindowCaption AND FShowTitleBar then
   begin
+    if Style.ClassicEdges then
+    begin
+      TitleRect:=GuiClassicCaptionRect(Rect, FTitleBarHeight);
+      GuiClassicCaption(ACanvas, TitleRect, Style.FocusedBorderColor, Active);
+    end else
     if Style.HeaderBackground.Kind <> gdkNone then
       ACanvas.DrawSurface(Style.HeaderBackground, TitleRect, Style.CornerRadius)
     else if Active then ACanvas.FillRoundedGradient(TitleRect, Style.CornerRadius,
       GuiMixColor(Style.BackgroundColor, FrameColor, 0.18),
       GuiMixColor(Style.BackgroundColor, FrameColor, 0.06))
     else ACanvas.DrawSurface(Style.HoverBackground, TitleRect, Style.CornerRadius);
-    ACanvas.FillRect(GuiRect(Rect.Left + 1, TitleRect.Top + TitleRect.Height, Max(0, Rect.Width - 2), 1), FrameColor);
+    if NOT Style.ClassicEdges then
+      ACanvas.FillRect(GuiRect(Rect.Left + 1, TitleRect.Top + TitleRect.Height, Max(0, Rect.Width - 2), 1), FrameColor);
   end;
-  if (FWindowMode <> gdwmEmbedded) AND FResizable AND (FWindowState = gdsNormal) then
+  if NOT Style.ClassicEdges AND (FWindowMode <> gdwmEmbedded) AND FResizable AND (FWindowState = gdsNormal) then
   begin
       for I:=0 to 2 do
         ACanvas.DrawLine(GuiPoint(Rect.Left + Rect.Width - 6 - I * 4, Rect.Top + Rect.Height - 6),
@@ -839,6 +894,16 @@ begin
       CaptionRight:=Min(CaptionRight, ButtonRect.Left - 2);
       Hot:=Assigned(Context) AND (Context.HoveredControl = Self) AND
         GuiRectContains(ButtonRect, Context.MousePosition);
+      if Style.ClassicEdges then
+      begin
+        Glyph:=gcgClose;
+        case B of
+          gdbMinimize: if FWindowState = gdsMinimized then Glyph:=gcgRestore else Glyph:=gcgMinimize;
+          gdbMaximize: if FWindowState = gdsMaximized then Glyph:=gcgRestore else Glyph:=gcgMaximize;
+        end;
+        GuiClassicCaptionButton(ACanvas, ButtonRect, Glyph, Hot AND (FPressedTitleButton = Ord(B)));
+        Continue;
+      end;
       if Hot then
       begin
         if FPressedTitleButton = Ord(B) then ACanvas.DrawSurface(Style.Selection, ButtonRect, 3)
@@ -868,12 +933,17 @@ begin
       end;
     end;
     TitleRect.Width:=Max(0, CaptionRight - TitleRect.Left);
-    ACanvas.PushClipRect(TitleRect);
-    try
-      DrawControlText(ACanvas, FTitle, GuiInflateRect(TitleRect, GuiBoxLTRB(12, 0, 12, 0)),
-        Style.TextColor, ghtaLeft, gvtaCenter);
-    finally
-      ACanvas.PopClipRect;
+    if Style.ClassicEdges AND HasWindowCaption then
+      GuiClassicCaptionText(ACanvas, GuiInflateRect(TitleRect, GuiBoxLTRB(3, 0, 0, 0)), FTitle, Active)
+    else
+    begin
+      ACanvas.PushClipRect(TitleRect);
+      try
+        DrawControlText(ACanvas, FTitle, GuiInflateRect(TitleRect, GuiBoxLTRB(12, 0, 12, 0)),
+          Style.TextColor, ghtaLeft, gvtaCenter);
+      finally
+        ACanvas.PopClipRect;
+      end;
     end;
   end;
 
@@ -884,11 +954,16 @@ begin
     PaintMessage(ACanvas, MessageRect);
   end;
 
-  if FButtonPanel.Visible then
+  if FButtonPanel.Visible AND NOT Style.ClassicEdges then
   begin
     SeparatorRect:=GuiRect(Rect.Left, Rect.Top + FButtonPanel.Bounds.Top - 12, Rect.Width, 1);
     ACanvas.FillRect(SeparatorRect, Style.BorderColor);
   end;
+end;
+
+function TGuiToolWindow.DefaultTitleBarHeight: TGuiFloat;
+begin
+  Result:=24;
 end;
 
 constructor TGuiToolWindow.Create;
@@ -897,7 +972,6 @@ begin
   MinWidth:=0;
   MinHeight:=0;
   Title:='Tools';
-  TitleBarHeight:=24;
   TitleButtons:=[gdbClose];
   FAllowedEdges:=[gaTop, gaBottom, gaLeft, gaRight];
   FDockThickness:=36;
@@ -1041,6 +1115,26 @@ begin
   if Align = gaNone then FloatAt(GuiPoint(Bounds.Left, Bounds.Top));
 end;
 
+function TGuiToolWindow.HasWindowCaption: Boolean;
+begin
+  Result:=inherited HasWindowCaption OR FDockedTitleBar;
+end;
+
+procedure TGuiToolWindow.SetDockedTitleBar(AValue: Boolean);
+begin
+  if FDockedTitleBar = AValue then Exit;
+  FDockedTitleBar:=AValue;
+  if Align IN [gaTop..gaRight] then ApplyDockHeader;
+end;
+
+procedure TGuiToolWindow.ApplyDockHeader;
+begin
+  ShowTitleBar:=FDockedTitleBar;
+  if FDockedTitleBar then Padding:=GuiBoxLTRB(1, TitleBarHeight + 1, 1, 1)
+  else if Align IN [gaTop, gaBottom] then Padding:=GuiBoxLTRB(14, 1, 1, 1)
+  else Padding:=GuiBoxLTRB(1, 14, 1, 1);
+end;
+
 procedure TGuiToolWindow.DockTo(AEdge: TGuiAlign);
 var
   R: TGuiRect;
@@ -1051,19 +1145,12 @@ begin
   Align:=AEdge;
   FLastDock:=AEdge;
   WindowMode:=gdwmEmbedded;
-  ShowTitleBar:=False;
+  ApplyDockHeader;
   CanFocus:=True;
   TabStop:=True;
   R:=Bounds;
-  if AEdge IN [gaTop, gaBottom] then
-  begin
-    R.Height:=FDockThickness;
-    Padding:=GuiBoxLTRB(14, 1, 1, 1);
-  end else
-  begin
-    R.Width:=FDockThickness;
-    Padding:=GuiBoxLTRB(1, 14, 1, 1);
-  end;
+  if AEdge IN [gaTop, gaBottom] then R.Height:=FDockThickness
+  else R.Width:=FDockThickness;
   SendToBack;
   Bounds:=R;
   InvalidateLayout;
@@ -1172,8 +1259,16 @@ begin
 end;
 
 function TGuiToolWindow.DragHandleAt(const APoint: TGuiPoint): Boolean;
+var
+  R: TGuiRect;
 begin
   if Align = gaNone then Result:=DragEdgesAt(APoint) = 16
+  else if FDockedTitleBar then
+  begin
+    R:=AbsoluteBounds;
+    R.Height:=Min(R.Height, TitleBarHeight);
+    Result:=GuiRectContains(R, APoint) AND (TitleButtonAt(APoint) < 0);
+  end
   else Result:=GuiRectContains(GripRect, APoint);
 end;
 
@@ -1204,7 +1299,7 @@ var
   X, Y: TGuiFloat;
 begin
   inherited;
-  if NOT (Align IN [gaTop..gaRight]) then Exit;
+  if FDockedTitleBar OR NOT (Align IN [gaTop..gaRight]) then Exit;
   R:=GripRect;
   X:=Floor(R.Left + (R.Width - 2) / 2);
   Y:=Floor(R.Top + (R.Height - 2) / 2);

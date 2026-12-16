@@ -3,7 +3,7 @@
 [Overview](../../README.md) · [Screenshots](../../Docs/GALLERY.md) · [Control index](../../Docs/CONTROLS.md) · [Source](TestLab.dpr)
 
 Test Lab runs the framework inside an SDL window. Its **29 sections** exercise
-**121 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark** and **System**.
+**121 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark**, **System** and **Windows 95**.
 Use the sidebar to switch examples and the event log to see how controls respond.
 
 [Start it](#start-it) · [Section map](#section-map) · [Interaction checks](#interaction-checks) · [Editor checks](#interactive-editor-and-notification-checks) · [Capture and test](#unattended-runs) · [Limitations](#interpreting-failures-and-limitations)
@@ -27,6 +27,14 @@ Use these commands on Linux with FPC.
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Linux64
 ./Bin/Linux64/TestLab
 ```
+
+Launch with `-win95` or select **Windows 95** in the top bar. Open **Dialogs & layers**
+to compare the active and inactive captions, or press Tab on **Buttons & states**
+to see the dotted focus rectangle. With the theme selector focused, press F4
+and use the arrow keys to [preview another choice](../../Docs/images/classic-controls.png).
+Press Escape to stay on Windows 95. Scroll to the bottom of **Layout & scrolling**
+to compare the [scrollbars](../../Docs/images/classic-scrollbars.png) side by side.
+The theme designer lists the preset as **Win 95**.
 
 The thumbnail gallery and Composition designer share the bundled, generated stills in [Assets/Stills.bmp](Assets/Stills.bmp).
 When distributing the executable separately, copy that file beside it. The
@@ -434,7 +442,7 @@ the inset focus outline, and hover/click the toggle to check selected-state
 feedback. The theme INI roundtrip also checks corner-radius metrics.
 
 Scroll down in Buttons & states for 28–31 px alignment samples and captions
-with/without descenders. Compare body/mono/large fonts and all six theme choices. Buttons
+with/without descenders. Compare body/mono/large fonts and all seven theme choices. Buttons
 and selected rows now use subtle gradients; list/tree/table hover is separate
 from the selected-row accent marker. Tab/gamepad navigation shows the focus
 outline and halo by default; mouse clicks remove that keyboard treatment.
@@ -517,7 +525,7 @@ Keep a separate output directory for each run you want to compare.
 
 1. Gallery coverage checks against an explicit catalog of 121 visual classes.
 2. Isolated input/ownership/layout/editing/selection/range/data/modal scenarios.
-3. Host-routed mouse navigation through all 29 sections under all six theme choices.
+3. Host-routed mouse navigation through all 29 sections under all seven theme choices.
 4. Frame submission for each section; optional BMP captures for inspection.
 5. Creation/rendering/removal of 1,000 controls and nested modal operations.
 6. XML tree loading on Delphi, or an explicit SKIP on FPC.
@@ -529,7 +537,7 @@ destination are replaced. These options can be combined. Reports include separat
 manual status, manual notes, compiler family, and observational stress timings.
 
 Capture runs also write `focus-theme-N.bmp` and `alignment-theme-N.bmp` for all
-themes (0 = Dark, 1 = Reactor, 2 = Studio, 3 = Win11 Light, 4 = Win11 Dark, 5 = System), exercising actual keyboard navigation
+themes (0 = Dark, 1 = Reactor, 2 = Studio, 3 = Win11 Light, 4 = Win11 Dark, 5 = System, 6 = Windows 95), exercising actual keyboard navigation
 and the scrolled alignment samples.
 `scroll-area-theme-N.bmp` additionally captures the lower nested-scroll-area samples.
 `scrollbar-comparison-theme-N.bmp` captures the equal-height comparison row.

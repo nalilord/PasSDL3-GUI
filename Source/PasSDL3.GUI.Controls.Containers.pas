@@ -764,6 +764,10 @@ var Rect: TGuiRect;
 begin
   Rect:=AbsoluteBounds;
   Rect.Width:=FViewportWidth;
+  if Style.ClassicEdges then
+  begin
+    Exit(GuiScrollTrackRect(GuiInflateRect(Rect, GuiBox(2)), goHorizontal, Max(8, Style.ScrollBarSize), 0, 0));
+  end;
   Result:=GuiScrollTrackRect(Rect, goHorizontal, Max(0, Bounds.Height - FViewportHeight));
 end;
 
@@ -772,7 +776,7 @@ var
   Rect: TGuiRect;
   Size: TGuiFloat;
 begin
-  Rect:=HorizontalBarRect;
+  Rect:=GuiScrollLane(HorizontalBarRect, Style.ClassicEdges, goHorizontal);
   Size:=GuiScrollThumbLength(FViewportWidth, FContentWidth, Rect.Width, 24);
   Result:=GuiRect(Rect.Left, Rect.Top, Size, Rect.Height);
   if MaxScrollX > 0 then Result.Left:=Result.Left + FScrollX / MaxScrollX * (Rect.Width - Size);
@@ -791,12 +795,16 @@ var Rect: TGuiRect;
 begin
   Rect:=AbsoluteBounds;
   Rect.Height:=FViewportHeight;
+  if Style.ClassicEdges then
+  begin
+    Exit(GuiScrollTrackRect(GuiInflateRect(Rect, GuiBox(2)), goVertical, Max(8, Style.ScrollBarSize), 0, 0));
+  end;
   Result:=GuiScrollTrackRect(Rect, goVertical, Max(0, Bounds.Width - FViewportWidth));
 end;
 
 function TGuiScrollBox.GetScrollThumbRect: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(GetScrollBarRect, FViewportHeight, FContentHeight, FScrollY);
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(GetScrollBarRect, Style.ClassicEdges), FViewportHeight, FContentHeight, FScrollY);
 end;
 
 function TGuiScrollBox.ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
@@ -812,7 +820,7 @@ begin
 
   Rect:=GetScrollBarRect;
   ThumbRect:=GetScrollThumbRect;
-  TrackHeight:=Rect.Height;
+  TrackHeight:=GuiScrollLane(Rect, Style.ClassicEdges).Height;
   Result:=GuiScrollOffsetFromThumbDelta(ADeltaY, TrackHeight, ThumbRect.Height, MaxScrollY);
 end;
 
@@ -889,6 +897,9 @@ begin
     ACanvas.PopClipRect;
   end;
 
+  if Style.ClassicEdges AND (MaxScrollX > 0) AND (MaxScrollY > 0) then
+    ACanvas.FillRect(GuiRect(Rect.Left + FViewportWidth - 2, Rect.Top + FViewportHeight - 2,
+      Rect.Width - FViewportWidth, Rect.Height - FViewportHeight), Style.ScrollThumbColor);
   if MaxScrollY > 0 then
     PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar);
   if MaxScrollX > 0 then
@@ -915,9 +926,15 @@ begin
     (MaxScrollX > 0) AND GuiRectContains(HorizontalBarRect, AEvent.Position) then
   begin
     ThumbRect:=HorizontalThumbRect;
+    if Style.ClassicEdges AND NOT GuiRectContains(ThumbRect, AEvent.Position) then
+    begin
+      SetScrollX(FScrollX + GuiScrollStep(HorizontalBarRect, ThumbRect, AEvent.Position, 16, FViewportWidth, goHorizontal));
+      AEvent.Handled:=True;
+      Exit;
+    end;
     if NOT GuiRectContains(ThumbRect, AEvent.Position) then
       SetScrollX(FScrollX + GuiScrollOffsetFromThumbDelta(AEvent.Position.X - ThumbRect.Left - ThumbRect.Width / 2,
-        HorizontalBarRect.Width, ThumbRect.Width, MaxScrollX));
+        GuiScrollLane(HorizontalBarRect, Style.ClassicEdges, goHorizontal).Width, ThumbRect.Width, MaxScrollX));
     FDraggingHorizontal:=True;
     FDragStartX:=AEvent.Position.X;
     FDragStartScrollX:=FScrollX;
@@ -928,7 +945,7 @@ begin
   begin
     if AEvent.Kind = gekMouseMove then
       SetScrollX(FDragStartScrollX + GuiScrollOffsetFromThumbDelta(AEvent.Position.X - FDragStartX,
-        HorizontalBarRect.Width, HorizontalThumbRect.Width, MaxScrollX));
+        GuiScrollLane(HorizontalBarRect, Style.ClassicEdges, goHorizontal).Width, HorizontalThumbRect.Width, MaxScrollX));
     if AEvent.Kind = gekMouseUp then FDraggingHorizontal:=False;
     AEvent.Handled:=True;
     Exit;
@@ -953,6 +970,12 @@ begin
       if (AEvent.Button = gmbLeft) AND (MaxScrollY > 0) AND GuiRectContains(ScrollBarRect, AEvent.Position) then
       begin
         ThumbRect:=GetScrollThumbRect;
+        if Style.ClassicEdges AND NOT GuiRectContains(ThumbRect, AEvent.Position) then
+        begin
+          SetScrollY(FScrollY + GuiScrollStep(ScrollBarRect, ThumbRect, AEvent.Position, 16, FViewportHeight));
+          AEvent.Handled:=True;
+          Exit;
+        end;
         if NOT GuiRectContains(ThumbRect, AEvent.Position) then
           SetScrollY(FScrollY + ScrollFromThumbDelta(AEvent.Position.Y - (ThumbRect.Top + (ThumbRect.Height / 2))));
 

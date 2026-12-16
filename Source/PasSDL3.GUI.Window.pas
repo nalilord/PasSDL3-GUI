@@ -57,12 +57,13 @@ type
 
 implementation
 
-uses PasSDL3.GUI.Host.SDL3.Desktop{$IFDEF MSWINDOWS}, PasSDL3.GUI.Window.Win32{$ENDIF};
+uses PasSDL3.GUI.Classic, PasSDL3.GUI.Host.SDL3.Desktop{$IFDEF MSWINDOWS}, PasSDL3.GUI.Window.Win32{$ENDIF};
 
 function WindowHitTest(AWindow: PSDL_Window; APoint: PSDL_Point; AData: Pointer): TSDL_HitTestResult; cdecl;
 var
   App: TGuiAppWindow;
   Left, Right, Top, Bottom: Boolean;
+  EdgeX, EdgeY: Integer;
   P: TGuiPoint;
 begin
   Result:=SDL_HITTEST_NORMAL;
@@ -70,10 +71,17 @@ begin
   if (App.FWidth <= 0) OR (App.FHeight <= 0) then Exit;
   if NOT App.TitleBar.Maximized AND ((SDL_GetWindowFlags(AWindow) AND SDL_WINDOW_RESIZABLE) <> 0) then
   begin
-    Left:=APoint.x < 6;
-    Top:=APoint.y < 6;
-    Right:=APoint.x >= App.FWidth - 6;
-    Bottom:=APoint.y >= App.FHeight - 6;
+    EdgeX:=6;
+    EdgeY:=6;
+    if App.TitleBar.Style.ClassicEdges AND (App.FScaleX > 0) AND (App.FScaleY > 0) then
+    begin
+      EdgeX:=Max(1, Round(GuiClassicFrameSize / App.FScaleX));
+      EdgeY:=Max(1, Round(GuiClassicFrameSize / App.FScaleY));
+    end;
+    Left:=APoint.x < EdgeX;
+    Top:=APoint.y < EdgeY;
+    Right:=APoint.x >= App.FWidth - EdgeX;
+    Bottom:=APoint.y >= App.FHeight - EdgeY;
     if Top AND Left then Exit(SDL_HITTEST_RESIZE_TOPLEFT);
     if Top AND Right then Exit(SDL_HITTEST_RESIZE_TOPRIGHT);
     if Bottom AND Left then Exit(SDL_HITTEST_RESIZE_BOTTOMLEFT);

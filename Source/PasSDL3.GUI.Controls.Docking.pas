@@ -122,6 +122,8 @@ type
     FModified, FTearing, FTitleDrag: Boolean;
     FOriginalActive: String;
     FDragOrigin: TGuiPoint;
+  protected
+    function DefaultTitleBarHeight: TGuiFloat; override;
   public
     destructor Destroy; override;
     procedure Close(AModalResult: TGuiModalResult = gmrClose); override;
@@ -131,6 +133,11 @@ type
     function DesktopDock(AStage: TGuiDesktopDragStage; const APoint: TGuiPoint): Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
   end;
+
+function TDocumentHost.DefaultTitleBarHeight: TGuiFloat;
+begin
+  Result:=26;
+end;
 
 destructor TDocumentHost.Destroy;
 begin
@@ -351,7 +358,6 @@ begin
       Host.TitleButtons:=[gdbClose];
       Host.MinWidth:=80;
       Host.MinHeight:=48;
-      Host.TitleBarHeight:=26;
       Host.ShowTitleBar:=False;
       Host.Padding:=GuiBox(1);
       Host.FloatScope:=FScope;

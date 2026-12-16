@@ -208,7 +208,8 @@ begin
     if R.Width <= 0 then Continue;
     States:=SegmentStates(I);
     Ink:=GuiResolveTextColor(Style, States);
-    if gcvsChecked IN States then
+    if Style.ClassicEdges then PaintButtonFace(ACanvas, R, States)
+    else if gcvsChecked IN States then
     begin
       ACanvas.FillRoundedRect(R, Style.CornerRadius, GuiMixColor(Style.BackgroundColor, Style.CheckedBorderColor, 0.09));
       ACanvas.DrawRoundedBorder(R, Style.CornerRadius, 1.5, GuiResolveBorderColor(Style, States));
@@ -1002,16 +1003,23 @@ begin
     R:=ScreenRect(Tab.Bounds);
     Ink:=Style.TextColor;
     if Tab.Contextual then Ink:=Style.FocusedBorderColor;
+    if Style.ClassicEdges then
+    begin
+      R:=GuiInflateRect(R, GuiBoxLTRB(1, 3, 1, 2));
+      ACanvas.FillRect(R, Style.BackgroundColor);
+      GuiDrawClassicEdge(ACanvas, R, Tab = FActive);
+    end else
     if Hovered AND Assigned(Context) AND GuiRectContains(R, Context.MousePosition) then
       ACanvas.FillRoundedRect(GuiInflateRect(R, GuiBox(2)), 4, GuiMixColor(Style.BackgroundColor, Ink, 0.08));
     if Tab = FActive then
     begin
       Ink:=Style.FocusedBorderColor;
       if FActiveTabFontName <> '' then ACanvas.FontName:=FActiveTabFontName;
-      ACanvas.FillRoundedRect(GuiRect(R.Left + 12, R.Top + R.Height - 5, Max(0, R.Width - 24), 3), 1.5, Ink);
+      if NOT Style.ClassicEdges then
+        ACanvas.FillRoundedRect(GuiRect(R.Left + 12, R.Top + R.Height - 5, Max(0, R.Width - 24), 3), 1.5, Ink);
       if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, R, Style);
     end;
-    R.Height:=R.Height - 4;
+    if NOT Style.ClassicEdges then R.Height:=R.Height - 4;
     ACanvas.DrawText(ACanvas.FitCaption(Tab.Caption, R.Width - 8), R, Ink, ghtaCenter);
     ACanvas.FontName:=FontName;
   end;

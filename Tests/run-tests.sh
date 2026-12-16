@@ -30,6 +30,7 @@ build_and_run Tests/BuilderTests.dpr BuilderTests
 build_and_run Tests/BindingTests.dpr BindingTests
 build_and_run Tests/ActionTests.dpr ActionTests
 build_and_run Tests/Win11ThemeTests.dpr Win11ThemeTests
+build_and_run Tests/Win95ThemeTests.dpr Win95ThemeTests
 build_and_run Tests/AppWindowTests.dpr AppWindowTests
 build_and_run Tests/RibbonTests.dpr RibbonTests
 if [[ "$platform" == Win64 ]]; then build_and_run Tests/RibbonXmlTests.dpr RibbonXmlTests; fi
@@ -60,6 +61,7 @@ build_and_run Tests/DocumentTests.dpr DocumentTests
 build_and_run Tests/MediaEditorTests.dpr MediaEditorTests
 build_and_run Tests/CreativeTests.dpr CreativeTests
 build_and_run Tests/DragDropTests.dpr DragDropTests
+build_and_run Tests/ThumbnailTests.dpr ThumbnailTests
 build_and_run Tests/ImagesTests.dpr ImagesTests
 build_and_run Tests/ImageCompatibilityTests.dpr ImageCompatibilityTests
 build_and_run Tests/ProgressCompatibilityTests.dpr ProgressCompatibilityTests

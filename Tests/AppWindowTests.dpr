@@ -7,7 +7,7 @@ program AppWindowTests;
 {$ENDIF}
 
 uses
-  {$IFDEF MSWINDOWS}Winapi.Windows, Winapi.Messages,{$ENDIF}
+  {$IFDEF MSWINDOWS}Winapi.Windows, Winapi.Messages, PasSDL3.GUI.Theme,{$ENDIF}
   SysUtils, IniFiles, SDL3, PasSDL3.GUI, PasSDL3.GUI.Window, PasSDL3.GUI.Controls.TitleBar, PasSDL3.GUI.Host.SDL3;
 
 type
@@ -74,6 +74,7 @@ procedure CheckWindowsFrame(App: TGuiAppWindow; AStyle: TGuiFrameStyle);
 var
   Wnd: HWND;
   Outer, Client: TRect;
+  Button: TGuiRect;
   Settings: TMemIniFile;
   function Hit(const R: TGuiRect): LRESULT;
   var
@@ -105,6 +106,15 @@ begin
     Check(GetWindowRect(Wnd, Outer) AND GetClientRect(Wnd, Client) AND
       (Outer.Bottom - Outer.Top = Client.Bottom), 'custom frame owns full height without OS title bar');
     Check(Hit(App.TitleBar.PartBounds(gtpMaximize)) = HTMAXBUTTON, 'native maximize button hit');
+    App.Host.ApplyTheme(GuiWin95Theme);
+    App.Render;
+    Check(Hit(GuiRect(120, 1, 0, 0)) = HTTOP, 'classic top frame resizes');
+    Check(Hit(GuiRect(120, 4, 0, 0)) = HTCAPTION, 'classic caption drag starts inside frame');
+    Button:=App.TitleBar.PartBounds(gtpMaximize);
+    Check(Hit(GuiRect(Button.Left, Button.Top, 0, 0)) = HTMAXBUTTON, 'classic maximize top edge');
+    Button:=App.TitleBar.PartBounds(gtpClose);
+    Check(Hit(GuiRect(Button.Left + Button.Width - 1, Button.Top, 0, 0)) = HTCLIENT, 'classic close button clears resize area');
+    Check(Hit(App.TitleBar.Search.AbsoluteBounds) = HTCLIENT, 'classic search is interactive');
   end;
 end;
 {$ENDIF}

@@ -168,6 +168,8 @@ type
     FSelection: TGuiDrawable;
     FHeaderBackground: TGuiDrawable;
     FSelectionIndicatorWidth: TGuiFloat;
+    FSunken: Boolean;
+    FClassicEdges: Boolean;
     FInputUnderline: TGuiColor;
     FFocusHaloStrength: TGuiFloat;
     FSurfaceHighlight: TGuiColor;
@@ -211,6 +213,8 @@ type
     property SelectionIndicatorWidth: TGuiFloat read FSelectionIndicatorWidth write FSelectionIndicatorWidth;
     property SurfaceHighlight: TGuiColor read FSurfaceHighlight write FSurfaceHighlight;
     property PopupShadow: TGuiColor read FPopupShadow write FPopupShadow;
+    property Sunken: Boolean read FSunken write FSunken;
+    property ClassicEdges: Boolean read FClassicEdges write FClassicEdges;
     property InputUnderline: TGuiColor read FInputUnderline write FInputUnderline;
     property FocusHaloStrength: TGuiFloat read FFocusHaloStrength write FFocusHaloStrength;
     property SliderTrackSize: TGuiFloat read FSliderTrackSize write FSliderTrackSize;
@@ -468,6 +472,8 @@ function GuiButtonStyle: TGuiStyle;
 begin
   Result.HeaderBackground:=GuiEmptyDrawable;
   Result.SelectionIndicatorWidth:=2;
+  Result.Sunken:=False;
+  Result.ClassicEdges:=False;
   Result.InputUnderline:=GuiColor(0, 0, 0, 0);
   Result.FocusHaloStrength:=0.18;
   Result.SurfaceHighlight:=GuiColor(0, 0, 0, 0);

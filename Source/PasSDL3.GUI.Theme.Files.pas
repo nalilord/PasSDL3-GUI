@@ -142,6 +142,7 @@ begin
     Result.SurfaceGradientStrength:=ReadMetric(Ini, 'Theme', 'SurfaceGradientStrength', Result.SurfaceGradientStrength);
     Result.SelectionIndicatorWidth:=ReadMetric(Ini, 'Theme', 'SelectionIndicatorWidth', Result.SelectionIndicatorWidth);
     Result.FocusHaloStrength:=ReadMetric(Ini, 'Theme', 'FocusHaloStrength', Result.FocusHaloStrength);
+    Result.ClassicEdges:=Ini.ReadBool('Theme', 'ClassicEdges', Result.ClassicEdges);
     Result.SliderShowFill:=Ini.ReadBool('Theme', 'SliderShowFill', Result.SliderShowFill);
 
     Metrics.Spacing:=ReadMetric(Ini, 'Metrics', 'Spacing', Metrics.Spacing);
@@ -211,6 +212,7 @@ begin
     WriteMetric(Ini, 'Theme', 'SurfaceGradientStrength', ATheme.SurfaceGradientStrength);
     WriteMetric(Ini, 'Theme', 'SelectionIndicatorWidth', ATheme.SelectionIndicatorWidth);
     WriteMetric(Ini, 'Theme', 'FocusHaloStrength', ATheme.FocusHaloStrength);
+    Ini.WriteBool('Theme', 'ClassicEdges', ATheme.ClassicEdges);
     Ini.WriteBool('Theme', 'SliderShowFill', ATheme.SliderShowFill);
 
     WriteMetric(Ini, 'Metrics', 'Spacing', ATheme.Metrics.Spacing);

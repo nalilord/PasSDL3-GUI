@@ -55,6 +55,9 @@ type
 
 implementation
 
+uses
+  PasSDL3.GUI.Classic;
+
 type
   TTitleSearch = class(TGuiEdit)
   protected
@@ -149,7 +152,9 @@ end;
 
 procedure TGuiTitleBar.Arrange(const ABounds: TGuiRect);
 var
-  X, Limit, H, ToolY, SearchWidth, Leading, TrailingWidth, ButtonWidth: TGuiFloat;
+  X, Limit, H, ToolY, ToolHeight, SearchWidth, Leading, TrailingWidth, ButtonWidth: TGuiFloat;
+  CaptionRect, Button: TGuiRect;
+  Index: Integer;
   Part: TGuiTitlePart;
   Small: Boolean;
   function ToolWidth(ABar: TGuiIconToolBar; AMax: TGuiFloat): TGuiFloat;
@@ -166,55 +171,85 @@ var
 begin
   Bounds:=ABounds;
   H:=ABounds.Height;
-  ToolY:=(H - 32) / 2;
   Limit:=Max(0, ABounds.Width - FNativeInset);
+  ToolHeight:=32;
+  ToolY:=(H - ToolHeight) / 2;
   ButtonWidth:=Min(46, Limit / 3);
+  CaptionRect:=GuiClassicCaptionRect(GuiRect(0, 0, Limit, H), GuiClassicTitleHeight);
+  Index:=0;
   for Part:=gtpClose downto gtpMinimize do
   begin
     FPartBounds[Part]:=GuiRect(0, 0, 0, 0);
     if NOT FShowButtons OR ((Part = gtpMaximize) AND NOT FResizable) then Continue;
-    Limit:=Limit - ButtonWidth;
-    FPartBounds[Part]:=GuiRect(Limit, 0, ButtonWidth, H);
+    if Style.ClassicEdges then
+    begin
+      Button:=GuiClassicButtonRect(CaptionRect, Index, True);
+      Inc(Index);
+      Limit:=Min(Limit, Button.Left);
+      FPartBounds[Part]:=Button;
+    end else
+    begin
+      Limit:=Limit - ButtonWidth;
+      FPartBounds[Part]:=GuiRect(Limit, 0, ButtonWidth, H);
+    end;
   end;
-  Limit:=Max(0, Limit - 8);
   X:=8;
+  if Style.ClassicEdges then
+  begin
+    { Keep the tools on the button face below the caption. }
+    FShowInitial:=(FAppInitial <> '') AND (Limit >= 48) AND (CaptionRect.Height >= 16);
+    if FShowInitial then X:=22 else X:=6;
+    FPartBounds[gtpDrag]:=GuiRect(X, CaptionRect.Top, Max(0, Limit - X - 3), CaptionRect.Height);
+    X:=4;
+    Limit:=Max(0, ABounds.Width - FNativeInset - 4);
+    ToolY:=GuiClassicTitleHeight - 1;
+    ToolHeight:=EnsureRange(H - ToolY - 2, 0, 32);
+  end else
+  begin
+    Limit:=Max(0, Limit - 8);
+    FShowInitial:=(FAppInitial <> '') AND (Limit > 240) AND (H >= 28);
+    if FShowInitial then X:=44;
+  end;
   Leading:=ToolWidth(FQuickAccess, Limit * 0.22);
   TrailingWidth:=ToolWidth(FTrailing, Limit * 0.18);
-  FShowInitial:=(FAppInitial <> '') AND (Limit > 240) AND (H >= 28);
-  if FShowInitial then X:=44;
   Small:=Limit - X - Leading - TrailingWidth < 344;
   if NOT Small then FSearchExpanded:=False;
   if Small AND FSearch.Focused AND FShowSearch then FSearchExpanded:=True;
   if FSearchExpanded then
   begin
     X:=8;
-    FShowInitial:=False;
+    if NOT Style.ClassicEdges then FShowInitial:=False;
+    Leading:=0;
+    TrailingWidth:=0;
+  end;
+  if ToolHeight < 16 then
+  begin
     Leading:=0;
     TrailingWidth:=0;
   end;
   FQuickAccess.Visible:=Leading > 0;
   FTrailing.Visible:=TrailingWidth > 0;
-  FQuickAccess.Arrange(GuiRect(X, ToolY, Leading, 32));
+  FQuickAccess.Arrange(GuiRect(X, ToolY, Leading, ToolHeight));
   if Leading > 0 then X:=X + Leading + 10;
-  FTrailing.Arrange(GuiRect(Limit - TrailingWidth, ToolY, TrailingWidth, 32));
+  FTrailing.Arrange(GuiRect(Limit - TrailingWidth, ToolY, TrailingWidth, ToolHeight));
   if TrailingWidth > 0 then Limit:=Limit - TrailingWidth - 8;
-  FSearchButton.Visible:=FShowSearch AND Small;
+  FSearchButton.Visible:=FShowSearch AND Small AND (ToolHeight >= 16);
   if FSearchButton.Visible then
   begin
     Limit:=Limit - 32;
-    FSearchButton.Arrange(GuiRect(Limit, ToolY, 32, 32));
+    FSearchButton.Arrange(GuiRect(Limit, ToolY, 32, ToolHeight));
   end;
-  FSearch.Visible:=FShowSearch AND (NOT Small OR FSearchExpanded);
+  FSearch.Visible:=FShowSearch AND (NOT Small OR FSearchExpanded) AND (ToolHeight >= 16);
   if FSearch.Visible then
   begin
     if FSearchExpanded then SearchWidth:=Max(0, Limit - X - 38)
     else SearchWidth:=Min(370, (Limit - X) * 0.49);
-    if NOT Small then Limit:=Min(Limit, Max(X + 132 + SearchWidth, ABounds.Width / 2 + SearchWidth / 2));
+    if NOT Small AND NOT Style.ClassicEdges then Limit:=Min(Limit, Max(X + 132 + SearchWidth, ABounds.Width / 2 + SearchWidth / 2));
     Limit:=Limit - SearchWidth;
-    FSearch.Arrange(GuiRect(Limit, ToolY, SearchWidth, 32));
+    FSearch.Arrange(GuiRect(Limit, ToolY, SearchWidth, ToolHeight));
     Limit:=Limit - 12;
   end;
-  FPartBounds[gtpDrag]:=GuiRect(X + 4, 0, Max(0, Limit - X - 4), H);
+  if NOT Style.ClassicEdges then FPartBounds[gtpDrag]:=GuiRect(X + 4, 0, Max(0, Limit - X - 4), H);
   CompleteArrange;
 end;
 
@@ -243,6 +278,7 @@ begin
   if Assigned(Context) AND Assigned(Context.ModalControl) then Exit;
   for I:=0 to ChildCount - 1 do
     if Children[I].Visible AND GuiRectContains(Children[I].AbsoluteBounds, APoint) then Exit;
+  if Style.ClassicEdges AND NOT GuiRectContains(GuiClassicCaptionRect(R, GuiClassicTitleHeight), APoint) then Exit;
   Result:=gtpDrag;
 end;
 
@@ -268,6 +304,11 @@ var
   R: TGuiRect;
 begin
   R:=PartBounds(gtpDrag);
+  if Style.ClassicEdges then
+  begin
+    GuiClassicCaptionText(ACanvas, R, Caption, FActive);
+    Exit;
+  end;
   if (R.Width < 30) OR (Caption = '') then Exit;
   DrawControlText(ACanvas, ACanvas.FitCaption(Caption, R.Width), R, AColor);
 end;
@@ -276,12 +317,30 @@ procedure TGuiTitleBar.PaintSelf(ACanvas: TGuiCanvas);
 var
   R: TGuiRect;
   Part, Hot: TGuiTitlePart;
+  Glyph: TGuiClassicGlyph;
   X, Y: TGuiFloat;
   Ink, Color: TGuiColor;
 begin
   ACanvas.FillRect(AbsoluteBounds, Style.BackgroundColor);
   Ink:=Style.TextColor;
   if NOT FActive then Ink:=Style.DisabledTextColor;
+  if Style.ClassicEdges then
+  begin
+    R:=AbsoluteBounds;
+    GuiClassicWindowEdge(ACanvas, R);
+    R.Width:=Max(0, R.Width - FNativeInset);
+    R:=GuiClassicCaptionRect(R, GuiClassicTitleHeight);
+    GuiClassicCaption(ACanvas, R, Style.FocusedBorderColor, FActive);
+    if FShowInitial then
+    begin
+      X:=R.Left + 2;
+      Y:=R.Top + 1;
+      ACanvas.FillRect(GuiRect(X, Y, 14, 16), GuiColor(255, 255, 255));
+      ACanvas.DrawBorder(GuiRect(X, Y, 14, 16), 1, Style.TextColor);
+      ACanvas.FillRect(GuiRect(X + 1, Y + 1, 12, 2), Style.FocusedBorderColor);
+      ACanvas.DrawText(FAppInitial, GuiRect(X, Y + 3, 14, 12), Style.TextColor, ghtaCenter, gvtaCenter);
+    end;
+  end else
   if FShowInitial then
   begin
     R:=AbsoluteBounds;
@@ -304,6 +363,16 @@ begin
     R:=PartBounds(Part);
     if R.Width <= 0 then Continue;
     Color:=Ink;
+    if Style.ClassicEdges then
+    begin
+      Glyph:=gcgClose;
+      case Part of
+        gtpMinimize: Glyph:=gcgMinimize;
+        gtpMaximize: if FMaximized then Glyph:=gcgRestore else Glyph:=gcgMaximize;
+      end;
+      GuiClassicCaptionButton(ACanvas, R, Glyph, (Part = Hot) AND (FPressed = Part));
+      Continue;
+    end;
     if Part = Hot then
     begin
       if Part = gtpClose then

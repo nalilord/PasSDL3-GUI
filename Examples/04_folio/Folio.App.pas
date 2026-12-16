@@ -272,8 +272,10 @@ begin
   FMode.AddItem('Light');
   FMode.AddItem('Dark');
   FMode.AddItem('System');
+  FMode.AddItem('Windows 95');
   FMode.SelectedIndex:=Ord(FindCmdLineSwitch('dark'));
   if FindCmdLineSwitch('system') then FMode.SelectedIndex:=2;
+  if FindCmdLineSwitch('win95') then FMode.SelectedIndex:=3;
   FMode.OnSelect:=ChangeTheme;
   FHeading:=LabelAt(Root, 'My notes', 'heading');
   FAddNote:=TGuiToolButton.Create;
@@ -483,7 +485,7 @@ begin
   else if ID = 'view.single' then FRibbon.Mode:=grmSingleRow
   else if ID = 'view.tabs' then FRibbon.Mode:=grmTabsOnly
   else if ID = 'view.simple' then ToggleRibbon(nil)
-  else if ID = 'view.theme' then FMode.SelectedIndex:=(FMode.SelectedIndex + 1) MOD 3
+  else if ID = 'view.theme' then FMode.SelectedIndex:=(FMode.SelectedIndex + 1) MOD FMode.Items.Count
   else if ID = 'view.compact' then
   begin
     FCompact:=NOT FCompact;
@@ -855,6 +857,12 @@ var
   Density: TGuiThemeDensity;
 begin
   Density:=gtdComfortable;
+  if FMode.SelectedIndex = 3 then
+  begin
+    FHost.ApplyTheme(GuiWin95Theme);
+    Skin(GuiWin95Theme);
+    Exit;
+  end;
   if FCompact then Density:=gtdCompact;
   FHost.UseWin11Theme(TGuiWin11Mode(FMode.SelectedIndex), Density);
 end;
@@ -881,7 +889,16 @@ procedure TFolio.Skin(const ATheme: TGuiTheme);
   end;
 begin
   FTheme:=ATheme;
-  Blend(FList, ATheme.WindowBackground);
+  if ATheme.ClassicEdges then
+  begin
+    FMode.FontName:='small';
+    FApp.TitleBar.FontName:='small';
+  end else
+  begin
+    FMode.FontName:='body';
+    FApp.TitleBar.FontName:='body';
+  end;
+  if NOT ATheme.ClassicEdges then Blend(FList, ATheme.WindowBackground);
   Blend(FTitle, ATheme.SurfaceBackground);
   Blend(FBody, ATheme.SurfaceBackground);
   FTitle.Padding:=GuiBox(4);
@@ -1023,7 +1040,13 @@ begin
   if (FWidth <> Round(FHost.Context.Root.Bounds.Width)) OR (FHeight <> Round(FHost.Context.Root.Bounds.Height)) then Arrange;
   SDL_SetRenderDrawColor(FRenderer, FTheme.WindowBackground.R, FTheme.WindowBackground.G, FTheme.WindowBackground.B, 255);
   SDL_RenderClear(FRenderer);
-  FApp.Render;
+  if FTheme.ClassicEdges AND FindCmdLineSwitch('self-test') then
+  begin
+    { Hidden windows lack input focus. Render the active caption for the preview. }
+    FApp.TitleBar.Active:=True;
+    FHost.Render;
+  end else
+    FApp.Render;
 end;
 
 procedure TFolio.Capture(const AName: String);
@@ -1142,7 +1165,15 @@ begin
   end;
   Original:=FNote;
   if FindCmdLineSwitch('scales') then CaptureScales;
+  if FindCmdLineSwitch('win95') then Check(FTheme.ClassicEdges, 'start in Windows 95 mode');
+  FMode.SelectedIndex:=3;
+  Check(FList.Style.ClassicEdges AND FList.Style.Sunken AND FApp.TitleBar.Style.ClassicEdges, 'Windows 95 theme');
+  Capture('Folio-Win95');
+  ToggleRibbon(nil);
+  Capture('Folio-Alternate-Win95');
+  ToggleRibbon(nil);
   FMode.SelectedIndex:=0;
+  Check(NOT FList.Style.ClassicEdges AND NOT FApp.TitleBar.Style.ClassicEdges, 'leave Windows 95 theme');
   Capture('Folio-Light');
   ToggleRibbon(nil);
   Capture('Folio-Alternate-Light');

@@ -40,7 +40,7 @@ var
   Note: TNote;
   X, Y, W: Single;
   OldFont, Preview: String;
-  Ink, Accent: TGuiColor;
+  Ink, Accent, TitleInk, BodyInk: TGuiColor;
 begin
   if (ARect.Height < 44) OR (ARect.Width < 154) then
   begin
@@ -52,6 +52,15 @@ begin
   Y:=Floor(ARect.Top + ARect.Height / 2);
   Accent:=Style.CheckedBorderColor;
   Ink:=Style.DisabledTextColor;
+  TitleInk:=Style.TextColor;
+  BodyInk:=Style.DisabledTextColor;
+  if Style.ClassicEdges AND (AIndex = SelectedIndex) then
+  begin
+    ACanvas.FillRect(ARect, Style.FocusedBorderColor);
+    TitleInk:=GuiColor(255, 255, 255);
+    BodyInk:=TitleInk;
+    Accent:=TitleInk;
+  end;
   if Note.FFavorite then
     GuiDrawToolGlyph(ACanvas, gtgFavorite, GuiRect(X, Y - 16, 16, 16), GuiMixColor(Style.TextColor, GuiColor(229, 160, 14), 0.84))
   else
@@ -69,9 +78,9 @@ begin
   OldFont:=ACanvas.FontName;
   try
     ACanvas.FontName:='strong';
-    ACanvas.DrawText(ACanvas.FitCaption(Note.FTitle, W), GuiRect(X, Y - 19, W, 20), Style.TextColor);
+    ACanvas.DrawText(ACanvas.FitCaption(Note.FTitle, W), GuiRect(X, Y - 19, W, 20), TitleInk);
     ACanvas.FontName:='small';
-    ACanvas.DrawText(ACanvas.FitCaption(Preview, W), GuiRect(X, Y + 1, W, 18), Style.DisabledTextColor);
+    ACanvas.DrawText(ACanvas.FitCaption(Preview, W), GuiRect(X, Y + 1, W, 18), BodyInk);
   finally
     ACanvas.FontName:=OldFont;
   end;
@@ -91,7 +100,8 @@ begin
     if R.Width < 16 then Continue;
     States:=SegmentStates(I);
     Ink:=GuiResolveTextColor(Style, States);
-    if (gcvsChecked IN States) OR (gcvsHovered IN States) then
+    if Style.ClassicEdges then PaintButtonFace(ACanvas, R, States)
+    else if (gcvsChecked IN States) OR (gcvsHovered IN States) then
     begin
       ACanvas.FillRoundedRect(R, 4, GuiResolveBackgroundColor(Style, States));
       if gcvsChecked IN States then Ink:=Style.CheckedBorderColor;
@@ -125,7 +135,8 @@ begin
   if (R.Width < 1) OR (R.Height < 1) then Exit;
   ACanvas.PushClipRect(R);
   try
-    ACanvas.FillRoundedGradient(R, 6, GuiColor(113, 159, 221), GuiColor(255, 207, 159));
+    if Style.ClassicEdges then ACanvas.FillRect(R, GuiColor(0, 128, 128))
+    else ACanvas.FillRoundedGradient(R, 6, GuiColor(113, 159, 221), GuiColor(255, 207, 159));
     H:=R.Height * 0.175;
     ACanvas.FillRoundedRect(GuiRect(R.Left + R.Width * 0.61 - H, R.Top + R.Height * 0.26, 2 * H, 2 * H), H, GuiColor(255, 239, 195));
     Mountain(120, 313, 56, 450, GuiColor(146, 140, 171));
@@ -153,6 +164,7 @@ begin
       if Odd(I) then X:=800 - X;
       ACanvas.FillConvexPolygon([P(X - H * 0.22, Y), P(X, Y - H), P(X + H * 0.22, Y)], GuiColor(22, 54, 84));
     end;
+    if Style.ClassicEdges then GuiDrawClassicEdge(ACanvas, R, True);
   finally
     ACanvas.PopClipRect;
   end;

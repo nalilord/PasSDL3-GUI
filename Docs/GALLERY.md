@@ -151,6 +151,19 @@ Drag the width slider and try selecting a style in a collapsed group. Caption bu
 
 Both views use the same local notebook. Click the illustrated cover to reveal the Picture tab.
 
+### Windows 95
+
+Run either example with `-win95`. In Test Lab, open **Dialogs & layers** and
+click between the windows to see the active caption move.
+
+| Folio · Home ribbon | Test Lab · Dialogs |
+| :---: | :---: |
+| [![Folio with classic toolbar buttons and navy selection](images/folio-win95.png)](images/folio-win95.png) | [![Active and inactive classic dialog captions](images/test-lab-win95.png)](images/test-lab-win95.png) |
+
+| Test Lab · Combo preview and buttons | Test Lab · Scrollbars |
+| :---: | :---: |
+| [![Open combo with keyboard focus, radio buttons and checkboxes](images/classic-controls.png)](images/classic-controls.png) | [![Classic scrollbars in a scroll box, memo, tree and table](images/classic-scrollbars.png)](images/classic-scrollbars.png) |
+
 ### Starter projects
 
 

@@ -917,7 +917,8 @@ begin
       ACanvas.PushClipRect(ItemRect);
       try
       ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), ItemRect, Style.CornerRadius);
-      if I = FSelectedIndex then
+      if Style.ClassicEdges then GuiDrawClassicEdge(ACanvas, ItemRect, I <> FSelectedIndex)
+      else if I = FSelectedIndex then
       begin
         Y:=ItemRect.Top+ItemRect.Height-3;
         if FTabPosition=gtpBottom then Y:=ItemRect.Top+1;
@@ -1408,7 +1409,8 @@ begin
 
       TabRect:=GuiRect(Rect.Left + (I * TabWidth), Rect.Top, TabWidth, FTabHeight + 1);
       ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), TabRect, Style.CornerRadius);
-      if I = FSelectedIndex then
+      if Style.ClassicEdges then GuiDrawClassicEdge(ACanvas, TabRect, I <> FSelectedIndex)
+      else if I = FSelectedIndex then
         ACanvas.FillRoundedRect(GuiRect(TabRect.Left + 8, TabRect.Top + TabRect.Height - 3,
           Max(0, TabRect.Width - 16), 2), 1, GuiResolveBorderColor(Style, States));
       DrawControlText(ACanvas, TGuiPage(FPages[I]).Caption, GuiInflateRect(TabRect, GuiBoxLTRB(8, 2, 8, 2)),

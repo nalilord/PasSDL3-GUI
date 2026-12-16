@@ -75,6 +75,12 @@ begin
   begin
     Ink:=Style.CheckedBorderColor;
     TextInk:=Style.TextColor;
+    if Style.ClassicEdges then
+    begin
+      ACanvas.FillRect(ARect, Style.FocusedBorderColor);
+      Ink:=GuiColor(255, 255, 255);
+      TextInk:=Ink;
+    end;
     ACanvas.FontName:='inspector-heading';
     if ACanvas.MeasureText(Items[AIndex]).Width > ARect.Width - 36 then ACanvas.FontName:=FontName;
   end;

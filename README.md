@@ -25,7 +25,8 @@ event loop and decides where the UI fits into each frame.
 
 [Explore **121 public visual classes**](Docs/CONTROLS.md) across [**29 interactive
 Test Lab sections**](Examples/01_test_lab/README.md#section-map). Choose Dark, Reactor,
-Studio, Win11 Light or Win11 Dark, or follow the system appearance.
+Studio, Win11 Light, Win11 Dark or [Windows 95](Docs/images/folio-win95.png).
+You can also follow the system appearance.
 
 | Start with | What you can try |
 | --- | --- |
@@ -50,6 +51,7 @@ After [setup](#quick-start), launch Folio with no arguments for the custom frame
 | Launch option | Effect |
 | --- | --- |
 | `-dark` or `-system` | Start in dark mode or follow the system appearance. Light is the default. |
+| `-win95` | Try the [Windows 95 theme](Docs/DEVELOPER_GUIDE.md#windows-95) with beveled controls and a navy title bar. |
 | `-compact` | Use denser spacing. |
 | `-simple` | Start with a [single row of actions](Docs/images/folio-light.png). Switch back while editing. |
 | `-integrated` | Keep the search and Quick Access strip with Windows caption buttons. |

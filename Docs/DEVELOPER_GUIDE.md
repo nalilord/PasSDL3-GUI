@@ -1203,6 +1203,12 @@ the drag. With the grip or title bar focused, Space or Enter toggles between
 floating and the last allowed dock. Applications can call `FloatAt` with
 workspace-local coordinates, or `DockTo` with an allowed edge.
 
+For a panel such as a mixer or event log, set `Palette.DockedTitleBar:=True`.
+The docked panel then uses its title as the drag handle and retains its
+close button. The button hides the panel and releases its workspace space.
+Set `Visible:=True` to reopen it. Leave `DockedTitleBar` at its default
+of `False` for compact toolbars with a grip.
+
 ### Desktop floating
 
 Each dialog and tool palette starts with `FloatScope = gtfsWorkspace`. Set
@@ -2872,6 +2878,22 @@ Gallery.AddItem('Lake mirror', Resources.ImageDrawable('lake')).Data:=Photo;
 Gallery.SelectedIndex:=0;
 ```
 
+Set `SubTextHeight` to reserve a second line for every tile. The default
+of zero keeps the single-line layout. Set each item's `SubText` and optionally
+`SubTextColor`. A transparent colour uses the theme's muted text. Set
+`CaptionBesideImage` for one full-width row per item with text to the right.
+Both layouts include the second line in scrolling and hit testing.
+
+```pascal
+Gallery.SubTextHeight:=20;
+Gallery[0].SubText:='1920 x 1080';
+Gallery.CaptionBesideImage:=True;
+```
+
+In a subclass, override `PaintThumbnailOverlay` to draw a badge inside
+the clipped preview frame. The control paints the selection border and
+captions after the overlay.
+
 `TGuiThumbnailList.ItemIndexAtPoint(Point)` and
 `TGuiListBox.ItemIndexAtPoint(Point)` take context coordinates and return
 a zero-based index or `-1` for a miss. The thumbnail test includes the
@@ -2887,7 +2909,8 @@ Arrow keys follow the grid, Home/End reach its endpoints, and Page Up/Down
 move by the viewport height. Only visible rows are drawn.
 
 Delphi XML accepts `<thumbnaillist thumbnailWidth="160" thumbnailHeight="90"
-selectedIndex="0"><item caption="Lake mirror"/></thumbnaillist>`. Assign the
+subTextHeight="20" captionBesideImage="false" selectedIndex="0"><item
+caption="Lake mirror" subText="1920 x 1080"/></thumbnaillist>`. Assign the
 item drawables after loading. The **Thumbnail gallery** in the Test Lab shows
 how a collection selector, a [search field](#search-edit) and a size slider
 can drive the same list.
@@ -2921,6 +2944,11 @@ a text link. Handle the click in your application. For persistent state use
 `TGuiToggleButton`, `TGuiCheckBox` or `TGuiToggleSwitch`. Use `TGuiRadioButton`
 for mutually exclusive choices and [segmented buttons](#segmented-buttons)
 for a compact row of choices.
+
+While the primary mouse button is held, dragging outside a button lifts it.
+Moving back over the same button presses it again. Releasing inside clicks
+once and releasing outside cancels the click. Leaving stops pending repeat
+and long-press timers for the rest of that press.
 
 `TGuiButton.AutoRepeat` is opt-in (default False). `RepeatDelay` defaults to 300 ms
 and `RepeatInterval` to 100 ms; the interval must be positive. Primary-pointer holds
@@ -3413,7 +3441,8 @@ the preset, so a titleless window can still resize and receive focus. Without a
 title bar there is no implicit move handle over the content. Embedded mode never
 enables window dragging, regardless of the flags.
 
-`TitleBarHeight` defaults to 32 logical units (minimum 20). Caption text is
+`TitleBarHeight` defaults to 32 logical units for dialogs, or 22 for a floating
+dialog in [Windows 95](#windows-95). The minimum is 20. Caption text is
 vertically centered within the painted bar. Hiding/showing the bar or changing
 its height adjusts `Padding.Top` by that height difference, preserving the
 content gap (default 8). Set custom padding after these options when you need
@@ -3501,7 +3530,7 @@ surfaces, coral accents, slate selection, recessed fields, and flat headers.
 It recommends 13-unit type and 22-unit controls, with 24-unit rows/headers,
 4-unit field corners, square panels, and a one-unit focus outline without a halo. The factory
 and [Studio.gui-theme.ini](../Themes/Studio.gui-theme.ini) describe the same preset. Test Lab starts with
-Studio and exercises all five presets and Follow System in its automated captures.
+Studio and exercises all six presets and Follow System in its automated captures.
 
 ```pascal
 Theme:=GuiStudioTheme;
@@ -3625,6 +3654,44 @@ does not add animation, shadows, automatic typography sizing, or text wrapping.
 The Test Lab's Buttons, Lists, Ranges, Tabs, and Rendering sections exercise the
 new appearance. Check all themes and keyboard focus as well as mouse states.
 
+### Windows 95
+
+[![Folio with a navy title bar, classic buttons and a recessed note list](images/folio-win95.png)](images/folio-win95.png)
+
+Select **Windows 95** in Test Lab or Folio, or launch either example with `-win95`.
+Try `Folio.exe -win95 -simple` for a single toolbar. To apply the preset in
+your own application, import `PasSDL3.GUI.Theme` and use the existing SDL host.
+
+```pascal
+Host.ApplyTheme(GuiWin95Theme);
+```
+
+The [INI preset](../Themes/Win95.gui-theme.ini) uses `ClassicEdges=1` in the
+`[Theme]` section. Windows 95 uses square corners, raised buttons, recessed
+fields and a dotted keyboard focus rectangle. Radio buttons and checkboxes
+use 13-unit indicators with separate light and shadow edges. The suggested
+font size is 13 logical units. The application still chooses its font.
+
+The [combo preview](images/classic-controls.png) follows the pointer or arrow
+keys. Enter accepts the highlighted row and Escape keeps the previous value.
+When the popup closes, the focused, non-editable combo highlights its value.
+An editable combo highlights the selected text.
+
+[Classic scrollbars](images/classic-scrollbars.png) use a 16-unit width and a
+two-tone track. Click an arrow for a line or step, click the track for a page,
+or drag the raised thumb. Short tracks omit the arrows when there is too little
+room. The arrows and thumb use the same geometry for painting and input.
+
+[Dialogs and floating windows](images/test-lab-win95.png) use a navy caption
+when active and a gray one when inactive. The default `TitleBarHeight` of 22
+logical units includes the top frame, an 18-unit caption and a one-unit gap
+below it. Each raised 16 × 14 button uses its visible bounds for clicks.
+Setting `TitleBarHeight` explicitly keeps that height across theme changes.
+
+In a custom application frame, Quick Access and search sit below the caption.
+Drag the caption to move the window. The OS still draws native title bars.
+
+
 ## Verification
 
 The [contribution guide](../CONTRIBUTING.md) covers the portable checks. For
@@ -3648,7 +3715,7 @@ conversion, virtual gamepad attachment, font failure recovery, cache reuse, and
 IME event routing. Use the [interactive checklist](../Examples/01_test_lab/README.md#interpreting-failures-and-limitations)
 for physical gamepads, native IME candidate windows, clipboard integration,
 system cursors and mixed-DPI displays. See [capture instructions](../Examples/01_test_lab/README.md#unattended-runs)
-to compare render output across all six theme choices.
+to compare render output across all seven theme choices.
 
 Concrete controls are implemented in responsibility-based `Controls.*` units.
 `PasSDL3.GUI.Core` contains only base controls/contracts/helpers; `Context` owns

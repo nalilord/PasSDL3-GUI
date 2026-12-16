@@ -417,10 +417,10 @@ var Rect: TGuiRect;
 begin
   Rect:=LaneRect;
   if NOT AHorizontal then
-    Result:=GuiVerticalScrollThumbRect(VerticalTrack, Rect.Height, ContentHeight, FScrollY)
+    Result:=GuiVerticalScrollThumbRect(GuiScrollLane(VerticalTrack, Style.ClassicEdges), Rect.Height, ContentHeight, FScrollY)
   else
   begin
-    Result:=HorizontalTrack;
+    Result:=GuiScrollLane(HorizontalTrack, Style.ClassicEdges, goHorizontal);
     Size:=GuiScrollThumbLength(Rect.Width, ContentWidth, Result.Width, 24);
     Travel:=Result.Width - Size;
     if ContentWidth > Rect.Width then Result.Left:=Result.Left + Travel * FScrollX / (ContentWidth - Rect.Width);
@@ -1022,14 +1022,14 @@ begin
   begin
     Thumb:=ScrollThumb(True);
     ScrollX:=FStartScrollX + GuiScrollOffsetFromThumbDelta(APoint.X - FStartMouse.X,
-      Rect.Width, Thumb.Width, Max(0.0, ContentWidth - Rect.Width));
+      GuiScrollLane(HorizontalTrack, Style.ClassicEdges, goHorizontal).Width, Thumb.Width, Max(0.0, ContentWidth - Rect.Width));
     Exit;
   end;
   if FOperation = opScrollY then
   begin
     Thumb:=ScrollThumb(False);
     ScrollY:=FStartScrollY + GuiScrollOffsetFromThumbDelta(APoint.Y - FStartMouse.Y,
-      Rect.Height, Thumb.Height, Max(0.0, ContentHeight - Rect.Height));
+      GuiScrollLane(VerticalTrack, Style.ClassicEdges).Height, Thumb.Height, Max(0.0, ContentHeight - Rect.Height));
     Exit;
   end;
   if NOT Editing then Exit;
@@ -1190,11 +1190,21 @@ begin
       Thumb:=ScrollThumb(Hit.Part = gthHorizontalScroll);
       if Hit.Part = gthHorizontalScroll then
       begin
+        if Style.ClassicEdges AND NOT GuiRectContains(Thumb, AEvent.Position) then
+        begin
+          ScrollX:=FScrollX + GuiScrollStep(HorizontalTrack, Thumb, AEvent.Position, 16, Rect.Width, goHorizontal);
+          Exit;
+        end;
         if NOT GuiRectContains(Thumb, AEvent.Position) then
           ScrollX:=FScrollX + Sign(AEvent.Position.X - Thumb.Left) * Rect.Width * 0.9;
         FOperation:=opScrollX;
       end else
       begin
+        if Style.ClassicEdges AND NOT GuiRectContains(Thumb, AEvent.Position) then
+        begin
+          ScrollY:=FScrollY + GuiScrollStep(VerticalTrack, Thumb, AEvent.Position, 16, Rect.Height, goVertical);
+          Exit;
+        end;
         if NOT GuiRectContains(Thumb, AEvent.Position) then
           ScrollY:=FScrollY + Sign(AEvent.Position.Y - Thumb.Top) * Rect.Height * 0.9;
         FOperation:=opScrollY;

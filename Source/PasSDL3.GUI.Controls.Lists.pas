@@ -49,6 +49,7 @@ type
     FVirtualCount: Integer;
     FItems: TStringList;
     FSelectedIndex: Integer;
+    FPaintingSelected: Boolean;
     FSelectionRevealPending, FEllipsis: Boolean;
     FItemHeight: TGuiFloat;
     FScrollY, FDragStartY, FDragStartScrollY: TGuiFloat;
@@ -607,6 +608,8 @@ type
     FItemHeight: TGuiFloat;
     FOnSelect: TGuiNotifyEvent;
     procedure SetSelectedIndex(AValue: Integer);
+    function PopupHighlight: Integer;
+    function ArrowWidth: TGuiFloat;
     function PopupTrackRect: TGuiRect;
     function PopupThumbRect: TGuiRect;
     function HandlePopupScroll(var AEvent: TGuiEvent): Boolean;
@@ -647,6 +650,7 @@ type
     property ItemHeight: TGuiFloat read FItemHeight write SetItemHeight;
     property DropDownCount: Integer read FDropDownCount write SetDropDownCount;
     property VisibleItemCount: Integer read GetVisibleItemCount;
+    property FirstVisibleIndex: Integer read FFirstVisible;
     property PopupBounds: TGuiRect read DropDownRect;
     property OnSelect: TGuiNotifyEvent read FOnSelect write FOnSelect;
     property HighlightedIndex: Integer read GetHighlightedIndex;
@@ -703,7 +707,7 @@ function GuiCheckedSort(const AKeys: array of TGuiSortKey; ACount: Integer): TGu
 
 implementation
 
-uses PasSDL3.GUI.Controls.Images;
+uses PasSDL3.GUI.Controls.Images, PasSDL3.GUI.Classic;
 
 function GuiSortKey(AColumn: Integer; ADirection: TGuiSortDirection): TGuiSortKey;
 begin
@@ -923,12 +927,12 @@ end;
 
 function TGuiListBox.GetScrollBarRect: TGuiRect;
 begin
-  Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize));
+  Result:=VerticalScrollTrack(AbsoluteBounds);
 end;
 
 function TGuiListBox.GetScrollThumbRect: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(GetScrollBarRect, GetContentRect.Height,
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(GetScrollBarRect, Style.ClassicEdges), GetContentRect.Height,
     ItemCount * Max(1, FItemHeight), FScrollY);
 end;
 
@@ -1115,11 +1119,16 @@ begin
       if Assigned(FReadItem) AND Assigned(Selection) AND NOT Assigned(FOnItemKey) then
         Selected:=Selection.Contains(Item.Key)
       else Selected:=FSelectionLink.Selected(I, I = HighlightedRow);
-      PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), Selected);
+      FPaintingSelected:=Selected;
+      if NOT (Style.ClassicEdges AND (Self IS TGuiRadioGroup)) then
+        PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), Selected);
       ACanvas.PushClipRect(Rect);
       try
         if Assigned(FReadItem) then PaintVirtualItem(ACanvas, I, Item, ItemRect)
         else PaintItemContent(ACanvas, I, ItemRect);
+        if Style.ClassicEdges AND Selected AND (I = FSelectedIndex) AND Focused AND FocusVisible AND
+          (Style.FocusWidth > 0) AND NOT (Self IS TGuiRadioGroup) then
+          GuiClassicFocus(ACanvas, ItemRect, GuiColor(255, 255, 255));
       finally
         ACanvas.PopClipRect;
       end;
@@ -1131,7 +1140,8 @@ begin
     PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar, True);
   FSelectionLink.Paint(ACanvas, Rect, FScrollY, Style.CheckedBorderColor);
   if FRowDragging then PaintInsertion(ACanvas, Rect);
-  if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
+  if Focused AND FocusVisible AND (NOT Style.ClassicEdges OR (FSelectedIndex < 0)) then
+    GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 
 procedure TGuiListBox.PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect);
@@ -1150,7 +1160,12 @@ begin
   R:=GuiInflateRect(ARect, GuiBoxLTRB(8, 2, 8, 2));
   Text:=AText;
   if FEllipsis then Text:=ACanvas.FitCaption(Text, R.Width);
-  DrawControlText(ACanvas, Text, R, GuiResolveTextColor(Style, States), ghtaLeft, gvtaCenter);
+  if Style.ClassicEdges AND FPaintingSelected then
+  begin
+    ACanvas.FillRect(ARect, Style.FocusedBorderColor);
+    DrawControlText(ACanvas, Text, R, GuiColor(255, 255, 255), ghtaLeft, gvtaCenter);
+  end else
+    DrawControlText(ACanvas, Text, R, GuiResolveTextColor(Style, States), ghtaLeft, gvtaCenter);
 end;
 
 constructor TGuiRadioGroup.Create;
@@ -1181,6 +1196,17 @@ procedure TGuiRadioGroup.PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; 
 var R: TGuiRect;
 Color,TextColor: TGuiColor;
 begin
+  if Style.ClassicEdges then
+  begin
+    R:=GuiInflateRect(ARect, GuiBoxLTRB(4, 0, 0, 0));
+    GuiClassicChoice(ACanvas, R, True, AIndex = SelectedIndex, False, Enabled, Pressed AND (AIndex = SelectedIndex));
+    TextColor:=Style.TextColor;
+    if NOT Enabled then TextColor:=Style.DisabledTextColor;
+    R:=GuiInflateRect(ARect, GuiBoxLTRB(21, 1, 4, 1));
+    DrawControlText(ACanvas, Items[AIndex], R, TextColor, ghtaLeft, gvtaCenter);
+    if Focused AND FocusVisible AND (AIndex = SelectedIndex) AND (Style.FocusWidth > 0) then GuiClassicFocus(ACanvas, R, TextColor);
+    Exit;
+  end;
   R:=GuiRect(ARect.Left+8,ARect.Top+(ARect.Height-18)/2,18,18);
   Color:=GuiMixColor(Style.BorderColor, Style.DisabledTextColor, 0.56);
   TextColor:=Style.TextColor;
@@ -1266,9 +1292,16 @@ begin
       if (MaxScrollY > 0) AND GuiRectContains(Track, AEvent.Position) then
       begin
         Thumb:=GetScrollThumbRect;
+        if Style.ClassicEdges AND NOT GuiRectContains(Thumb, AEvent.Position) then
+        begin
+          FSuppressRowClick:=True;
+          SetScrollY(FScrollY + GuiScrollStep(Track, Thumb, AEvent.Position, FItemHeight, GetContentRect.Height));
+          AEvent.Handled:=True;
+          Exit;
+        end;
         if NOT GuiRectContains(Thumb, AEvent.Position) then
           SetScrollY(FScrollY + GuiScrollOffsetFromThumbDelta(AEvent.Position.Y - Thumb.Top - Thumb.Height / 2,
-            Track.Height, Thumb.Height, MaxScrollY));
+            GuiScrollLane(Track, Style.ClassicEdges).Height, Thumb.Height, MaxScrollY));
         FDraggingScrollBar:=True;
         FDragStartY:=AEvent.Position.Y;
         FDragStartScrollY:=FScrollY;
@@ -1325,7 +1358,7 @@ begin
         Track:=GetScrollBarRect;
         Thumb:=GetScrollThumbRect;
         SetScrollY(FDragStartScrollY + GuiScrollOffsetFromThumbDelta(AEvent.Position.Y - FDragStartY,
-          Track.Height, Thumb.Height, MaxScrollY));
+          GuiScrollLane(Track, Style.ClassicEdges).Height, Thumb.Height, MaxScrollY));
         AEvent.Handled:=True;
       end;
     gekMouseUp:
@@ -1564,12 +1597,12 @@ end;
 
 function TGuiTreeView.GetScrollBarRect: TGuiRect;
 begin
-  Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize));
+  Result:=VerticalScrollTrack(AbsoluteBounds);
 end;
 
 function TGuiTreeView.GetScrollThumbRect: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(GetScrollBarRect, GetContentRect.Height, VisibleNodeCount * FItemHeight, FScrollY);
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(GetScrollBarRect, Style.ClassicEdges), GetContentRect.Height, VisibleNodeCount * FItemHeight, FScrollY);
 end;
 
 function TGuiTreeView.ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
@@ -1585,7 +1618,7 @@ begin
 
   BarRect:=GetScrollBarRect;
   ThumbRect:=GetScrollThumbRect;
-  TrackHeight:=BarRect.Height;
+  TrackHeight:=GuiScrollLane(BarRect, Style.ClassicEdges).Height;
   Result:=GuiScrollOffsetFromThumbDelta(ADeltaY, TrackHeight, ThumbRect.Height, MaxScrollY);
 end;
 
@@ -1737,6 +1770,8 @@ var
   Node: TGuiVirtualItem;
   States: TGuiControlVisualStates;
   VisibleIndex: Integer;
+  Selected: Boolean;
+  Ink: TGuiColor;
 begin
   SetScrollY(FScrollY);
   States:=[gcvsNormal];
@@ -1758,28 +1793,44 @@ begin
       I:=VisibleIndexToNodeIndex(VisibleIndex);
       Node:=ReadItem(I);
       ItemRect:=GuiRect(Rect.Left, Rect.Top + (VisibleIndex * FItemHeight) - FScrollY, Rect.Width, FItemHeight);
-      if Assigned(Selection) AND NOT Assigned(FOnItemKey) then
-        PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), Selection.Contains(Node.Key))
-      else PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), IsSelected(I));
+      if Assigned(Selection) AND NOT Assigned(FOnItemKey) then Selected:=Selection.Contains(Node.Key)
+      else Selected:=IsSelected(I);
+      Ink:=GuiResolveTextColor(Style, States);
+      if Selected AND Style.ClassicEdges then
+      begin
+        ACanvas.FillRect(ItemRect, Style.FocusedBorderColor);
+        Ink:=GuiColor(255, 255, 255);
+      end else
+        PaintItemBackground(ACanvas, FullWidthRowRect(ItemRect), Selected);
       ACanvas.PushClipRect(Rect);
       try
 
       if Node.HasChildren then
       begin
         GlyphRect:=GuiRect(Rect.Left + 4 + (Node.Level * 16), ItemRect.Top + ((FItemHeight - 12) / 2), 12, 12);
-        if Node.Expanded then
-          ACanvas.DrawChevron(GuiRect(GlyphRect.Left + 2, GlyphRect.Top + 4, 8, 4), GuiResolveTextColor(Style, States))
+        if Style.ClassicEdges then
+        begin
+          GlyphRect:=GuiRect(Floor(GlyphRect.Left + 1), Floor(GlyphRect.Top + 1), 9, 9);
+          ACanvas.FillRect(GlyphRect, GuiColor(255, 255, 255));
+          ACanvas.DrawBorder(GlyphRect, 1, Style.BorderColor);
+          ACanvas.FillRect(GuiRect(GlyphRect.Left + 2, GlyphRect.Top + 4, 5, 1), Style.TextColor);
+          if NOT Node.Expanded then ACanvas.FillRect(GuiRect(GlyphRect.Left + 4, GlyphRect.Top + 2, 1, 5), Style.TextColor);
+        end
+        else if Node.Expanded then
+          ACanvas.DrawChevron(GuiRect(GlyphRect.Left + 2, GlyphRect.Top + 4, 8, 4), Ink)
         else
         begin
           ACanvas.DrawLine(GuiPoint(GlyphRect.Left + 4, GlyphRect.Top + 2),
-            GuiPoint(GlyphRect.Left + 8, GlyphRect.Top + 6), 2, GuiResolveTextColor(Style, States));
+            GuiPoint(GlyphRect.Left + 8, GlyphRect.Top + 6), 2, Ink);
           ACanvas.DrawLine(GuiPoint(GlyphRect.Left + 8, GlyphRect.Top + 6),
-            GuiPoint(GlyphRect.Left + 4, GlyphRect.Top + 10), 2, GuiResolveTextColor(Style, States));
+            GuiPoint(GlyphRect.Left + 4, GlyphRect.Top + 10), 2, Ink);
         end;
       end;
 
+      if Style.ClassicEdges AND (I = FSelectedIndex) AND Focused AND FocusVisible AND (Style.FocusWidth > 0) then
+        GuiClassicFocus(ACanvas, ItemRect, Ink);
       DrawControlText(ACanvas, Node.Text, GuiInflateRect(ItemRect, GuiBoxLTRB(22 + (Node.Level * 16), 2, 8, 2)),
-        GuiResolveTextColor(Style, States), ghtaLeft, gvtaCenter);
+        Ink, ghtaLeft, gvtaCenter);
       finally
         ACanvas.PopClipRect;
       end;
@@ -1796,7 +1847,7 @@ begin
     PaintScrollBar(ACanvas, BarRect, ThumbRect, goVertical, FDraggingScrollBar, True);
   end;
 
-  if Focused AND FocusVisible then
+  if Focused AND FocusVisible AND (NOT Style.ClassicEdges OR (FSelectedIndex < 0)) then
     GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 
@@ -1819,6 +1870,12 @@ begin
       if AEvent.Button <> gmbLeft then Exit;
       if (MaxScrollY > 0) AND GuiRectContains(GetScrollBarRect, AEvent.Position) then
       begin
+        if Style.ClassicEdges AND NOT GuiRectContains(GetScrollThumbRect, AEvent.Position) then
+        begin
+          SetScrollY(FScrollY + GuiScrollStep(GetScrollBarRect, GetScrollThumbRect, AEvent.Position, FItemHeight, GetContentRect.Height));
+          AEvent.Handled:=True;
+          Exit;
+        end;
         if NOT GuiRectContains(GetScrollThumbRect, AEvent.Position) then
           SetScrollY(FScrollY + ScrollFromThumbDelta(AEvent.Position.Y - (GetScrollThumbRect.Top + (GetScrollThumbRect.Height / 2))));
 
@@ -2098,7 +2155,8 @@ begin
       ACanvas.DrawSurface(Style.HeaderBackground, ColumnRect, Style.CornerRadius)
     else
       ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), ColumnRect, Style.CornerRadius);
-    ACanvas.FillRect(GuiRect(ColumnRect.Left + ColumnRect.Width - 1, ColumnRect.Top, 1, ColumnRect.Height), Style.BorderColor);
+    if Style.ClassicEdges then GuiDrawClassicEdge(ACanvas, ColumnRect, Pressed AND (I = FHoveredIndex))
+    else ACanvas.FillRect(GuiRect(ColumnRect.Left + ColumnRect.Width - 1, ColumnRect.Top, 1, ColumnRect.Height), Style.BorderColor);
     if (I = FResizingColumn) OR
       (Assigned(Context) AND (Context.HoveredControl = Self) AND
        (I = ResizeColumnAtPoint(Context.MousePosition))) then
@@ -2867,7 +2925,7 @@ begin
   if Assigned(FLayout) then
   begin
     if FLayout.NeedsBar(Result.Width) then Result.Height:=Max(0, Result.Height - Max(12, Style.ScrollBarSize + 6));
-    FLayout.Prepare(Result, AbsoluteBounds, Style.ScrollBarSize);
+    FLayout.Prepare(Result, AbsoluteBounds, Style.ScrollBarSize, Style.ClassicEdges);
   end;
 
   if Result.Height < 0 then
@@ -2876,6 +2934,12 @@ end;
 
 function TGuiListView.GetScrollBarRect: TGuiRect;
 begin
+  if Style.ClassicEdges then
+  begin
+    Result:=GuiScrollTrackRect(GuiInflateRect(AbsoluteBounds, GuiBox(2)), goVertical, Max(8, Style.ScrollBarSize), Max(2, Padding.Top + FHeaderHeight) - 2, 0);
+    if Assigned(FLayout) AND (FLayout.MaxScrollX > 0) then Result.Height:=Max(0, Result.Height - Style.ScrollBarSize);
+    Exit;
+  end;
   if Assigned(FLayout) AND (FLayout.MaxScrollX > 0) then
     Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize), Max(4, Padding.Top + FHeaderHeight), Style.ScrollBarSize + 5)
   else Result:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize), Max(4, Padding.Top + FHeaderHeight));
@@ -2883,7 +2947,7 @@ end;
 
 function TGuiListView.GetScrollThumbRect: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(GetScrollBarRect, GetRowsRect.Height, FRows.Count * FRowHeight, FScrollY);
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(GetScrollBarRect, Style.ClassicEdges), GetRowsRect.Height, FRows.Count * FRowHeight, FScrollY);
 end;
 
 function TGuiListView.ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
@@ -2899,7 +2963,7 @@ begin
 
   BarRect:=GetScrollBarRect;
   ThumbRect:=GetScrollThumbRect;
-  TrackHeight:=BarRect.Height;
+  TrackHeight:=GuiScrollLane(BarRect, Style.ClassicEdges).Height;
   Result:=GuiScrollOffsetFromThumbDelta(ADeltaY, TrackHeight, ThumbRect.Height, MaxScrollY);
 end;
 
@@ -3016,6 +3080,8 @@ var
   ThumbRect: TGuiRect;
   Row: TStringList;
   TextValue: String;
+  Ink: TGuiColor;
+  Selected: Boolean;
   States: TGuiControlVisualStates;
 begin
   SetScrollY(FScrollY);
@@ -3032,7 +3098,7 @@ begin
   HeaderRect:=FullWidthRowRect(GuiRect(Rect.Left, Rect.Top, Rect.Width, FHeaderHeight));
   { Attach the header to the frame, not to the padded row viewport.
     Preserve its bottom edge so row and scrollbar geometry stay aligned. }
-  HeaderRect.Top:=AbsoluteBounds.Top + 1;
+  HeaderRect.Top:=AbsoluteBounds.Top + 1 + Ord(Style.ClassicEdges);
   HeaderRect.Height:=Max(0, Rect.Top + FHeaderHeight - HeaderRect.Top);
   if FHeaderHeight <= 0 then HeaderRect.Height:=0;
   ACanvas.PushClipRect(HeaderRect);
@@ -3070,7 +3136,8 @@ begin
     else
       ColumnRect.Width:=Max(0, Min(ColumnRect.Width, HeaderRect.Left + HeaderRect.Width - ColumnLeft));
     if ColumnRect.Width <= 0 then Break;
-    if (Column < FColumns.Count - 1) AND
+    if Style.ClassicEdges then GuiDrawClassicEdge(ACanvas, ColumnRect, FPressedColumn = Column)
+    else if (Column < FColumns.Count - 1) AND
       (ColumnRect.Left + ColumnRect.Width < HeaderRect.Left + HeaderRect.Width) then
       ACanvas.FillRect(GuiRect(ColumnRect.Left + ColumnRect.Width - 1, ColumnRect.Top, 1, ColumnRect.Height), Style.BorderColor);
     if (Column = FResizingColumn) OR
@@ -3136,9 +3203,19 @@ begin
       end;
       try
 
-      PaintItemBackground(ACanvas, FullWidthRowRect(RowRect), GetRowSelected(I));
-      if (I = FSelectedIndex) AND Focused AND FocusVisible then
-        GuiPaintFocusIndicator(ACanvas, FullWidthRowRect(RowRect), Style);
+      Selected:=GetRowSelected(I);
+      Ink:=GuiResolveTextColor(Style, States);
+      if Selected AND Style.ClassicEdges then
+      begin
+        ACanvas.FillRect(FullWidthRowRect(RowRect), Style.FocusedBorderColor);
+        Ink:=GuiColor(255, 255, 255);
+      end else
+        PaintItemBackground(ACanvas, FullWidthRowRect(RowRect), Selected);
+      if (I = FSelectedIndex) AND Focused AND FocusVisible AND (Style.FocusWidth > 0) then
+      begin
+        if Style.ClassicEdges then GuiClassicFocus(ACanvas, RowRect, Ink)
+        else GuiPaintFocusIndicator(ACanvas, FullWidthRowRect(RowRect), Style);
+      end;
       ACanvas.PushClipRect(RowsRect);
       try
 
@@ -3165,7 +3242,7 @@ begin
 
         ACanvas.PushClipRect(GuiInflateRect(ColumnRect, GuiBoxLTRB(1, 1, 1, 1)));
         try
-          DrawControlText(ACanvas, TextValue, GuiInflateRect(ColumnRect, GuiBoxLTRB(8, 2, 8, 2)), GuiResolveTextColor(Style, States), ghtaLeft, gvtaCenter);
+          DrawControlText(ACanvas, TextValue, GuiInflateRect(ColumnRect, GuiBoxLTRB(8, 2, 8, 2)), Ink, ghtaLeft, gvtaCenter);
         finally
           ACanvas.PopClipRect;
         end;
@@ -3201,7 +3278,7 @@ begin
 
   DrawControlBorder(ACanvas, AbsoluteBounds, GuiResolveBorderColor(Style, States));
 
-  if Focused AND FocusVisible then
+  if Focused AND FocusVisible AND (NOT Style.ClassicEdges OR (FSelectedIndex < 0)) then
     GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 
@@ -3255,6 +3332,12 @@ begin
       end;
       if (MaxScrollY > 0) AND GuiRectContains(GetScrollBarRect, AEvent.Position) then
       begin
+        if Style.ClassicEdges AND NOT GuiRectContains(GetScrollThumbRect, AEvent.Position) then
+        begin
+          SetScrollY(FScrollY + GuiScrollStep(GetScrollBarRect, GetScrollThumbRect, AEvent.Position, FRowHeight, GetRowsRect.Height));
+          AEvent.Handled:=True;
+          Exit;
+        end;
         if NOT GuiRectContains(GetScrollThumbRect, AEvent.Position) then
           SetScrollY(FScrollY + ScrollFromThumbDelta(AEvent.Position.Y - (GetScrollThumbRect.Top + (GetScrollThumbRect.Height / 2))));
 
@@ -3497,13 +3580,18 @@ end;
 
 function TGuiCheckListBox.IndicatorSize: TGuiSize;
 begin
-  Result:=GuiSize(18,18);
+  if Style.ClassicEdges then Result:=GuiSize(13, 13) else Result:=GuiSize(18,18);
 end;
 
 procedure TGuiCheckListBox.PaintCheckIndicator(ACanvas: TGuiCanvas; const ARect: TGuiRect;
   AState: TGuiCheckBoxState; AEnabled: Boolean);
 var Color: TGuiColor;
 begin
+  if Style.ClassicEdges then
+  begin
+    GuiClassicChoice(ACanvas, ARect, False, AState = gcbChecked, AState = gcbGrayed, AEnabled, False);
+    Exit;
+  end;
   Color:=GuiMixColor(Style.BorderColor, Style.DisabledTextColor, 0.56);
   if AState<>gcbUnchecked then Color:=Style.CheckedBorderColor;
   if NOT AEnabled then Color:=Style.DisabledTextColor;
@@ -3523,8 +3611,10 @@ begin
   Size:=IndicatorSize;
   Active:=Enabled AND ItemEnabled[AIndex];
   R:=GuiRect(ARect.Left+8,ARect.Top+(ARect.Height-Size.Height)/2,Size.Width,Size.Height);
+  if Style.ClassicEdges AND FPaintingSelected then ACanvas.FillRect(ARect, Style.FocusedBorderColor);
   PaintCheckIndicator(ACanvas,R,State[AIndex],Active);
   Color:=Style.TextColor;
+  if Style.ClassicEdges AND FPaintingSelected then Color:=GuiColor(255, 255, 255);
   if NOT Active then Color:=Style.DisabledTextColor;
   DrawControlText(ACanvas,Items[AIndex],GuiInflateRect(ARect,GuiBoxLTRB(Size.Width+16,2,8,2)),Color,ghtaLeft,gvtaCenter);
 end;
@@ -4191,7 +4281,7 @@ begin
   if NOT Fresh then Fresh:=NowValue-FSearchStamp>=FTypeAheadTimeout;
   Cycle:=NOT Fresh AND ((FSearchCaseSensitive AND (FSearchPrefix=Input)) OR
     (NOT FSearchCaseSensitive AND SameText(FSearchPrefix,Input)));
-  if FDroppedDown then Current:=FHoveredIndex else Current:=FSelectedIndex;
+  if FDroppedDown then Current:=PopupHighlight else Current:=FSelectedIndex;
   if Fresh OR Cycle then
   begin
     Query:=Input;
@@ -4251,16 +4341,28 @@ begin
   inherited;
 end;
 
+function TGuiComboBox.PopupHighlight: Integer;
+begin
+  Result:=FHoveredIndex;
+  if Style.ClassicEdges AND (Result < 0) then Result:=FSelectedIndex;
+end;
+
+function TGuiComboBox.ArrowWidth: TGuiFloat;
+begin
+  if Style.ClassicEdges then Result:=Min(Max(0, AbsoluteBounds.Width - 2), 2 + Max(8, Style.ScrollBarSize))
+  else Result:=26;
+end;
+
 function TGuiComboBox.TextRect: TGuiRect;
 begin
   Result:=inherited TextRect;
-  Result.Width:=Max(0,Min(Result.Width,AbsoluteBounds.Left+AbsoluteBounds.Width-30-Result.Left));
+  Result.Width:=Max(0,Min(Result.Width,AbsoluteBounds.Left+AbsoluteBounds.Width-ArrowWidth-4-Result.Left));
 end;
 
 function TGuiComboBox.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor;
 begin
   if Editable AND GuiRectContains(AbsoluteBounds,APoint) AND
-    (APoint.X<AbsoluteBounds.Left+AbsoluteBounds.Width-26) then Result:=gmcText else Result:=gmcArrow;
+    (APoint.X<AbsoluteBounds.Left+AbsoluteBounds.Width-ArrowWidth) then Result:=gmcText else Result:=gmcArrow;
 end;
 
 function TGuiComboBox.FindText(const AText: String): Integer;
@@ -4367,10 +4469,10 @@ begin
       ClosePopup;
       if Assigned(FOnAction) then FOnAction(Self);
     end else
-    if FHoveredIndex<0 then
+    if PopupHighlight < 0 then
       ClosePopup
     else
-      AcceptItem(FHoveredIndex);
+      AcceptItem(PopupHighlight);
   end
   else if Editable then
     AcceptText
@@ -4523,6 +4625,7 @@ begin
   if NOT Assigned(Context) OR ((DropDownRect.Width > 0) AND (DropDownRect.Height > 0)) then
   begin
     FDroppedDown:=True;
+    if Style.ClassicEdges then EnsureSelectionVisible;
     FHoveredIndex:=FSelectedIndex;
     if FItems.Count = 0 then FHoveredIndex:=0;
     FKeyboardHighlight:=False;
@@ -4543,12 +4646,12 @@ end;
 
 function TGuiComboBox.PopupTrackRect: TGuiRect;
 begin
-  Result:=GuiScrollTrackRect(RowsRect, goVertical, Max(8, Style.ScrollBarSize));
+  Result:=VerticalScrollTrack(RowsRect, 1);
 end;
 
 function TGuiComboBox.PopupThumbRect: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(PopupTrackRect, GetVisibleItemCount, FItems.Count, FFirstVisible);
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(PopupTrackRect, Style.ClassicEdges), GetVisibleItemCount, FItems.Count, FFirstVisible);
 end;
 
 function TGuiComboBox.HandlePopupScroll(var AEvent: TGuiEvent): Boolean;
@@ -4568,10 +4671,18 @@ begin
   if (AEvent.Kind = gekMouseDown) AND (AEvent.Button = gmbLeft) AND
     (Limit > 0) AND GuiRectContains(Track, AEvent.Position) then
   begin
+    if Style.ClassicEdges AND NOT GuiRectContains(Thumb, AEvent.Position) then
+    begin
+      FFirstVisible:=EnsureRange(FFirstVisible + Round(GuiScrollStep(Track, Thumb, AEvent.Position, 1, GetVisibleItemCount)), 0, Limit);
+      FHoveredIndex:=-1;
+      FKeyboardHighlight:=False;
+      AEvent.Handled:=True;
+      Exit(True);
+    end;
     if NOT GuiRectContains(Thumb, AEvent.Position) then
       FFirstVisible:=EnsureRange(FFirstVisible + Round(GuiScrollOffsetFromThumbDelta(
         AEvent.Position.Y - Thumb.Top - Thumb.Height / 2,
-        Track.Height, Thumb.Height, Limit)), 0, Limit);
+        GuiScrollLane(Track, Style.ClassicEdges).Height, Thumb.Height, Limit)), 0, Limit);
     FDraggingPopupBar:=True;
     FPopupDragY:=AEvent.Position.Y;
     FPopupDragFirst:=FFirstVisible;
@@ -4580,7 +4691,7 @@ begin
   else if (AEvent.Kind = gekMouseMove) AND FDraggingPopupBar then
   begin
     FFirstVisible:=EnsureRange(FPopupDragFirst + Round(GuiScrollOffsetFromThumbDelta(
-      AEvent.Position.Y - FPopupDragY, Track.Height, Thumb.Height, Limit)), 0, Limit);
+      AEvent.Position.Y - FPopupDragY, GuiScrollLane(Track, Style.ClassicEdges).Height, Thumb.Height, Limit)), 0, Limit);
     Result:=True;
   end
   else if (AEvent.Kind = gekMouseUp) AND (AEvent.Button = gmbLeft) AND FDraggingPopupBar then
@@ -4619,6 +4730,7 @@ end;
 function TGuiComboBox.GetHighlightedIndex: Integer;
 begin
   Result:=FHoveredIndex;
+  if FDroppedDown then Result:=PopupHighlight;
   if Result >= FItems.Count then Result:=-1;
 end;
 
@@ -4682,6 +4794,7 @@ begin
   Rect:=DropDownRect;
   if (FActionCaption <> '') AND GuiRectContains(ActionRect(Rect), APoint) then Exit(FItems.Count);
   Rect:=RowsRect;
+  if Style.ClassicEdges AND (FItems.Count > GetVisibleItemCount) AND GuiRectContains(PopupTrackRect, APoint) then Exit;
   if NOT GuiRectContains(Rect, APoint) then
     Exit;
 
@@ -4695,7 +4808,18 @@ procedure TGuiComboBox.PaintSelf(ACanvas: TGuiCanvas);
 var
   Rect: TGuiRect;
   States: TGuiControlVisualStates;
-  Content: TGuiRect;
+  Content, Highlight: TGuiRect;
+  Ink: TGuiColor;
+  procedure DrawArrow;
+  var R: TGuiRect;
+  begin
+    if Style.ClassicEdges then
+    begin
+      R:=GuiRect(Rect.Left + Rect.Width - ArrowWidth, Rect.Top + 2, ArrowWidth - 2, Rect.Height - 4);
+      if (R.Width > 0) AND (R.Height > 0) then GuiClassicArrow(ACanvas, R, goVertical, True, Pressed AND DroppedDown, Enabled);
+    end else
+      ACanvas.DrawChevron(GuiRect(Rect.Left + Rect.Width - 20, Rect.Top + Rect.Height / 2 - 2, 8, 4), GuiResolveTextColor(Style, States), DroppedDown);
+  end;
 begin
   Rect:=AbsoluteBounds;
   if (Rect.Width<=0) OR (Rect.Height<=0) then Exit;
@@ -4707,7 +4831,7 @@ begin
     States:=[gcvsNormal];
     if NOT Enabled then Include(States,gcvsDisabled);
     Rect:=AbsoluteBounds;
-    ACanvas.DrawChevron(GuiRect(Rect.Left+Rect.Width-20,Rect.Top+Rect.Height/2-2,8,4),GuiResolveTextColor(Style,States), DroppedDown);
+    DrawArrow;
     Exit;
   end;
   States:=[gcvsNormal];
@@ -4726,10 +4850,33 @@ begin
   Rect:=AbsoluteBounds;
   PaintField(ACanvas, Rect, States);
 
+  if Style.ClassicEdges then
+  begin
+    Ink:=GuiResolveTextColor(Style, States);
+    Highlight:=GuiInflateRect(Rect, GuiBoxLTRB(3, 3, ArrowWidth + 1, 3));
+    if Focused AND Enabled AND NOT DroppedDown then
+    begin
+      Ink:=GuiColor(255, 255, 255);
+      ACanvas.FillRect(Highlight, Style.FocusedBorderColor);
+      if FocusVisible AND (Style.FocusWidth > 0) then GuiClassicFocus(ACanvas, Highlight, Ink);
+    end;
+    Content:=GuiInflateRect(Highlight, GuiBoxLTRB(2, 0, 2, 0));
+    if FSelectedIndex >= 0 then
+    begin
+      ACanvas.PushClipRect(Content);
+      try
+        PaintComboContent(ACanvas, FSelectedIndex, Content, Ink, True);
+      finally
+        ACanvas.PopClipRect;
+      end;
+    end;
+    DrawArrow;
+    Exit;
+  end;
   Content:=GuiInflateRect(Rect, GuiBoxLTRB(Padding.Left, Padding.Top, Max(Padding.Right, 30), Padding.Bottom));
   if FSelectedIndex >= 0 then
     PaintComboContent(ACanvas, FSelectedIndex, Content, GuiResolveTextColor(Style, States), True);
-  ACanvas.DrawChevron(GuiRect(Rect.Left + Rect.Width - 20, Rect.Top + (Rect.Height / 2) - 2, 8, 4), GuiResolveTextColor(Style, States), DroppedDown);
+  DrawArrow;
 
   if Focused AND FocusVisible then
     GuiPaintFocusIndicator(ACanvas, Rect, Style);
@@ -4803,6 +4950,7 @@ begin
       inherited PaintComboContent(ACanvas, AIndex, Line, AColor, False);
       Line.Top:=Line.Top + TitleHeight;
       DetailInk:=GuiMixColor(Style.DisabledTextColor, AColor, 0.24);
+      if Style.ClassicEdges AND (AIndex = PopupHighlight) then DetailInk:=AColor;
       if Details.Subtitle <> '' then
       begin
         Line.Top:=Line.Top + 3;
@@ -4822,6 +4970,7 @@ begin
           Badge:=GuiRect(Content.Left + Content.Width - BadgeWidth, Round(Content.Top + (Content.Height - BadgeHeight) / 2), BadgeWidth, BadgeHeight);
         BadgeFill:=GuiMixColor(Style.BackgroundColor, Details.BadgeColor, 0.23);
         BadgeInk:=GuiMixColor(Details.BadgeColor, AColor, 0.72);
+        if Style.ClassicEdges then BadgeInk:=Style.TextColor;
         ACanvas.FillRoundedRect(Badge, 4, BadgeFill);
         ACanvas.DrawRoundedBorder(Badge, 4, 1, GuiMixColor(BadgeFill, Details.BadgeColor, 0.5));
         ACanvas.PushClipRect(Badge);
@@ -4853,7 +5002,8 @@ var
   DropRect: TGuiRect;
   ItemsRect: TGuiRect;
   ItemRect, TextRect, Footer: TGuiRect;
-  I,Rows: Integer;
+  I, Rows, Hot: Integer;
+  Ink: TGuiColor;
 begin
   if FDroppedDown then
   begin
@@ -4864,27 +5014,53 @@ begin
   begin
     NormalizePopupScroll;
     Rows:=GetVisibleItemCount;
-    PaintPopupShadow(ACanvas, DropRect);
-    ACanvas.DrawSurface(Style.Background, DropRect, Style.CornerRadius);
-    DrawControlBorder(ACanvas, DropRect, Style.BorderColor);
+    Hot:=PopupHighlight;
+    if Style.ClassicEdges then
+    begin
+      ACanvas.FillRect(DropRect, Style.BackgroundColor);
+      ACanvas.DrawBorder(DropRect, 1, Style.TextColor);
+    end else
+    begin
+      PaintPopupShadow(ACanvas, DropRect);
+      ACanvas.DrawSurface(Style.Background, DropRect, Style.CornerRadius);
+      DrawControlBorder(ACanvas, DropRect, Style.BorderColor);
+    end;
     ItemsRect:=GuiInflateRect(RowsRect, GuiBox(1));
     ACanvas.PushClipRect(ItemsRect);
     try
       for I:=FFirstVisible to Min(FItems.Count - 1, FFirstVisible + Rows - 1) do
       begin
         ItemRect:=GuiRect(ItemsRect.Left, DropRect.Top + ((I - FFirstVisible) * FItemHeight), ItemsRect.Width, FItemHeight);
-        PaintItemBackground(ACanvas, ItemRect, I = FSelectedIndex);
-        if (I=FHoveredIndex) AND (I<>FSelectedIndex) then
-          ACanvas.DrawSurface(Style.HoverBackground,ItemRect,0);
-        if (I=FHoveredIndex) AND FKeyboardHighlight then
-          GuiPaintFocusIndicator(ACanvas,ItemRect,Style);
-
+        Ink:=Style.TextColor;
+        if Style.ClassicEdges then
+        begin
+          if I = Hot then
+          begin
+            Ink:=GuiColor(255, 255, 255);
+            ACanvas.FillRect(ItemRect, Style.FocusedBorderColor);
+            if FKeyboardHighlight AND (Style.FocusWidth > 0) then
+            begin
+              TextRect:=GuiInflateRect(ItemRect, GuiBox(1));
+              if FItems.Count > Rows then TextRect.Width:=Max(0, PopupTrackRect.Left - TextRect.Left - 1);
+              GuiClassicFocus(ACanvas, TextRect, Ink);
+            end;
+          end;
+        end else
+        begin
+          PaintItemBackground(ACanvas, ItemRect, I = FSelectedIndex);
+          if (I=FHoveredIndex) AND (I<>FSelectedIndex) then
+            ACanvas.DrawSurface(Style.HoverBackground,ItemRect,0);
+          if (I=FHoveredIndex) AND FKeyboardHighlight then
+            GuiPaintFocusIndicator(ACanvas,ItemRect,Style);
+        end;
         TextRect:=ItemRect;
         if FItems.Count > Rows then
           TextRect.Width:=Max(0, PopupTrackRect.Left - 4 - TextRect.Left);
         ACanvas.PushClipRect(TextRect);
         try
-          PaintComboContent(ACanvas, I, GuiInflateRect(TextRect, GuiBoxLTRB(8, 2, 8, 2)), Style.TextColor, False);
+          if Style.ClassicEdges then TextRect:=GuiInflateRect(TextRect, GuiBoxLTRB(4, 1, 4, 1))
+          else TextRect:=GuiInflateRect(TextRect, GuiBoxLTRB(8, 2, 8, 2));
+          PaintComboContent(ACanvas, I, TextRect, Ink, False);
         finally
           ACanvas.PopClipRect;
         end;
@@ -4897,13 +5073,20 @@ begin
     begin
       ACanvas.PushClipRect(Footer);
       try
-        if FHoveredIndex = FItems.Count then
+        Ink:=Style.TextColor;
+        if Style.ClassicEdges AND (Hot = FItems.Count) then
+        begin
+          Ink:=GuiColor(255, 255, 255);
+          ACanvas.FillRect(Footer, Style.FocusedBorderColor);
+          if FKeyboardHighlight AND (Style.FocusWidth > 0) then GuiClassicFocus(ACanvas, GuiInflateRect(Footer, GuiBox(1)), Ink);
+        end
+        else if FHoveredIndex = FItems.Count then
         begin
           ACanvas.DrawSurface(Style.HoverBackground, Footer, Style.CornerRadius);
           if FKeyboardHighlight then GuiPaintFocusIndicator(ACanvas, Footer, Style);
         end;
         ACanvas.FillRect(GuiRect(Footer.Left + 6, Footer.Top, Max(0, Footer.Width - 12), 1), Style.BorderColor);
-        DrawControlText(ACanvas, FActionCaption, Footer, Style.TextColor, ghtaCenter, gvtaCenter);
+        DrawControlText(ACanvas, FActionCaption, Footer, Ink, ghtaCenter, gvtaCenter);
       finally
         ACanvas.PopClipRect;
       end;
@@ -4993,7 +5176,7 @@ begin
       Exit;
     end;
     if (AEvent.Kind=gekMouseDown) AND (AEvent.Button=gmbLeft) AND GuiRectContains(AbsoluteBounds,AEvent.Position) AND
-      (AEvent.Position.X<AbsoluteBounds.Left+AbsoluteBounds.Width-26) then
+      (AEvent.Position.X<AbsoluteBounds.Left+AbsoluteBounds.Width-ArrowWidth) then
     begin
       ClosePopup;
       FEditingPointer:=True;
@@ -5120,14 +5303,14 @@ begin
         $40000052:
         begin
           AEvent.Handled:=True;
-          if FDroppedDown then MoveHighlight(FHoveredIndex-1)
+          if FDroppedDown then MoveHighlight(PopupHighlight-1)
           else if FItems.Count>0 then SelectedIndex:=Max(0,FSelectedIndex - 1);
         end;
 
         $40000051:
         begin
           AEvent.Handled:=True;
-          if FDroppedDown then MoveHighlight(FHoveredIndex+1) else SelectedIndex:=FSelectedIndex + 1;
+          if FDroppedDown then MoveHighlight(PopupHighlight+1) else SelectedIndex:=FSelectedIndex + 1;
         end;
         $4000004A:
         begin
@@ -5144,7 +5327,7 @@ begin
           AEvent.Handled:=True;
           Index:=Max(1,GetVisibleItemCount);
           if AEvent.KeyCode=$4000004B then Index:=-Index;
-          if FDroppedDown then MoveHighlight(FHoveredIndex+Index)
+          if FDroppedDown then MoveHighlight(PopupHighlight+Index)
           else SelectedIndex:=Max(0,FSelectedIndex+Index);
         end;
         $4000003D:

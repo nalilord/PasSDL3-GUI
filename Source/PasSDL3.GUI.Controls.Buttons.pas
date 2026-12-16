@@ -53,6 +53,7 @@ type
     FRepeatDelay,FRepeatInterval: Cardinal;
     FRepeatStamp: UInt64;
     FButtonSource: Integer;
+    FHoldTimerCancelled: Boolean;
     FIcon: TGuiDrawable;
     FIconPlacement: TGuiIconPlacement;
     FIconTextSpacing: TGuiFloat;
@@ -67,6 +68,7 @@ type
     function AnimationTime: UInt64; virtual;
     function SupportsAutoRepeat: Boolean; virtual;
     function VisualStates: TGuiControlVisualStates; virtual;
+    procedure PaintClassicChoice(ACanvas: TGuiCanvas; const R: TGuiRect; ARadio, AChecked, AMixed: Boolean);
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
@@ -277,6 +279,8 @@ type
 
 implementation
 
+uses PasSDL3.GUI.Classic;
+
 function TGuiButton.GetAction: TGuiAction;
 begin
   if Assigned(FActionLink) then Result:=FActionLink.Action else Result:=nil;
@@ -369,7 +373,7 @@ var
 begin
   SavedRadius:=Style.CornerRadius;
   CurrentStyle:=Style;
-  CurrentStyle.CornerRadius:=EffectiveRadius;
+  if NOT CurrentStyle.ClassicEdges then CurrentStyle.CornerRadius:=EffectiveRadius;
   Style:=CurrentStyle;
   try
     inherited;
@@ -653,8 +657,9 @@ begin
     ACanvas.PushClipRect(Cell);
     try
       { Clip the common silhouette so only the two outer ends have rounded corners. }
-      PaintButtonFace(ACanvas, R, States);
-      if (Cell.Left > R.Left) AND (LineWidth > 0) then
+      if Style.ClassicEdges then PaintButtonFace(ACanvas, Cell, States)
+      else PaintButtonFace(ACanvas, R, States);
+      if NOT Style.ClassicEdges AND (Cell.Left > R.Left) AND (LineWidth > 0) then
       begin
         Divider:=GuiResolveBorderColor(Style, States);
         if Selected[I - 1] then Divider:=GuiResolveBorderColor(Style, SegmentStates(I - 1));
@@ -801,6 +806,7 @@ end;
 procedure TGuiButton.CancelButtonHold;
 begin
   FButtonSource:=0;
+  FHoldTimerCancelled:=False;
   FRepeatWaiting:=False;
   FHoldNotified:=False;
   Pressed:=False;
@@ -862,6 +868,7 @@ begin
       CancelButtonHold;
       Exit;
     end;
+  if FHoldTimerCancelled then Exit;
   NowValue:=AnimationTime;
   if NowValue<FRepeatStamp then
   begin
@@ -906,8 +913,17 @@ begin
     inherited;
     Exit;
   end;
-  if (FButtonSource=1) AND ((AEvent.Kind=gekMouseLeave) OR
-    ((AEvent.Kind=gekMouseMove) AND NOT GuiRectContains(AbsoluteBounds,AEvent.Position))) then CancelButtonHold;
+  if (FButtonSource = 1) AND (AEvent.Kind IN [gekMouseEnter, gekMouseLeave, gekMouseMove]) then
+  begin
+    { Leaving stops timed actions for this press. Capture still allows a click on return. }
+    if Assigned(Context) AND (Context.PressedControl <> Self) then CancelButtonHold
+    else
+    begin
+      Pressed:=(AEvent.Kind <> gekMouseLeave) AND GuiRectContains(AbsoluteBounds, AEvent.Position) AND
+        (NOT Assigned(Context) OR (Context.HoveredControl = Self));
+      if NOT Pressed then FHoldTimerCancelled:=True;
+    end;
+  end;
   Source:=0;
   if AEvent.Kind IN [gekMouseDown,gekMouseUp] then
   begin
@@ -929,6 +945,7 @@ begin
         Exit;
       end;
       FButtonSource:=Source;
+      FHoldTimerCancelled:=False;
       FRepeatWaiting:=True;
       FRepeatStamp:=AnimationTime;
       Pressed:=True;
@@ -968,7 +985,19 @@ begin
     GuiPaintFocusIndicator(ACanvas, Rect, Style);
 
   ContentRect:=GuiInflateRect(Rect, Padding);
+  if Style.ClassicEdges AND (gcvsPressed IN States) then
+  begin
+    ContentRect.Left:=ContentRect.Left + 1;
+    ContentRect.Top:=ContentRect.Top + 1;
+  end;
   TextRect:=ContentRect;
+  if Style.ClassicEdges AND (gcvsDisabled IN States) AND (Icon.Kind = gdkNone) then
+  begin
+    TextRect.Left:=TextRect.Left + 1;
+    TextRect.Top:=TextRect.Top + 1;
+    DrawControlText(ACanvas, Caption, TextRect, GuiColor(255, 255, 255), TextHorizontalAlign, TextVerticalAlign);
+    TextRect:=ContentRect;
+  end;
 
   if Icon.Kind <> gdkNone then
   begin
@@ -1245,6 +1274,48 @@ begin
   if Assigned(FOnGetNextState) then FOnGetNextState(Self,Result);
 end;
 
+procedure TGuiButton.PaintClassicChoice(ACanvas: TGuiCanvas; const R: TGuiRect; ARadio, AChecked, AMixed: Boolean);
+var
+  Mark, TextRect, Focus: TGuiRect;
+  Ink: TGuiColor;
+  Size: TGuiSize;
+  PreviousFont: String;
+begin
+  Mark:=R;
+  Mark.Left:=R.Left + 4;
+  GuiClassicChoice(ACanvas, Mark, ARadio, AChecked, AMixed, Enabled, Pressed);
+  if Caption = '' then Exit;
+  TextRect:=GuiInflateRect(R, Padding);
+  Ink:=Style.TextColor;
+  if NOT Enabled then
+  begin
+    Ink:=GuiColor(128, 128, 128);
+    DrawControlText(ACanvas, Caption, GuiRect(TextRect.Left + 1, TextRect.Top + 1, TextRect.Width, TextRect.Height),
+      GuiColor(255, 255, 255), TextHorizontalAlign, TextVerticalAlign);
+  end;
+  DrawControlText(ACanvas, Caption, TextRect, Ink, TextHorizontalAlign, TextVerticalAlign);
+  if NOT (Focused AND FocusVisible) OR (Style.FocusWidth <= 0) then Exit;
+  PreviousFont:=ACanvas.FontName;
+  try
+    ACanvas.FontName:=FontName;
+    Size:=ACanvas.MeasureText(Caption);
+  finally
+    ACanvas.FontName:=PreviousFont;
+  end;
+  Focus:=TextRect;
+  Focus.Width:=Min(Size.Width, TextRect.Width);
+  Focus.Height:=Min(Size.Height, TextRect.Height);
+  case TextHorizontalAlign of
+    ghtaCenter: Focus.Left:=Focus.Left + Floor((TextRect.Width - Focus.Width) / 2);
+    ghtaRight: Focus.Left:=Focus.Left + TextRect.Width - Focus.Width;
+  end;
+  case TextVerticalAlign of
+    gvtaCenter: Focus.Top:=Focus.Top + Floor((TextRect.Height - Focus.Height) / 2);
+    gvtaBottom: Focus.Top:=Focus.Top + TextRect.Height - Focus.Height;
+  end;
+  GuiClassicFocus(ACanvas, GuiInflateRect(Focus, GuiBox(-1)), Ink);
+end;
+
 procedure TGuiCheckBox.PaintSelf(ACanvas: TGuiCanvas);
 var
   Rect: TGuiRect;
@@ -1272,6 +1343,11 @@ begin
   if (Rect.Width<=0) OR (Rect.Height<=0) then Exit;
   ACanvas.PushClipRect(Rect);
   try
+  if Style.ClassicEdges then
+  begin
+    PaintClassicChoice(ACanvas, Rect, False, Checked, State = gcbGrayed);
+    Exit;
+  end;
   BoxRect:=GuiRect(Rect.Left + 4, Rect.Top + ((Rect.Height - 18) / 2), 18, 18);
   ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), BoxRect, Style.CornerRadius);
   DrawControlBorder(ACanvas, BoxRect, GuiResolveBorderColor(Style, States));
@@ -1611,6 +1687,11 @@ begin
   if (Rect.Width<=0) OR (Rect.Height<=0) then Exit;
   ACanvas.PushClipRect(Rect);
   try
+  if Style.ClassicEdges then
+  begin
+    PaintClassicChoice(ACanvas, Rect, True, Checked, False);
+    Exit;
+  end;
   OuterRect:=GuiRect(Rect.Left + 4, Rect.Top + ((Rect.Height - 18) / 2), 18, 18);
   ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), OuterRect, 9);
   ACanvas.DrawRoundedBorder(OuterRect, 9, Style.BorderWidth, GuiResolveBorderColor(Style, States));

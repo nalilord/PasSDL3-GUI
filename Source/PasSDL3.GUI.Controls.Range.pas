@@ -197,6 +197,7 @@ type
     FValue: TGuiFloat;
     FPageSize: TGuiFloat;
     FDragOffset: TGuiFloat;
+    FDraggingThumb: Boolean;
     FOrientation: TGuiOrientation;
     FOnChange: TGuiNotifyEvent;
     procedure SetMinValue(AValue: TGuiFloat);
@@ -459,6 +460,12 @@ var
   Halo: TGuiColor;
   Radius: TGuiFloat;
 begin
+  if AStyle.ClassicEdges then
+  begin
+    ACanvas.FillRect(ARect, AStyle.BackgroundColor);
+    GuiDrawClassicEdge(ACanvas, ARect, False);
+    Exit;
+  end;
   Face:=GuiResolveBackgroundDrawable(AStyle, AStates);
   Radius:=ARect.Width / 2;
   if (Face.Kind = gdkBrush) AND (Face.Brush.Kind = gbkColor) AND (Face.Brush.Color.A > 0) AND
@@ -512,6 +519,7 @@ begin
     Fill:=GuiRect(Track.Left, Thumb.Top + (Thumb.Height / 2), Track.Width, Track.Top + Track.Height - Thumb.Top - (Thumb.Height / 2));
 
   ACanvas.FillRoundedRect(Track, Style.CornerRadius, Style.BorderColor);
+  if Style.ClassicEdges then GuiDrawClassicEdge(ACanvas, Track, True);
   if Style.SliderShowFill then
   begin
     if Enabled then ACanvas.DrawSurface(Style.Thumb, Fill, Style.CornerRadius)
@@ -1387,7 +1395,7 @@ var
   Ratio: TGuiFloat;
   ThumbSize: TGuiFloat;
 begin
-  Track:=TrackRect;
+  Track:=GuiScrollLane(TrackRect, Style.ClassicEdges, FOrientation);
   Range:=FMaxValue - FMinValue;
   Ratio:=0;
   if Range > 0 then
@@ -1429,7 +1437,7 @@ var
   Ratio: TGuiFloat;
   Travel: TGuiFloat;
 begin
-  Track:=TrackRect;
+  Track:=GuiScrollLane(TrackRect, Style.ClassicEdges, FOrientation);
   Thumb:=ThumbRect;
 
   if FOrientation = goHorizontal then
@@ -1481,6 +1489,7 @@ begin
   if NOT ((Style.Background.Kind = gdkBrush) AND (Style.Background.Brush.Kind = gbkColor)) then
     ACanvas.DrawSurface(Style.Background, AbsoluteBounds, Style.CornerRadius);
   PaintScrollBar(ACanvas, Track, Thumb, FOrientation, Pressed);
+  if Style.ClassicEdges then Exit;
 
   if Focused AND FocusVisible then
     GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
@@ -1492,12 +1501,22 @@ var
   Thumb: TGuiRect;
 begin
   inherited HandleEvent(AEvent);
+  if AEvent.Kind IN [gekMouseUp, gekCancel, gekBlur] then FDraggingThumb:=False;
+  if NOT Enabled then Exit;
 
   case AEvent.Kind of
     gekMouseDown:
     begin
       if AEvent.Button <> gmbLeft then Exit;
       Thumb:=ThumbRect;
+      if Style.ClassicEdges AND NOT GuiRectContains(Thumb, AEvent.Position) then
+      begin
+        if NOT GuiRectContains(TrackRect, AEvent.Position) then Exit;
+        AEvent.Handled:=True;
+        SetValue(FValue + GuiScrollStep(TrackRect, Thumb, AEvent.Position, 1, Max(1, FPageSize), FOrientation));
+        Exit;
+      end;
+      FDraggingThumb:=True;
       if FOrientation = goHorizontal then
       begin
         FDragOffset:=Thumb.Width / 2;
@@ -1513,7 +1532,7 @@ begin
 
     gekMouseMove:
     begin
-      if Pressed then
+      if Pressed AND FDraggingThumb then
       begin
         SetValueFromPoint(AEvent.Position);
         AEvent.Handled:=True;

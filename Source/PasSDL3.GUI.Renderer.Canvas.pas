@@ -54,7 +54,8 @@ type
 
   TGuiCanvas = class
   private
-    FUploads: TGuiPixelImage;
+    FUploads, FDither: TGuiPixelImage;
+    FDitherLight, FDitherDark: TGuiColor;
     FFontName: String;
     FFrameStats: TGuiFrameStats;
     procedure DrawNineSlice(const ADrawable: TGuiDrawable; const ARect: TGuiRect);
@@ -71,6 +72,7 @@ type
     property FrameStats: TGuiFrameStats read FFrameStats write FFrameStats;
     property FontName: String read FFontName write FFontName;
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); virtual; abstract;
+    procedure FillDither(const R: TGuiRect; const ALight, ADark: TGuiColor);
     procedure FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor); virtual;
     procedure FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor); virtual;
     procedure DrawBorder(const ARect: TGuiRect; ABorderWidth: TGuiFloat; const AColor: TGuiColor); virtual; abstract;
@@ -130,6 +132,7 @@ end;
 destructor TGuiCanvas.Destroy;
 var Image: TGuiPixelImage;
 begin
+  FDither.Free;
   while Assigned(FUploads) do
   begin
     Image:=FUploads;
@@ -140,6 +143,45 @@ begin
     Image.FNext:=nil;
   end;
   inherited;
+end;
+
+procedure TGuiCanvas.FillDither(const R: TGuiRect; const ALight, ADark: TGuiColor);
+const Tile = 64;
+var
+  Pixels: TGuiPixels;
+  X, Y, I: Integer;
+begin
+  if (R.Width <= 0) OR (R.Height <= 0) then Exit;
+  { Cache one even-sized tile per canvas. Keep its pixels at logical size
+    and clip the last tile instead of resampling the pattern. }
+  if NOT CompareMem(@FDitherLight, @ALight, SizeOf(TGuiColor)) OR
+    NOT CompareMem(@FDitherDark, @ADark, SizeOf(TGuiColor)) then
+  begin
+    FreeAndNil(FDither);
+    FDitherLight:=ALight;
+    FDitherDark:=ADark;
+    SetLength(Pixels, Tile * Tile);
+    for I:=0 to High(Pixels) do
+      if Odd(I + I DIV Tile) then Pixels[I]:=ALight else Pixels[I]:=ADark;
+    FDither:=UploadPixels(Tile, Tile, Pixels);
+  end;
+  PushClipRect(R);
+  try
+    if Assigned(FDither) then
+    begin
+      for Y:=0 to Ceil(R.Height / Tile) - 1 do
+        for X:=0 to Ceil(R.Width / Tile) - 1 do
+          FDither.Draw(GuiRect(R.Left + X * Tile, R.Top + Y * Tile, Tile, Tile));
+    end else
+    begin
+      FillRect(R, ALight);
+      for Y:=0 to Ceil(R.Height) - 1 do
+        for X:=0 to (Ceil(R.Width) - 1) DIV 2 do
+          FillRect(GuiRect(R.Left + X * 2 + Ord(Odd(Y)), R.Top + Y, 1, 1), ADark);
+    end;
+  finally
+    PopClipRect;
+  end;
 end;
 
 function TGuiCanvas.ReadTexture(ATexture: TGuiTexture; out AWidth, AHeight: Integer; out APixels: TGuiPixels): Boolean;

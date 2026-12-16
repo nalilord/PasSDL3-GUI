@@ -54,6 +54,7 @@ type
   private
     FOnDesktopFloat: TGuiDesktopFloatEvent;
   protected
+    FPressPosition: TGuiPoint;
     function GetRoot: TGuiControl; virtual; abstract;
     function GetModalControl: TGuiControl; virtual; abstract;
     function GetHoveredControl: TGuiControl; virtual; abstract;
@@ -79,6 +80,7 @@ type
     property FocusedControl: TGuiControl read GetFocusedControl;
     property PressedControl: TGuiControl read GetPressedControl;
     property MousePosition: TGuiPoint read GetMousePosition;
+    property PressPosition: TGuiPoint read FPressPosition;
   end;
 
   TGuiLayoutState = record
@@ -241,6 +243,7 @@ type
     procedure PaintScrollBar(ACanvas: TGuiCanvas; const ATrack, AThumb: TGuiRect;
       AOrientation: TGuiOrientation; ADragging: Boolean; AOverlay: Boolean = False);
     function FullWidthRowRect(const ARect: TGuiRect): TGuiRect;
+    function VerticalScrollTrack(const R: TGuiRect; AInset: TGuiFloat = 2): TGuiRect;
     function ScrollContentRect(AScrolls: Boolean): TGuiRect;
     procedure CompleteArrange;
   public
@@ -351,12 +354,18 @@ function GuiScrollThumbLength(AViewportLength, AContentLength, ATrackLength, AMi
 function GuiScrollOffsetFromThumbDelta(ADelta, ATrackLength, AThumbLength, AMaxScroll: TGuiFloat): TGuiFloat;
 function GuiScrollTrackRect(const ABounds: TGuiRect; AOrientation: TGuiOrientation;
   ASize: TGuiFloat; AStartInset: TGuiFloat = 4; AEndInset: TGuiFloat = 4): TGuiRect;
+function GuiScrollLane(const ATrack: TGuiRect; AClassic: Boolean; AOrientation: TGuiOrientation = goVertical): TGuiRect;
+function GuiScrollStep(const ATrack, AThumb: TGuiRect; const P: TGuiPoint; ALine, APage: TGuiFloat;
+  AOrientation: TGuiOrientation = goVertical): TGuiFloat;
 function GuiVerticalScrollThumbRect(const ATrack: TGuiRect;
   AViewport, AContent, AOffset: TGuiFloat): TGuiRect;
 procedure GuiClampControlBounds(AControl: TGuiControl; var ABounds: TGuiRect);
+procedure GuiDrawClassicEdge(ACanvas: TGuiCanvas; const ARect: TGuiRect; ASunken: Boolean);
 procedure GuiPaintFocusIndicator(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStyle: TGuiStyle);
 
 implementation
+
+uses PasSDL3.GUI.Classic;
 
 constructor TGuiControlRef.Create(AControl: TGuiControl);
 begin
@@ -501,6 +510,46 @@ begin
   end;
 end;
 
+function GuiScrollLane(const ATrack: TGuiRect; AClassic: Boolean; AOrientation: TGuiOrientation): TGuiRect;
+var Size: TGuiFloat;
+begin
+  Result:=ATrack;
+  if NOT AClassic then Exit;
+  { Keep a draggable channel even on a short scrollbar. }
+  if AOrientation = goVertical then
+  begin
+    Size:=Min(ATrack.Width, Floor((ATrack.Height - 12) / 2));
+    if Size >= 9 then Result:=GuiInflateRect(ATrack, GuiBoxLTRB(0, Size, 0, Size));
+  end else
+  begin
+    Size:=Min(ATrack.Height, Floor((ATrack.Width - 12) / 2));
+    if Size >= 9 then Result:=GuiInflateRect(ATrack, GuiBoxLTRB(Size, 0, Size, 0));
+  end;
+end;
+
+function ScrollEnd(const ALane: TGuiRect; const P: TGuiPoint; AOrientation: TGuiOrientation): Integer;
+begin
+  Result:=0;
+  if AOrientation = goVertical then
+  begin
+    if P.Y < ALane.Top then Result:=-1
+    else if P.Y >= ALane.Top + ALane.Height then Result:=1;
+  end else
+  begin
+    if P.X < ALane.Left then Result:=-1
+    else if P.X >= ALane.Left + ALane.Width then Result:=1;
+  end;
+end;
+
+function GuiScrollStep(const ATrack, AThumb: TGuiRect; const P: TGuiPoint; ALine, APage: TGuiFloat;
+  AOrientation: TGuiOrientation): TGuiFloat;
+var Direction: Integer;
+begin
+  Direction:=ScrollEnd(GuiScrollLane(ATrack, True, AOrientation), P, AOrientation);
+  if Direction <> 0 then Result:=Direction * ALine
+  else Result:=ScrollEnd(AThumb, P, AOrientation) * APage;
+end;
+
 function GuiVerticalScrollThumbRect(const ATrack: TGuiRect;
   AViewport, AContent, AOffset: TGuiFloat): TGuiRect;
 var Travel: TGuiFloat;
@@ -512,14 +561,22 @@ begin
   Result.Top:=Result.Top + Travel * EnsureRange(AOffset / (AContent - AViewport), 0, 1);
 end;
 
+function TGuiControl.VerticalScrollTrack(const R: TGuiRect; AInset: TGuiFloat): TGuiRect;
+begin
+  if Style.ClassicEdges then
+    Result:=GuiScrollTrackRect(GuiInflateRect(R, GuiBox(AInset)), goVertical, Max(8, Style.ScrollBarSize), 0, 0)
+  else Result:=GuiScrollTrackRect(R, goVertical, Max(8, Style.ScrollBarSize));
+end;
+
 function TGuiControl.ScrollContentRect(AScrolls: Boolean): TGuiRect;
 var Track: TGuiRect;
 begin
   Result:=GuiInflateRect(AbsoluteBounds, Padding);
   if AScrolls then
   begin
-    Track:=GuiScrollTrackRect(AbsoluteBounds, goVertical, Max(8, Style.ScrollBarSize));
-    Result.Width:=Max(0, Min(Result.Width, Track.Left - 4 - Result.Left));
+    Track:=VerticalScrollTrack(AbsoluteBounds);
+    if Style.ClassicEdges then Result.Width:=Max(0, Min(Result.Width, Track.Left - Result.Left))
+    else Result.Width:=Max(0, Min(Result.Width, Track.Left - 4 - Result.Left));
   end;
 end;
 
@@ -572,6 +629,11 @@ begin
     ABounds.Height:=AControl.MaxHeight;
 end;
 
+procedure GuiDrawClassicEdge(ACanvas: TGuiCanvas; const ARect: TGuiRect; ASunken: Boolean);
+begin
+  PasSDL3.GUI.Classic.GuiDrawClassicEdge(ACanvas, ARect, ASunken);
+end;
+
 procedure GuiPaintFocusIndicator(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStyle: TGuiStyle);
 var
   Rect: TGuiRect;
@@ -579,6 +641,11 @@ var
 begin
   if AStyle.FocusWidth <= 0 then Exit;
   Rect:=GuiInflateRect(ARect, GuiBox(2));
+  if AStyle.ClassicEdges then
+  begin
+    GuiClassicFocus(ACanvas, GuiInflateRect(ARect, GuiBox(4)), AStyle.TextColor);
+    Exit;
+  end;
   Halo:=AStyle.FocusedBorderColor;
   Halo.A:=Round(Halo.A * EnsureRange(AStyle.FocusHaloStrength, 0.0, 1.0));
   if Halo.A > 0 then
@@ -589,7 +656,8 @@ end;
 
 function TGuiControl.FullWidthRowRect(const ARect: TGuiRect): TGuiRect;
 begin
-  Result:=GuiRect(AbsoluteBounds.Left + 1, ARect.Top, Max(0, AbsoluteBounds.Width - 2), ARect.Height);
+  if Style.ClassicEdges then Result:=GuiRect(AbsoluteBounds.Left + 2, ARect.Top, Max(0, AbsoluteBounds.Width - 4), ARect.Height)
+  else Result:=GuiRect(AbsoluteBounds.Left + 1, ARect.Top, Max(0, AbsoluteBounds.Width - 2), ARect.Height);
 end;
 
 procedure TGuiControl.PaintButtonFace(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
@@ -599,8 +667,13 @@ var
   Line: TGuiColor;
 begin
   Face:=GuiResolveBackgroundDrawable(Style, AStates);
-  ACanvas.DrawSurface(Face, ARect, Style.CornerRadius);
-  DrawControlBorder(ACanvas, ARect, GuiResolveBorderColor(Style, AStates));
+  if Style.ClassicEdges AND (gcvsChecked IN AStates) AND NOT (gcvsPressed IN AStates) then
+    ACanvas.FillDither(ARect, Style.ScrollTrackColor, Style.ScrollThumbColor)
+  else ACanvas.DrawSurface(Face, ARect, Style.CornerRadius);
+  if Style.ClassicEdges AND ((gcvsPressed IN AStates) OR (gcvsChecked IN AStates)) AND
+    (BorderWidth <> 0) AND (Style.BorderWidth > 0) AND (GuiResolveBorderColor(Style, AStates).A > 0) then
+    GuiDrawClassicEdge(ACanvas, ARect, True)
+  else DrawControlBorder(ACanvas, ARect, GuiResolveBorderColor(Style, AStates));
   { Keep the light inside the silhouette. Texture and nine-slice skins
     provide their own edges, as do flat or transparent buttons. }
   if (Face.Kind <> gdkLinearGradient) OR (gcvsDisabled IN AStates) OR (ARect.Height < 8) then Exit;
@@ -680,8 +753,22 @@ var
   Color, TrackColor: TGuiColor;
   Hot: Boolean;
   Thickness, Radius: TGuiFloat;
+  PressedEnd: Integer;
 begin
   if (ATrack.Width <= 0) OR (ATrack.Height <= 0) then Exit;
+  if Style.ClassicEdges then
+  begin
+    Rail:=GuiScrollLane(ATrack, True, AOrientation);
+    PressedEnd:=0;
+    if Enabled AND Assigned(FContext) AND (FContext.PressedControl = Self) AND
+      GuiRectContains(ATrack, FContext.PressPosition) AND GuiRectContains(ATrack, FContext.MousePosition) then
+    begin
+      PressedEnd:=ScrollEnd(Rail, FContext.PressPosition, AOrientation);
+      if PressedEnd <> ScrollEnd(Rail, FContext.MousePosition, AOrientation) then PressedEnd:=0;
+    end;
+    GuiClassicScrollBar(ACanvas, ATrack, Rail, AThumb, AOrientation, Style, Enabled, PressedEnd);
+    Exit;
+  end;
   Hot:=Enabled AND Assigned(FContext) AND (FContext.HoveredControl = Self) AND
     GuiRectContains(ATrack, FContext.MousePosition);
   Thickness:=6;
@@ -1270,7 +1357,8 @@ begin
   if Width <= 0 then
     Exit;
 
-  ACanvas.DrawRoundedBorder(ARect, Style.CornerRadius, Width, AColor);
+  if Style.ClassicEdges then GuiDrawClassicEdge(ACanvas, ARect, Style.Sunken)
+  else ACanvas.DrawRoundedBorder(ARect, Style.CornerRadius, Width, AColor);
 end;
 
 procedure TGuiControl.HandleEvent(var AEvent: TGuiEvent);

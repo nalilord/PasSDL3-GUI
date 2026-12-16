@@ -23,6 +23,7 @@ type
     TOrder = array of Integer;
   private
     FData: TColumnArray;
+    FClassic: Boolean;
     FOrder, FShown: TOrder;
     FCount, FShownCount, FFrozenColumns, FFrozenRows: Integer;
     FTotal, FFrozenWidth, FScrollX, FMaxScrollX: TGuiFloat;
@@ -54,7 +55,7 @@ type
     procedure Move(AIndex, APosition: Integer);
     function Save: String;
     procedure Restore(const AText: String);
-    procedure Prepare(const AView, ABounds: TGuiRect; ABarSize: TGuiFloat);
+    procedure Prepare(const AView, ABounds: TGuiRect; ABarSize: TGuiFloat; AClassic: Boolean = False);
     function NeedsBar(AWidth: TGuiFloat): Boolean;
     function Cell(AIndex: Integer; ATop, AHeight: TGuiFloat): TGuiRect;
     function Clip(AIndex: Integer; const ARect: TGuiRect): TGuiRect;
@@ -363,18 +364,22 @@ end;
 
 procedure TGuiColumnLayout.UpdateThumb;
 var Size: TGuiFloat;
+    Lane: TGuiRect;
 begin
-  Size:=GuiScrollThumbLength(FView.Width - FFrozenWidth, FTotal - FFrozenWidth, FTrack.Width, 24);
-  FThumb:=GuiRect(FTrack.Left, FTrack.Top, Size, FTrack.Height);
-  if FMaxScrollX > 0 then FThumb.Left:=FThumb.Left + FScrollX / FMaxScrollX * (FTrack.Width - Size);
+  Lane:=GuiScrollLane(FTrack, FClassic, goHorizontal);
+  Size:=GuiScrollThumbLength(FView.Width - FFrozenWidth, FTotal - FFrozenWidth, Lane.Width, 24);
+  FThumb:=GuiRect(Lane.Left, Lane.Top, Size, Lane.Height);
+  if FMaxScrollX > 0 then FThumb.Left:=FThumb.Left + FScrollX / FMaxScrollX * (Lane.Width - Size);
 end;
 
-procedure TGuiColumnLayout.Prepare(const AView, ABounds: TGuiRect; ABarSize: TGuiFloat);
+procedure TGuiColumnLayout.Prepare(const AView, ABounds: TGuiRect; ABarSize: TGuiFloat; AClassic: Boolean);
 begin
   if AView.Width <> FView.Width then FDirty:=True;
   FView:=AView;
   if FDirty then Rebuild;
-  FTrack:=GuiScrollTrackRect(ABounds, goHorizontal, Max(8, ABarSize), 4, Max(4, ABarSize + 4));
+  FClassic:=AClassic;
+  if FClassic then FTrack:=GuiScrollTrackRect(GuiInflateRect(ABounds, GuiBox(2)), goHorizontal, Max(8, ABarSize), 0, ABarSize)
+  else FTrack:=GuiScrollTrackRect(ABounds, goHorizontal, Max(8, ABarSize), 4, Max(4, ABarSize + 4));
   UpdateThumb;
 end;
 
@@ -482,6 +487,12 @@ begin
     gekMouseDown:
       if (AEvent.Button = gmbLeft) AND (FMaxScrollX > 0) AND GuiRectContains(FTrack, AEvent.Position) then
       begin
+        if FClassic AND NOT GuiRectContains(FThumb, AEvent.Position) then
+        begin
+          AEvent.Handled:=True;
+          ScrollX:=FScrollX + GuiScrollStep(FTrack, FThumb, AEvent.Position, 16, FView.Width - FFrozenWidth, goHorizontal);
+          Exit(True);
+        end;
         if NOT GuiRectContains(FThumb, AEvent.Position) then
           ScrollX:=FScrollX + GuiScrollOffsetFromThumbDelta(AEvent.Position.X - FThumb.Left - FThumb.Width / 2,
             FTrack.Width, FThumb.Width, FMaxScrollX);
@@ -493,7 +504,8 @@ begin
     gekMouseMove:
       if FDragging then
       begin
-        ScrollX:=FInitial + GuiScrollOffsetFromThumbDelta(AEvent.Position.X - FPressX, FTrack.Width, FThumb.Width, FMaxScrollX);
+        ScrollX:=FInitial + GuiScrollOffsetFromThumbDelta(AEvent.Position.X - FPressX,
+          GuiScrollLane(FTrack, FClassic, goHorizontal).Width, FThumb.Width, FMaxScrollX);
         Result:=True;
       end
       else if (FSource >= 0) AND (FMoving OR (Abs(AEvent.Position.X - FPressX) >= 5)) then
