@@ -900,6 +900,7 @@ begin
   FGamepadAxisYState:=0;
   SetHoveredControl(nil, GuiPoint(0, 0));
   ClearFocus;
+  ClosePopups(nil);
 end;
 
 procedure TGuiContext.ActivateFocusedControl(var AEvent: TGuiEvent);
@@ -1412,7 +1413,6 @@ var
   Modal: TGuiControl;
   MenuOwner: TGuiControl;
   DragData: TGuiDragData;
-  Layer: TGuiLayerKind;
   PopupActive: Boolean;
   function DispatchAvailableMenuKey: Boolean;
   var Kind: TGuiLayerKind;
@@ -1498,9 +1498,7 @@ begin
       if Assigned(Modal) then
         Modal.ClosePopups(Target)
       else
-      begin
-        for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do FLayers[Layer].ClosePopups(Target);
-      end;
+        ClosePopups(Target);
 
       SetHoveredControl(Target, AEvent.Position);
       FHintDismissed:=True;

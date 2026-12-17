@@ -73,6 +73,7 @@ end;
 procedure CheckMaximizeGesture(App: TGuiAppWindow; Wnd: HWND);
 var
   Original, Current: TRect;
+  Combo: TGuiComboBox;
   procedure Pump;
   var
     E: TSDL_Event;
@@ -92,7 +93,10 @@ var
     ClientToScreen(Wnd, P);
     Position:=MakeLParam(Word(P.X), Word(P.Y));
     Check(SendMessage(Wnd, WM_NCHITTEST, 0, Position) = HTMAXBUTTON, 'maximize hit area follows resize');
+    Combo.DroppedDown:=True;
+    Check(Combo.DroppedDown, 'combo opened before caption button press');
     SendMessage(Wnd, WM_NCLBUTTONDOWN, HTMAXBUTTON, Position);
+    Check(NOT Combo.DroppedDown, 'native maximize press dismisses combo');
     Check(GetCapture = Wnd, 'maximize press captures the pointer');
     ScreenToClient(Wnd, P);
     if Outside then Inc(P.Y, 70);
@@ -103,6 +107,10 @@ var
 begin
   SDL_ShowWindow(App.Window);
   Pump;
+  Combo:=TGuiComboBox.Create;
+  Combo.Bounds:=GuiRect(12, 84, 180, 28);
+  Combo.AddItem('One');
+  App.Root.Add(Combo);
   GetWindowRect(Wnd, Original);
   ClickButton(True);
   Check(NOT IsZoomed(Wnd), 'releasing outside cancels maximize');
@@ -112,6 +120,7 @@ begin
   ClickButton(False);
   Check(NOT IsZoomed(Wnd) AND NOT App.TitleBar.Maximized AND GetWindowRect(Wnd, Current) AND
     EqualRect(Original, Current), 'second click restores original bounds');
+  Combo.Free;
   SDL_HideWindow(App.Window);
   Pump;
 end;
@@ -122,6 +131,8 @@ var
   Outer, Client: TRect;
   Limits: TMinMaxInfo;
   Button: TGuiRect;
+  Menu: TGuiMenuBar;
+  Event: TGuiEvent;
   Settings: TMemIniFile;
   function Hit(const R: TGuiRect): LRESULT;
   var
@@ -151,7 +162,21 @@ begin
     Settings.Free;
   end;
   Check(Hit(App.TitleBar.Search.AbsoluteBounds) = HTCLIENT, 'native hit on search');
+  Menu:=TGuiMenuBar.Create;
+  Menu.Bounds:=GuiRect(12, 70, 200, 30);
+  App.Root.Add(Menu);
+  Menu.AddMenu('File').Add('Open');
+  App.Host.Context.SetFocus(Menu);
+  Event:=Default(TGuiEvent);
+  Event.Kind:=gekKeyDown;
+  Event.KeyCode:=13;
+  App.Host.Context.ProcessEvent(Event);
   Check(Hit(App.TitleBar.PartBounds(gtpDrag)) = HTCAPTION, 'native title drag');
+  Check(Menu.PopupOpen, 'caption hit testing preserves menu');
+  { Use the middle button to avoid entering the system move loop. }
+  SendMessage(Wnd, WM_NCMBUTTONDOWN, HTCAPTION, 0);
+  Check(NOT Menu.PopupOpen, 'native caption press dismisses menu');
+  Menu.Free;
   if AStyle = gfsCustom then
   begin
     Check(GetWindowRect(Wnd, Outer) AND GetClientRect(Wnd, Client) AND

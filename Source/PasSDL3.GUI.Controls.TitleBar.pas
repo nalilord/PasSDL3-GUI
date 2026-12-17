@@ -39,6 +39,7 @@ type
     constructor Create; override;
     procedure Arrange(const ABounds: TGuiRect); override;
     procedure FocusSearch;
+    procedure DismissPopups;
     procedure ConfigureFrame(AShowButtons, AResizable: Boolean; ANativeInset: TGuiFloat);
     function PartAt(const APoint: TGuiPoint): TGuiTitlePart;
     function PartBounds(APart: TGuiTitlePart): TGuiRect;
@@ -119,6 +120,11 @@ begin
   FShowSearch:=AValue;
   FSearchExpanded:=False;
   InvalidateLayout;
+end;
+
+procedure TGuiTitleBar.DismissPopups;
+begin
+  if Assigned(Context) then Context.ClosePopups(nil);
 end;
 
 procedure TGuiTitleBar.FocusSearch;

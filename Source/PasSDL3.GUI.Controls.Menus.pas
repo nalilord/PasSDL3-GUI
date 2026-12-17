@@ -656,7 +656,6 @@ begin
   if NOT Assigned(Context) OR NOT Enabled OR NOT Visible OR NOT FMenu.Enabled OR (FMenu.Count = 0) then Exit;
   if Assigned(Context.ModalControl) AND NOT Context.ControlContains(Context.ModalControl, Self) then Exit;
   Context.CancelInput;
-  Context.ClosePopups(Self);
   FContextPopup:=True;
   FPopupPoint:=APoint;
   FSelectedIndex:=0;
@@ -1230,10 +1229,10 @@ begin
     gekMouseLeave: FHoveredIndex:=-1;
     gekMouseMove, gekMouseDown:
     begin
-      if (AEvent.Kind = gekMouseDown) AND (AEvent.Button <> gmbLeft) then Exit;
       Index:=PopupIndex(AEvent.Position, Level);
       if Level >= 0 then
       begin
+        if (AEvent.Kind = gekMouseDown) AND (AEvent.Button <> gmbLeft) then Exit;
         FHoveredIndex:=-1;
         AEvent.Handled:=True;
         if Index < 0 then Exit;
@@ -1263,9 +1262,19 @@ begin
       end;
       Index:=ItemIndexAtPoint(AEvent.Position);
       FHoveredIndex:=Index;
-      if Index < 0 then Exit;
       Item:=RootMenu(Index);
-      if Assigned(Item) AND NOT Item.Enabled then Exit;
+      { The bar and its popup share one hit target. A press on unused bar
+        space is still outside the menu, even while a submenu is open. }
+      if (Index < 0) OR (Assigned(Item) AND NOT Item.Enabled) OR
+        ((AEvent.Kind = gekMouseDown) AND (AEvent.Button <> gmbLeft)) then
+      begin
+        if (AEvent.Kind = gekMouseDown) AND PopupOpen then
+        begin
+          ClosePopup;
+          AEvent.Handled:=True;
+        end;
+        Exit;
+      end;
       if AEvent.Kind = gekMouseDown then
       begin
         AEvent.Handled:=True;

@@ -149,6 +149,13 @@ begin
     end;
     Exit(0);
   end;
+  { Windows owns these presses, so the usual SDL mouse-down dispatch
+    cannot dismiss popups before a caption drag, resize or system action. }
+  case Msg of
+    WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCMBUTTONDOWN, WM_NCXBUTTONDOWN,
+    WM_NCLBUTTONDBLCLK, WM_NCRBUTTONDBLCLK, WM_NCMBUTTONDBLCLK, WM_NCXBUTTONDBLCLK:
+      Frame.FBar.DismissPopups;
+  end;
   if Frame.FIntegrated AND (Msg IN [WM_NCHITTEST, WM_NCMOUSEMOVE, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCLBUTTONDBLCLK]) AND
     DwmDefWindowProc(Wnd, Msg, WParam, LParam, Result) then Exit;
   if Msg = WM_NCHITTEST then Exit(Frame.HitTest(LParam));

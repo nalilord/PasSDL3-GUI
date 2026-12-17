@@ -3464,8 +3464,12 @@ focus indicator remains visible on a borderless bar.
 Click a caption to open; hover switches open menus and opens submenus. Tab can
 focus the bar; arrows navigate, Enter/Space activate, Home/End select first/last,
 and Escape backs out or dismisses. Disabled items and separators are skipped.
-Outside clicks, focus loss, and cancellation dismiss the menu. Popups stay within
-the GUI viewport; long menus support wheel scrolling and keyboard reveal.
+Clicking unused bar space or another control dismisses the whole menu tree.
+The clicked control still receives the press. Windows custom and integrated
+frames also dismiss open popups on caption and resize presses. Hovering over
+the caption keeps popups open. Focus loss and input cancellation dismiss all
+popups, including those opened without keyboard focus. Long menus stay within
+the GUI viewport and support wheel scrolling and keyboard reveal.
 Popup widths adapt to captions and shortcut labels, within `MinPopupWidth` and
 `MaxPopupWidth` (defaults 180 and 420 logical units) and the window bounds.
 Captions exceeding the maximum are clipped without overlapping shortcut labels.
