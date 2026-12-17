@@ -39,6 +39,7 @@ type
       AFlags: TSDL_WindowFlags = SDL_WINDOW_RESIZABLE);
     constructor Attach(ARenderer: PSDL_Renderer; AStyle: TGuiFrameStyle = gfsNative);
     destructor Destroy; override;
+    function SetBounds(X, Y, W, H: Integer): Boolean;
     function SetMinimumSize(AWidth, AHeight: Integer): Boolean;
     procedure RequestClose;
     procedure SavePlacement(AIni: TCustomIniFile; const ASection: String);
@@ -252,21 +253,27 @@ begin
   Previous:=AIni.ReadInteger(ASection, 'Scale', 1000) / 1000;
   if (Previous < 0.1) OR (Previous > 16) OR (Saved.Width < 1) OR (Saved.Height < 1) OR
     NOT GuiRecoverSDLBounds(Saved, Previous, R, Scale) then Exit;
-  {$IFDEF MSWINDOWS}
-  if Assigned(FPlatformFrame) then
-  begin
-    if NOT TGuiWin32Frame(FPlatformFrame).SetBounds(Round(R.Left), Round(R.Top), Round(R.Width), Round(R.Height), True) then Exit;
-  end else
-  {$ENDIF}
-  begin
-    if NOT SDL_SetWindowPosition(FWindow, Round(R.Left), Round(R.Top)) then Exit;
-    if NOT SDL_SetWindowSize(FWindow, Round(R.Width), Round(R.Height)) then Exit;
-  end;
-  SyncViewport;
+  if NOT SetBounds(Round(R.Left), Round(R.Top), Round(R.Width), Round(R.Height)) then Exit;
   FNormal:=R;
   FNormalScale:=Scale;
   if AIni.ReadBool(ASection, 'Maximized', False) then SDL_MaximizeWindow(FWindow);
   Result:=True;
+end;
+
+function TGuiAppWindow.SetBounds(X, Y, W, H: Integer): Boolean;
+begin
+  if (W <= 0) OR (H <= 0) then Exit(False);
+  {$IFDEF MSWINDOWS}
+  if Assigned(FPlatformFrame) then
+    Result:=TGuiWin32Frame(FPlatformFrame).SetBounds(X, Y, W, H, True)
+  else
+  {$ENDIF}
+    Result:=SDL_SetWindowPosition(FWindow, X, Y) AND SDL_SetWindowSize(FWindow, W, H);
+  if Result then
+  begin
+    SyncViewport;
+    RememberPosition;
+  end;
 end;
 
 function TGuiAppWindow.SetMinimumSize(AWidth, AHeight: Integer): Boolean;

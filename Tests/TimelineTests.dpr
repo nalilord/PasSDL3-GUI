@@ -425,6 +425,14 @@ begin
     Timeline.Bounds:=GuiRect(20, 30, 1000, 300);
     Timeline.Duration:=86400000;
     Timeline.RulerFormat:=grfClock;
+    Timeline.AutoHideScrollBars:=True;
+    Timeline.ZoomToFit;
+    Check((Timeline.LaneRect.Width = 850) AND (Timeline.LaneRect.Height = 268),
+      'Fitted timeline reclaims both unused scrollbar gutters');
+    Timeline.PixelsPerSecond:=1;
+    Check((Timeline.LaneRect.Width = 850) AND (Timeline.LaneRect.Height < 268),
+      'Zoom needs only the horizontal scrollbar');
+    Timeline.AutoHideScrollBars:=False;
     Timeline.ZoomToFit;
     Check((Timeline.PixelsPerSecond < 0.01) AND (Timeline.TimeToX(86400000) + 60 < 1020), 'Whole day fits with room for endpoint label');
     Check(Timeline.FormatTime(86400000) = '24:00:00', 'Clock ruler retains 24-hour endpoint');

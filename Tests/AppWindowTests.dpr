@@ -70,10 +70,57 @@ begin
 end;
 
 {$IFDEF MSWINDOWS}
+procedure CheckMaximizeGesture(App: TGuiAppWindow; Wnd: HWND);
+var
+  Original, Current: TRect;
+  procedure Pump;
+  var
+    E: TSDL_Event;
+  begin
+    while SDL_PollEvent(@E) do App.ProcessEvent(E);
+    App.Render;
+  end;
+  procedure ClickButton(Outside: Boolean);
+  var
+    R: TGuiRect;
+    P: TPoint;
+    Position: LPARAM;
+  begin
+    R:=App.TitleBar.PartBounds(gtpMaximize);
+    P.X:=Round(R.Left + R.Width / 2);
+    P.Y:=Round(R.Top + R.Height / 2);
+    ClientToScreen(Wnd, P);
+    Position:=MakeLParam(Word(P.X), Word(P.Y));
+    Check(SendMessage(Wnd, WM_NCHITTEST, 0, Position) = HTMAXBUTTON, 'maximize hit area follows resize');
+    SendMessage(Wnd, WM_NCLBUTTONDOWN, HTMAXBUTTON, Position);
+    Check(GetCapture = Wnd, 'maximize press captures the pointer');
+    ScreenToClient(Wnd, P);
+    if Outside then Inc(P.Y, 70);
+    SendMessage(Wnd, WM_LBUTTONUP, 0, MakeLParam(Word(P.X), Word(P.Y)));
+    Pump;
+    Check(GetCapture <> Wnd, 'maximize release clears capture');
+  end;
+begin
+  SDL_ShowWindow(App.Window);
+  Pump;
+  GetWindowRect(Wnd, Original);
+  ClickButton(True);
+  Check(NOT IsZoomed(Wnd), 'releasing outside cancels maximize');
+  ClickButton(False);
+  Check(IsZoomed(Wnd) AND App.TitleBar.Maximized AND GetWindowRect(Wnd, Current) AND
+    (Current.Width > Original.Width), 'click maximizes the window and updates the caption');
+  ClickButton(False);
+  Check(NOT IsZoomed(Wnd) AND NOT App.TitleBar.Maximized AND GetWindowRect(Wnd, Current) AND
+    EqualRect(Original, Current), 'second click restores original bounds');
+  SDL_HideWindow(App.Window);
+  Pump;
+end;
+
 procedure CheckWindowsFrame(App: TGuiAppWindow; AStyle: TGuiFrameStyle);
 var
   Wnd: HWND;
   Outer, Client: TRect;
+  Limits: TMinMaxInfo;
   Button: TGuiRect;
   Settings: TMemIniFile;
   function Hit(const R: TGuiRect): LRESULT;
@@ -89,6 +136,10 @@ begin
   if (String(SDL_GetCurrentVideoDriver) <> 'windows') OR (AStyle = gfsNative) then Exit;
   Wnd:=HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(App.Window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nil));
   Check((Wnd <> 0) AND (App.FrameStyle = AStyle), 'Windows adapter mounted');
+  Limits:=Default(TMinMaxInfo);
+  SendMessage(Wnd, WM_GETMINMAXINFO, 0, LPARAM(@Limits));
+  Check((Limits.ptMinTrackSize.X = 320) AND (Limits.ptMinTrackSize.Y = 240),
+    'Custom caption does not add native margins to resize limits');
   Check(GetClientRect(Wnd, Client) AND (Client.Right = 680) AND (Client.Bottom = 420) AND
     (App.Root.Bounds.Width = 680) AND (App.Root.Bounds.Height = 420), 'requested size matches frame and content');
   Settings:=TMemIniFile.Create('');
@@ -106,6 +157,8 @@ begin
     Check(GetWindowRect(Wnd, Outer) AND GetClientRect(Wnd, Client) AND
       (Outer.Bottom - Outer.Top = Client.Bottom), 'custom frame owns full height without OS title bar');
     Check(Hit(App.TitleBar.PartBounds(gtpMaximize)) = HTMAXBUTTON, 'native maximize button hit');
+    // Only the explicit Windows desktop run shows the test window.
+    if ParamStr(1) = '--window-gestures' then CheckMaximizeGesture(App, Wnd);
     App.Host.ApplyTheme(GuiWin95Theme);
     App.Render;
     Check(Hit(GuiRect(120, 1, 0, 0)) = HTTOP, 'classic top frame resizes');

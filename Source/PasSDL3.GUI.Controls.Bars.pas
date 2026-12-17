@@ -50,7 +50,8 @@ type
   end;
 
   TGuiToolGlyph = (gtgNone, gtgMove, gtgCrop, gtgGrid, gtgZoomIn, gtgZoomOut,
-    gtgNew, gtgSave, gtgUndo, gtgRedo, gtgFavorite, gtgDelete, gtgSearch, gtgPaste, gtgCopy, gtgCut);
+    gtgNew, gtgSave, gtgUndo, gtgRedo, gtgFavorite, gtgDelete, gtgSearch, gtgPaste, gtgCopy, gtgCut,
+    gtgTimeline, gtgArrowUp, gtgArrowDown, gtgWaveform, gtgHeadphones);
 
   TGuiToolButton = class(TGuiSpeedButton)
   private
@@ -402,6 +403,39 @@ begin
     begin
       ACanvas.DrawRoundedBorder(GuiRect(X - 7 * S, Y - 7 * S, 11 * S, 11 * S), 5.5 * S, Stroke, AInk);
       Line(2, 2, 7, 7);
+    end;
+    gtgTimeline:
+    begin
+      Line(-7, -5, 6, -5);
+      Line(-7, 0, 0, 0);
+      Line(-2, 5, 7, 5);
+      Line(3, -7, 3, 7);
+    end;
+    gtgArrowUp, gtgArrowDown:
+    begin
+      if AGlyph = gtgArrowUp then D:=1 else D:=-1;
+      Line(0, -6 * D, 0, 6 * D);
+      Line(-5, -D, 0, -6 * D);
+      Line(5, -D, 0, -6 * D);
+    end;
+    gtgWaveform:
+    begin
+      Line(-6, -2, -6, 2);
+      Line(-3, -5, -3, 5);
+      Line(0, -3, 0, 3);
+      Line(3, -7, 3, 7);
+      Line(6, -2, 6, 2);
+    end;
+    gtgHeadphones:
+    begin
+      Line(-6, 4, -6, -2);
+      Line(-6, -2, -4, -5);
+      Line(-4, -5, 0, -6);
+      Line(0, -6, 4, -5);
+      Line(4, -5, 6, -2);
+      Line(6, -2, 6, 4);
+      ACanvas.FillRoundedRect(GuiRect(X - 7 * S, Y, 4 * S, 6 * S), S, AInk);
+      ACanvas.FillRoundedRect(GuiRect(X + 3 * S, Y, 4 * S, 6 * S), S, AInk);
     end;
     gtgMove:
     begin

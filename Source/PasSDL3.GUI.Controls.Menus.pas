@@ -80,10 +80,13 @@ type
     FSelectedIndex: Integer;
     FHoveredIndex: Integer;
     FItemWidth: TGuiFloat;
+    FItemEdges: array of TGuiFloat;
     FShowBarBorder: Boolean;
     FMinPopupWidth: TGuiFloat;
     FMaxPopupWidth: TGuiFloat;
     FOnSelect: TGuiNotifyEvent;
+    function ItemLeft(AIndex: Integer): TGuiFloat;
+    procedure SetItemWidth(AValue: TGuiFloat);
     procedure SetSelectedIndex(AValue: Integer);
     function ItemIndexAtPoint(const APoint: TGuiPoint): Integer;
   protected
@@ -94,6 +97,8 @@ type
     destructor Destroy; override;
     function AddItem(const ACaption: String): Integer;
     function AddMenu(const ACaption: String): TGuiMenuItem;
+    { Refit after changing the menu captions or font. Setting ItemWidth restores uniform tabs. }
+    function FitItems(ACanvas: TGuiCanvas; APadding: TGuiFloat = 14): TGuiFloat;
   public
     property MinPopupWidth: TGuiFloat read FMinPopupWidth write FMinPopupWidth;
     property MaxPopupWidth: TGuiFloat read FMaxPopupWidth write FMaxPopupWidth;
@@ -105,7 +110,7 @@ type
     property Items: TStringList read FItems;
     property SelectedIndex: Integer read FSelectedIndex write SetSelectedIndex;
     property HoveredIndex: Integer read FHoveredIndex;
-    property ItemWidth: TGuiFloat read FItemWidth write FItemWidth;
+    property ItemWidth: TGuiFloat read FItemWidth write SetItemWidth;
     property ShowBarBorder: Boolean read FShowBarBorder write FShowBarBorder;
     property OnSelect: TGuiNotifyEvent read FOnSelect write FOnSelect;
   end;
@@ -741,6 +746,7 @@ end;
 
 procedure TGuiMenuBar.ItemsChanged(Sender: TObject);
 begin
+  SetLength(FItemEdges, 0);
   ClosePopup;
   FSelectedIndex:=Min(FSelectedIndex, FItems.Count - 1);
 end;
@@ -778,13 +784,15 @@ begin
   SetLength(FFirst, ALevel + 1);
   FHot[ALevel]:=-1;
   FFirst[ALevel]:=0;
-  Width:=MinPopupWidth;
+  CaptionCount:=0;
+  ShortcutCount:=0;
   for I:=0 to AMenu.Count - 1 do
   begin
-    CaptionCount:=High(GuiGraphemeBoundaries(GuiMenuCaption(AMenu[I].Caption)));
-    ShortcutCount:=High(GuiGraphemeBoundaries(AMenu[I].ShortcutCaption));
-    Width:=Max(Width, (CaptionCount + ShortcutCount) * 8 + 76);
+    CaptionCount:=Max(CaptionCount, High(GuiGraphemeBoundaries(GuiMenuCaption(AMenu[I].Caption))));
+    ShortcutCount:=Max(ShortcutCount, High(GuiGraphemeBoundaries(AMenu[I].ShortcutCaption)));
   end;
+  Width:=Max(MinPopupWidth, (CaptionCount + ShortcutCount) * 8 + 60);
+  if ShortcutCount > 0 then Width:=Width + 24;
   SetLength(FPopupWidths, ALevel + 1);
   FPopupWidths[ALevel]:=Min(Max(MinPopupWidth, MaxPopupWidth), Width);
 end;
@@ -826,7 +834,7 @@ begin
   Menu:=TGuiMenuItem(FPath[ALevel]);
   Screen:=GuiRect(0, 0, 100000, 100000);
   if Assigned(Context) then Screen:=Context.Root.AbsoluteBounds;
-  Result:=GuiRect(AbsoluteBounds.Left + FSelectedIndex * FItemWidth,
+  Result:=GuiRect(AbsoluteBounds.Left + ItemLeft(FSelectedIndex),
     AbsoluteBounds.Top + AbsoluteBounds.Height, Min(FPopupWidths[ALevel], Screen.Width),
     Min(Menu.Count * 28 + 8, Max(0, Screen.Height)));
   if (ALevel = 0) AND FContextPopup then
@@ -957,7 +965,7 @@ begin
 end;
 
 procedure TGuiMenuBar.PaintOpenMenus(ACanvas: TGuiCanvas);
-var Width, ShortcutWidth: TGuiFloat;
+var Width, ShortcutWidth, CaptionWidth, Gap: TGuiFloat;
   Level, I: Integer;
   Menu, Item: TGuiMenuItem;
   R, Row, TextRect: TGuiRect;
@@ -966,12 +974,24 @@ begin
   for Level:=0 to FPath.Count - 1 do
   begin
     Menu:=TGuiMenuItem(FPath[Level]);
-    Width:=Max(80, MinPopupWidth);
+    CaptionWidth:=0;
+    ShortcutWidth:=0;
     for I:=0 to Menu.Count - 1 do
-      Width:=Max(Width, ACanvas.MeasureText(GuiMenuCaption(Menu[I].Caption)).Width +
-        ACanvas.MeasureText(Menu[I].ShortcutCaption).Width + 76);
+    begin
+      Item:=Menu[I];
+      if Item.Separator then Continue;
+      CaptionWidth:=Max(CaptionWidth, Ceil(ACanvas.MeasureText(GuiMenuCaption(Item.Caption)).Width));
+      if Item.ShortcutCaption <> '' then
+        ShortcutWidth:=Max(ShortcutWidth, Ceil(ACanvas.MeasureText(Item.ShortcutCaption).Width));
+    end;
+    Gap:=0;
+    if ShortcutWidth > 0 then Gap:=24;
+    { 8 px popup padding, 26 px check column, 24 px submenu arrow and 2 px ink allowance. }
+    Width:=Max(Max(80, MinPopupWidth), CaptionWidth + ShortcutWidth + Gap + 60);
     FPopupWidths[Level]:=Min(Max(Max(80, MinPopupWidth), MaxPopupWidth), Width);
     R:=PopupRect(Level);
+    ShortcutWidth:=Min(ShortcutWidth, Max(0, R.Width - 60 - Gap - 32));
+    if ShortcutWidth = 0 then Gap:=0;
     PaintPopupShadow(ACanvas, R);
     ACanvas.DrawSurface(Style.Background, R, Style.CornerRadius);
     DrawControlBorder(ACanvas, R, Style.BorderColor);
@@ -997,17 +1017,19 @@ begin
               ACanvas.DrawSurface(Style.Selection, Row, Min(4, Style.CornerRadius));
           end;
           if NOT Item.Enabled then Color:=GuiResolveTextColor(Style, [gcvsDisabled]);
-          ShortcutWidth:=0;
-          if Item.ShortcutCaption <> '' then ShortcutWidth:=ACanvas.MeasureText(Item.ShortcutCaption).Width + 20;
-          TextRect:=GuiInflateRect(Row, GuiBoxLTRB(26, 2, 24 + ShortcutWidth, 2));
+          TextRect:=GuiInflateRect(Row, GuiBoxLTRB(26, 2, 24 + ShortcutWidth + Gap, 2));
           ACanvas.PushClipRect(TextRect);
           try
-            DrawControlText(ACanvas, GuiMenuCaption(Item.Caption), TextRect, Color, ghtaLeft, gvtaCenter);
+            DrawControlText(ACanvas, ACanvas.FitCaption(GuiMenuCaption(Item.Caption), TextRect.Width), TextRect, Color, ghtaLeft, gvtaCenter);
           finally
             ACanvas.PopClipRect;
           end;
-          if ShortcutWidth > 0 then
-            DrawControlText(ACanvas, Item.ShortcutCaption, GuiInflateRect(Row, GuiBoxLTRB(26, 2, 24, 2)), Style.DisabledTextColor, ghtaRight, gvtaCenter);
+          if (ShortcutWidth > 0) AND (Item.ShortcutCaption <> '') then
+          begin
+            TextRect:=GuiRect(Row.Left + Row.Width - 24 - ShortcutWidth, Row.Top, ShortcutWidth, Row.Height);
+            DrawControlText(ACanvas, ACanvas.FitCaption(Item.ShortcutCaption, ShortcutWidth),
+              TextRect, Style.DisabledTextColor, ghtaLeft, gvtaCenter);
+          end;
           if Item.Icon.Kind <> gdkNone then
           begin
             if Item.Checked then ACanvas.DrawRoundedBorder(GuiRect(Row.Left + 3, Row.Top + (Row.Height - 20) / 2, 20, 20), 3, 1, Color);
@@ -1088,20 +1110,47 @@ begin
     FOnSelect(Self);
 end;
 
+function TGuiMenuBar.FitItems(ACanvas: TGuiCanvas; APadding: TGuiFloat): TGuiFloat;
+var
+  I: Integer;
+  SavedFont: String;
+begin
+  SavedFont:=ACanvas.FontName;
+  try
+    if FontName <> '' then ACanvas.FontName:=FontName;
+    SetLength(FItemEdges, FItems.Count + 1);
+    FItemEdges[0]:=0;
+    for I:=0 to FItems.Count - 1 do
+      FItemEdges[I + 1]:=FItemEdges[I] + Ceil(ACanvas.MeasureText(GuiMenuCaption(FItems[I])).Width + 2 * Max(10, APadding));
+    Result:=FItemEdges[FItems.Count];
+  finally
+    ACanvas.FontName:=SavedFont;
+  end;
+end;
+
+procedure TGuiMenuBar.SetItemWidth(AValue: TGuiFloat);
+begin
+  FItemWidth:=AValue;
+  SetLength(FItemEdges, 0);
+end;
+
+function TGuiMenuBar.ItemLeft(AIndex: Integer): TGuiFloat;
+begin
+  if (AIndex >= 0) AND (AIndex <= FItems.Count) AND (Length(FItemEdges) = FItems.Count + 1) then
+    Exit(FItemEdges[AIndex]);
+  Result:=AIndex * FItemWidth;
+end;
+
 function TGuiMenuBar.ItemIndexAtPoint(const APoint: TGuiPoint): Integer;
 var
   Rect: TGuiRect;
+  I: Integer;
 begin
   Result:=-1;
   Rect:=AbsoluteBounds;
-
-  if (FItemWidth <= 0) OR (NOT GuiRectContains(Rect, APoint)) then
-    Exit;
-
-  Result:=Trunc((APoint.X - Rect.Left) / FItemWidth);
-
-  if (Result < 0) OR (Result >= FItems.Count) then
-    Result:=-1;
+  if NOT GuiRectContains(Rect, APoint) then Exit;
+  for I:=0 to FItems.Count - 1 do
+    if APoint.X < Rect.Left + ItemLeft(I + 1) then Exit(I);
 end;
 
 procedure TGuiMenuBar.PaintSelf(ACanvas: TGuiCanvas);
@@ -1126,7 +1175,7 @@ begin
     if NOT Enabled OR (Assigned(RootMenu(I)) AND NOT RootMenu(I).Enabled) then
       Include(States, gcvsDisabled);
 
-    ItemRect:=GuiRect(Rect.Left + (I * FItemWidth), Rect.Top, FItemWidth, Rect.Height);
+    ItemRect:=GuiRect(Rect.Left + ItemLeft(I), Rect.Top, ItemLeft(I + 1) - ItemLeft(I), Rect.Height);
     ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, States), ItemRect, Style.CornerRadius);
     DrawControlText(ACanvas, GuiMenuCaption(FItems[I]),
       GuiInflateRect(ItemRect, GuiBoxLTRB(10, 2, 10, 2)),

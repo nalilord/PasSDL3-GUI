@@ -8727,6 +8727,18 @@ begin
     Menu.SelectedIndex:=0;
     Key(Menu, $4000004F);
     Check(Menu.SelectedIndex = 2, 'Keyboard skips disabled top-level menus');
+    Menu.Items.Clear;
+    Menu.AddMenu('File');
+    RootMenu:=Menu.AddMenu('Studio');
+    RootMenu.Add('Transition').ShortcutText:='Ctrl+Shift+T';
+    RootMenu.Add('Quick transition settings...');
+    Check(Menu.FitItems(Canvas, 12) = 128, 'Fitted roots use the caption widths and padding');
+    Click(70, 20);
+    Menu.PaintOverlay(Canvas);
+    Check((Menu.SelectedIndex = 1) AND (Canvas.FirstClip.Left = 70),
+      'Fitted roots share click and popup coordinates');
+    Check(Canvas.FirstClip.Width >= (Length('Quick transition settings...') + Length('Ctrl+Shift+T')) * 8 + 68,
+      'Caption and shortcut columns accommodate maxima from different rows');
   finally
     Canvas.Free;
     Probe.Free;

@@ -50,7 +50,7 @@ type
     FPlayhead: TGuiTimelineTime;
     FPixelsPerSecond, FScrollX, FScrollY: Double;
     FHeaderWidth, FRulerHeight: TGuiFloat;
-    FSnapEnabled, FReadOnly: Boolean;
+    FSnapEnabled, FReadOnly, FAutoHideScrollBars, FShowFrame: Boolean;
     FSnapInterval: TGuiTimelineTime;
     FRulerFormat: TGuiTimelineRulerFormat;
     FThumbnailMode: TGuiTimelineThumbnailMode;
@@ -154,6 +154,8 @@ type
     property ScrollY: Double read FScrollY write SetScrollY;
     property TrackHeaderWidth: TGuiFloat read FHeaderWidth write SetHeaderWidth;
     property RulerHeight: TGuiFloat read FRulerHeight write SetRulerHeight;
+    property AutoHideScrollBars: Boolean read FAutoHideScrollBars write FAutoHideScrollBars;
+    property ShowFrame: Boolean read FShowFrame write FShowFrame;
     property SnapEnabled: Boolean read FSnapEnabled write FSnapEnabled;
     property SnapInterval: TGuiTimelineTime read FSnapInterval write SetSnapInterval;
     property RulerFormat: TGuiTimelineRulerFormat read FRulerFormat write FRulerFormat;
@@ -210,6 +212,7 @@ begin
   FHeaderWidth:=150;
   FRulerHeight:=32;
   FSnapEnabled:=True;
+  FShowFrame:=True;
   FSnapInterval:=100;
   FThumbnailMode:=gtmLeft;
   FPlayheadColor:=GuiColor(229, 80, 69);
@@ -330,12 +333,26 @@ end;
 
 function TGuiTimeline.LaneRect: TGuiRect;
 var Rect: TGuiRect;
-    Bar: TGuiFloat;
+    Bar, W, H: TGuiFloat;
+    Horizontal, Vertical: Boolean;
 begin
   Rect:=AbsoluteBounds;
   Bar:=Max(10, Style.ScrollBarSize);
-  Result:=GuiRect(Rect.Left + Min(FHeaderWidth, Max(0, Rect.Width)), Rect.Top + Min(FRulerHeight, Max(0, Rect.Height)),
-    Max(0, Rect.Width - FHeaderWidth - Bar), Max(0, Rect.Height - FRulerHeight - Bar));
+  W:=Max(0, Rect.Width - FHeaderWidth);
+  H:=Max(0, Rect.Height - FRulerHeight);
+  Horizontal:=True;
+  Vertical:=True;
+  if FAutoHideScrollBars then
+  begin
+    { One scrollbar can cause overflow on the other axis. }
+    Horizontal:=ContentWidth > W;
+    Vertical:=ContentHeight > H - IfThen(Horizontal, Bar, 0);
+    if Vertical then Horizontal:=ContentWidth > W - Bar;
+  end;
+  if Vertical then W:=Max(0, W - Bar);
+  if Horizontal then H:=Max(0, H - Bar);
+  Result:=GuiRect(Rect.Left + Min(FHeaderWidth, Max(0, Rect.Width)),
+    Rect.Top + Min(FRulerHeight, Max(0, Rect.Height)), W, H);
 end;
 
 function TGuiTimeline.TrackHeight(AIndex: Integer): TGuiFloat;
@@ -385,6 +402,7 @@ end;
 function TGuiTimeline.ContentWidth: Double;
 begin
   Result:=Duration / 1000 * FPixelsPerSecond + 80;
+  if FAutoHideScrollBars then Result:=RoundTo(Result, -4);
 end;
 
 procedure TGuiTimeline.ClampScroll;
@@ -574,8 +592,12 @@ begin
 end;
 
 procedure TGuiTimeline.ZoomToFit;
+var W: TGuiFloat;
 begin
-  PixelsPerSecond:=Max(0.001, Max(1, LaneRect.Width - 80) * 1000 / Duration);
+  W:=AbsoluteBounds.Width - FHeaderWidth;
+  if NOT FAutoHideScrollBars OR (ContentHeight > AbsoluteBounds.Height - FRulerHeight) then
+    W:=W - Max(10, Style.ScrollBarSize);
+  PixelsPerSecond:=Max(0.001, Max(1, W - 80) * 1000 / Duration);
   FScrollX:=0;
 end;
 
@@ -1569,7 +1591,7 @@ begin
             X:=TimeToX(Tick);
             if X > Rect.Left + Rect.Width then Break;
             Color:=GuiMixColor(LaneColor, Style.TextColor, 0.07);
-            ACanvas.FillRect(GuiRect(X, Y, 1, Height), Color);
+            if X >= Rect.Left + 1 then ACanvas.FillRect(GuiRect(X, Y, 1, Height), Color);
             Inc(Tick, Interval);
             Inc(J);
           end;
@@ -1643,7 +1665,7 @@ begin
     end;
     if ContentWidth > LaneRect.Width then PaintScrollBar(ACanvas, HorizontalTrack, ScrollThumb(True), goHorizontal, FOperation = opScrollX);
     if ContentHeight > LaneRect.Height then PaintScrollBar(ACanvas, VerticalTrack, ScrollThumb(False), goVertical, FOperation = opScrollY);
-    ACanvas.DrawBorder(Rect, 1, Style.BorderColor);
+    if FShowFrame then ACanvas.DrawBorder(Rect, 1, Style.BorderColor);
     if Focused AND FocusVisible AND ShowFocus then GuiPaintFocusIndicator(ACanvas, Rect, Style);
   finally
     ACanvas.PopClipRect;

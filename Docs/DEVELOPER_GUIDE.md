@@ -572,6 +572,11 @@ example `channelWidth0="10"`, `lowColor1="#40B7DB"` and `clipBorderColor="#00000
 model types and their enumeration values. This is a separate SDL implementation
 inspired by AVDesigner's VCL timeline. It neither imports nor modifies AVDesigner.
 
+Set `AutoHideScrollBars` to `True` to reclaim unused scrollbar space. Call
+`ZoomToFit` after adding tracks or resizing the timeline. Use `LaneRect` for
+custom drawing and hit testing. Set `ShowFrame` to `False` when the parent
+already draws the outer edge.
+
 ```pascal
 uses PasSDL3.GUI;
 
@@ -1109,6 +1114,11 @@ Include `PasSDL3.GUI.Window`. Initialize SDL video first. `TGuiAppWindow.Create`
 | `gfsCustom` | Drawn buttons and Win32 hit tests | SDL hit tests on supported owned windows, otherwise OS frame with strip inside |
 
 Folio requests `gfsCustom` and starts with its ribbon visible. For a standard OS caption, launch it with `-native`. Use `App.SetMinimumSize` to set window constraints while preserving a custom frame's client dimensions. Set `App.TitleBar.AppInitial` to one letter for an optional app badge.
+
+Use `App.SetBounds(X, Y, Width, Height)` for a saved client size and position.
+On Windows this accounts for the native margins removed by custom frames.
+Place interactive controls such as a menu inside `App.TitleBar`. Their bounds
+are excluded from the caption drag area.
 
 Inspect `App.FrameStyle` for the installed frame. The adapter can fall back to `gfsNative` while keeping title-strip controls visible. The title strip provides `QuickAccess` and `Trailing` icon toolbars, a caption and optional `Search`. Narrow layouts collapse search to a button. `FocusSearch` expands it. `OnCloseQuery` can veto closing while a prompt is pending. See the [complete event loop](../Examples/04_folio/README.md#application-window) and [interactive checklist](WINDOWS_DESKTOP_PLAN.md#physical-desktop-checklist).
 
@@ -3367,6 +3377,11 @@ a visible border. To integrate it into a header, set these properties on the bar
 Menu.TextHorizontalAlign:=ghtaCenter;
 Menu.ShowBarBorder:=False;
 ```
+
+For content-sized tabs, use the width returned by `Menu.FitItems(Canvas, 14)`
+when setting the bar bounds. Repeat after changing captions or fonts. Assign
+`ItemWidth` to return to a uniform width. Each popup measures its longest
+caption and widest shortcut independently and aligns shortcuts in one column.
 
 Popup commands keep their own alignment, borders and separators. The keyboard
 focus indicator remains visible on a borderless bar.

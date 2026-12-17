@@ -519,6 +519,11 @@ const
   gtgPaste = PasSDL3.GUI.Controls.Bars.gtgPaste;
   gtgCopy = PasSDL3.GUI.Controls.Bars.gtgCopy;
   gtgCut = PasSDL3.GUI.Controls.Bars.gtgCut;
+  gtgTimeline = PasSDL3.GUI.Controls.Bars.gtgTimeline;
+  gtgArrowUp = PasSDL3.GUI.Controls.Bars.gtgArrowUp;
+  gtgArrowDown = PasSDL3.GUI.Controls.Bars.gtgArrowDown;
+  gtgWaveform = PasSDL3.GUI.Controls.Bars.gtgWaveform;
+  gtgHeadphones = PasSDL3.GUI.Controls.Bars.gtgHeadphones;
   gdeRectangle = PasSDL3.GUI.Controls.Designer.gdeRectangle;
   gdeText = PasSDL3.GUI.Controls.Designer.gdeText;
   gdeImage = PasSDL3.GUI.Controls.Designer.gdeImage;

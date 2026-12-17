@@ -17,12 +17,14 @@ type
   TGuiWin32Frame = class
   private
     FHandle: HWND;
-    FIntegrated: Boolean;
+    FWindow: PSDL_Window;
+    FIntegrated, FMaxPressed: Boolean;
     FBar: TGuiTitleBar;
     FScaleX, FScaleY, FOffsetX, FOffsetY: Single;
     FDark, FOriginalDark: BOOL;
     FHasDark: Boolean;
-    function HitTest(ALParam: LPARAM): LRESULT;
+    function HitTest(ALParam: LPARAM; ClientPoint: Boolean = False): LRESULT;
+    procedure CancelMaxPress;
     procedure UpdateFrame;
   public
     function Install(AWindow: PSDL_Window; ABar: TGuiTitleBar; AIntegrated: Boolean): Boolean;
@@ -49,7 +51,7 @@ function RemoveSubclass(Wnd: HWND; Proc: TSubClassProc; ID: UINT_PTR): BOOL; std
 function NextProc(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): LRESULT; stdcall;
   external 'comctl32.dll' name 'DefSubclassProc';
 
-function TGuiWin32Frame.HitTest(ALParam: LPARAM): LRESULT;
+function TGuiWin32Frame.HitTest(ALParam: LPARAM; ClientPoint: Boolean): LRESULT;
 var
   P: TPoint;
   R: TRect;
@@ -58,7 +60,7 @@ var
 begin
   P.X:=SmallInt(Word(ALParam AND $FFFF));
   P.Y:=SmallInt(Word((ALParam SHR 16) AND $FFFF));
-  ScreenToClient(FHandle, P);
+  if NOT ClientPoint then ScreenToClient(FHandle, P);
   GetClientRect(FHandle, R);
   if NOT IsZoomed(FHandle) AND ((GetWindowLong(FHandle, GWL_STYLE) AND WS_THICKFRAME) <> 0) then
   begin
@@ -94,11 +96,22 @@ begin
   end;
 end;
 
+procedure TGuiWin32Frame.CancelMaxPress;
+begin
+  if NOT FMaxPressed then Exit;
+  FMaxPressed:=False;
+  FBar.NativeHot:=gtpClient;
+  if GetCapture = FHandle then ReleaseCapture;
+end;
+
 function FrameProc(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM; ID: UINT_PTR; Data: DWORD_PTR): LRESULT; stdcall;
 var
   Frame: TGuiWin32Frame;
   Monitor: TMonitorInfo;
   Bounds: PRect;
+  Limits: PMinMaxInfo;
+  W, H: Integer;
+  OverMax: Boolean;
 begin
   Frame:=TGuiWin32Frame(Data);
   if Msg = WM_NCDESTROY then
@@ -106,6 +119,24 @@ begin
     RemoveSubclass(Wnd, FrameProc, ID);
     Frame.FHandle:=0;
     Exit(NextProc(Wnd, Msg, WParam, LParam));
+  end;
+  if Msg = WM_GETMINMAXINFO then
+  begin
+    Result:=NextProc(Wnd, Msg, WParam, LParam);
+    { SDL adds the size of the standard caption and frame to the client
+      limits. WM_NCCALCSIZE below uses the whole window for our client. }
+    Limits:=PMinMaxInfo(LParam);
+    if SDL_GetWindowMinimumSize(Frame.FWindow, @W, @H) then
+    begin
+      if W > 0 then Limits.ptMinTrackSize.X:=W;
+      if H > 0 then Limits.ptMinTrackSize.Y:=H;
+    end;
+    if SDL_GetWindowMaximumSize(Frame.FWindow, @W, @H) then
+    begin
+      if W > 0 then Limits.ptMaxTrackSize.X:=W;
+      if H > 0 then Limits.ptMaxTrackSize.Y:=H;
+    end;
+    Exit;
   end;
   if (Msg = WM_NCCALCSIZE) AND (WParam <> 0) then
   begin
@@ -123,6 +154,36 @@ begin
   if Msg = WM_NCHITTEST then Exit(Frame.HitTest(LParam));
   if NOT Frame.FIntegrated then
   begin
+    { HTMAXBUTTON enables Windows snap layouts. The press is non-client,
+      so it never reaches SDL's normal title button handling. Capture until
+      release and only commit the gesture if it ends on the same button. }
+    if ((Msg = WM_NCLBUTTONDOWN) OR (Msg = WM_NCLBUTTONDBLCLK)) AND (WParam = HTMAXBUTTON) then
+    begin
+      SetCapture(Wnd);
+      Frame.FMaxPressed:=GetCapture = Wnd;
+      Frame.FBar.NativeHot:=gtpMaximize;
+      Exit(0);
+    end;
+    if Frame.FMaxPressed then
+    begin
+      if (Msg = WM_CANCELMODE) OR (Msg = WM_CAPTURECHANGED) OR
+        ((Msg = WM_ACTIVATE) AND (LoWord(WParam) = WA_INACTIVE)) then
+        Frame.CancelMaxPress
+      else if (Msg = WM_MOUSEMOVE) OR (Msg = WM_NCMOUSEMOVE) OR
+        (Msg = WM_LBUTTONUP) OR (Msg = WM_NCLBUTTONUP) then
+      begin
+        OverMax:=Frame.HitTest(LParam, (Msg = WM_MOUSEMOVE) OR (Msg = WM_LBUTTONUP)) = HTMAXBUTTON;
+        if OverMax then Frame.FBar.NativeHot:=gtpMaximize else Frame.FBar.NativeHot:=gtpClient;
+        if (Msg = WM_LBUTTONUP) OR (Msg = WM_NCLBUTTONUP) then
+        begin
+          Frame.CancelMaxPress;
+          if OverMax then
+            if IsZoomed(Wnd) then PostMessage(Wnd, WM_SYSCOMMAND, SC_RESTORE, 0)
+            else PostMessage(Wnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
+        end;
+        Exit(0);
+      end;
+    end;
     if (Msg = WM_NCMOUSEMOVE) AND (WParam = HTMAXBUTTON) then Frame.FBar.NativeHot:=gtpMaximize
     else if (Msg = WM_NCMOUSEMOVE) OR (Msg = WM_MOUSEMOVE) OR (Msg = WM_NCMOUSELEAVE) OR
       (Msg = WM_ACTIVATE) then Frame.FBar.NativeHot:=gtpClient;
@@ -143,6 +204,7 @@ begin
   Result:=False;
   Wnd:=HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(AWindow), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nil));
   if (Wnd = 0) OR ((GetWindowLong(Wnd, GWL_STYLE) AND WS_CAPTION) = 0) then Exit;
+  FWindow:=AWindow;
   FBar:=ABar;
   FIntegrated:=AIntegrated;
   FScaleX:=1;
@@ -204,6 +266,7 @@ var
 begin
   if FHandle <> 0 then
   begin
+    CancelMaxPress;
     RemoveSubclass(FHandle, FrameProc, UINT_PTR(Self));
     if FIntegrated then
     begin
