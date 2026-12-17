@@ -10,6 +10,7 @@ uses
   PasSDL3.GUI.Controls.Base,
   PasSDL3.GUI.Controls.Containers,
   PasSDL3.GUI.Controls.Images,
+  PasSDL3.GUI.Controls.CaptionEdit,
   PasSDL3.GUI.Controls.Text,
   PasSDL3.GUI.Controls.Transforms,
   PasSDL3.GUI.Controls.Plots,
@@ -219,6 +220,10 @@ type
   TGuiNextCheckStateEvent = PasSDL3.GUI.Controls.Buttons.TGuiNextCheckStateEvent;
   TGuiRadioButton = PasSDL3.GUI.Controls.Buttons.TGuiRadioButton;
   TGuiDropDownButton = PasSDL3.GUI.Controls.Menus.TGuiDropDownButton;
+  TGuiCaptionList = PasSDL3.GUI.Controls.CaptionEdit.TGuiCaptionList;
+  TGuiCanRenameEvent = PasSDL3.GUI.Controls.CaptionEdit.TGuiCanRenameEvent;
+  TGuiValidateRenameEvent = PasSDL3.GUI.Controls.CaptionEdit.TGuiValidateRenameEvent;
+  TGuiRenameEvent = PasSDL3.GUI.Controls.CaptionEdit.TGuiRenameEvent;
   TGuiListReorderEvent = PasSDL3.GUI.Controls.Lists.TGuiListReorderEvent;
   TGuiThumbnailList = PasSDL3.GUI.Controls.Thumbnails.TGuiThumbnailList;
   TGuiThumbnailItem = PasSDL3.GUI.Controls.Thumbnails.TGuiThumbnailItem;

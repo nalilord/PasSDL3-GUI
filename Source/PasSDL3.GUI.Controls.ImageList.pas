@@ -64,6 +64,9 @@ type
     procedure PaintCell(ACanvas: TGuiCanvas; const ARect: TGuiRect; AColumn: TGuiImageListColumn; const ACell: TGuiImageListCell; ASelected: Boolean);
     function HandleCellKey(var AEvent: TGuiEvent): Boolean;
   protected
+    function CaptionColumn: Integer;
+    function CanEditCaption(AIndex: Integer): Boolean; override;
+    function CaptionBounds(AIndex: Integer): TGuiRect; override;
     function HandleItemInput(var AEvent: TGuiEvent): Boolean; override;
     procedure ItemsChanged(Sender: TObject); override;
     procedure PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect); override;
@@ -217,6 +220,37 @@ begin
   end;
 end;
 
+function TGuiImageListBox.CaptionColumn: Integer;
+var I: Integer;
+begin
+  for I:=0 to Columns.Count - 1 do
+    if Columns[I].Kind = gicText then Exit(I);
+  Result:=-1;
+end;
+
+function TGuiImageListBox.CanEditCaption(AIndex: Integer): Boolean;
+begin
+  Result:=inherited CanEditCaption(AIndex) AND ((Columns.Count = 0) OR (CaptionColumn >= 0));
+end;
+
+function TGuiImageListBox.CaptionBounds(AIndex: Integer): TGuiRect;
+var View: TGuiRect;
+    I, Col: Integer;
+    X, Flex: TGuiFloat;
+begin
+  Result:=inherited CaptionBounds(AIndex);
+  if (Columns.Count = 0) OR (Result.Width <= 0) then Exit;
+  Col:=CaptionColumn;
+  Result.Width:=0;
+  if Col < 0 then Exit;
+  View:=GetContentRect;
+  Flex:=FlexibleWidth(View.Width);
+  X:=View.Left;
+  for I:=0 to Col - 1 do X:=X + CellWidth(Columns[I], Flex);
+  Result.Left:=X + 1;
+  Result.Width:=Min(CellWidth(Columns[Col], Flex), View.Left + View.Width - X) - 2;
+end;
+
 procedure TGuiImageListBox.PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect);
 var I: Integer;
     R: TGuiRect;
@@ -239,7 +273,8 @@ begin
     Cell:=ReadCell(AIndex, Column);
     ACanvas.PushClipRect(R);
     try
-      PaintCell(ACanvas, R, Column, Cell, IsSelected(AIndex));
+      if NOT IsEditingItem(AIndex) OR (I <> CaptionColumn) then
+        PaintCell(ACanvas, R, Column, Cell, IsSelected(AIndex));
       if (AIndex = SelectedIndex) AND Focused AND FocusVisible AND (Column.ID = FKeyColumnID) AND Column.Clickable then
         GuiPaintFocusIndicator(ACanvas, R, Style);
     finally

@@ -147,6 +147,7 @@ type
     procedure BringSelectedForward;
     procedure SendSelectedBackward;
     procedure SetZIndex(AElement: TGuiDesignerElement; AIndex: Integer);
+    procedure RenameElement(AElement: TGuiDesignerElement; const AName: String);
     procedure SetElementLocked(AElement: TGuiDesignerElement; AValue: Boolean);
     procedure SetElementVisible(AElement: TGuiDesignerElement; AValue: Boolean);
     procedure SetSelectedLocked(AValue: Boolean);
@@ -1324,6 +1325,16 @@ begin
     end;
   end;
   if Modified then Changed(Before) else Before.Free;
+end;
+
+procedure TGuiDesignerSurface.RenameElement(AElement: TGuiDesignerElement; const AName: String);
+var Before: TGuiDesignerModel;
+begin
+  if FReadOnly OR (FModel.IndexOf(AElement) < 0) OR AElement.Locked OR (AElement.Name = AName) then Exit;
+  CancelEdit;
+  Before:=FModel.Clone;
+  AElement.Name:=AName;
+  Changed(Before);
 end;
 
 procedure TGuiDesignerSurface.SetElementLocked(AElement: TGuiDesignerElement; AValue: Boolean);

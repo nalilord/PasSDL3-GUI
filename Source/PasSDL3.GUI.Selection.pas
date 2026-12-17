@@ -32,6 +32,7 @@ type
     procedure Add(const AKey: String);
     procedure Remove(const AKey: String);
     procedure Toggle(const AKey: String);
+    procedure RenameKey(const AOldKey, ANewKey: String);
     function Contains(const AKey: String): Boolean;
     procedure CopyTo(ADest: TStrings);
     property Count: Integer read GetCount;
@@ -128,6 +129,15 @@ begin
   if NOT Contains(AKey) then Exit;
   FKeys.Remove(AKey);
   if FAnchor = AKey then FAnchor:='';
+  Inc(FRevision);
+end;
+
+procedure TGuiSelection.RenameKey(const AOldKey, ANewKey: String);
+begin
+  if (AOldKey = ANewKey) OR NOT Contains(AOldKey) then Exit;
+  FKeys.Remove(AOldKey);
+  if ANewKey <> '' then FKeys.AddOrSetValue(ANewKey, 0);
+  if FAnchor = AOldKey then FAnchor:=ANewKey;
   Inc(FRevision);
 end;
 

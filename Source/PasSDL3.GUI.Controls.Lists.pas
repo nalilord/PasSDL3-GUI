@@ -16,6 +16,7 @@ uses
   PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Core,
   PasSDL3.GUI.Controls.Buttons,
+  PasSDL3.GUI.Controls.CaptionEdit,
   PasSDL3.GUI.Controls.Text;
 
 type
@@ -23,7 +24,7 @@ type
 
   TGuiListReorderEvent = procedure(Sender: TGuiControl; AFromIndex, AToIndex: Integer) of object;
 
-  TGuiListBox = class(TGuiControl)
+  TGuiListBox = class(TGuiCaptionList)
   private type
     PListEventGuard = ^TListEventGuard;
     TListEventGuard = record
@@ -79,6 +80,12 @@ type
     procedure SetSelectedIndex(AValue: Integer);
   protected
     FOnSelect: TGuiNotifyEvent;
+    function CaptionIndex: Integer; override;
+    function CanEditCaption(AIndex: Integer): Boolean; override;
+    procedure RevealCaption(AIndex: Integer); override;
+    function CaptionBounds(AIndex: Integer): TGuiRect; override;
+    function ReadCaption(AIndex: Integer): String; override;
+    procedure WriteCaption(AIndex: Integer; const AValue: String); override;
     function SupportsVirtualRows: Boolean; virtual;
     procedure PaintVirtualItem(ACanvas: TGuiCanvas; AIndex: Integer; const AItem: TGuiVirtualItem; const ARect: TGuiRect); virtual;
     function GetContentRect: TGuiRect;
@@ -191,6 +198,7 @@ type
     function GetItemIndex: Integer;
     procedure SetItemIndex(AValue: Integer);
   protected
+    function CaptionBounds(AIndex: Integer): TGuiRect; override;
     procedure ItemsChanged(Sender: TObject); override;
     procedure PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect); override;
   public
@@ -217,7 +225,7 @@ type
     constructor Create(const AText: String; ALevel: Integer);
   end;
 
-  TGuiTreeView = class(TGuiControl)
+  TGuiTreeView = class(TGuiCaptionList)
   private
     FSelectionLink: TGuiSelectionLink;
     FOnItemKey: TGuiItemKeyEvent;
@@ -257,6 +265,12 @@ type
     function GetNode(AIndex: Integer): TGuiTreeNode;
     function GetNodeCount: Integer;
   protected
+    function CaptionIndex: Integer; override;
+    function CanEditCaption(AIndex: Integer): Boolean; override;
+    procedure RevealCaption(AIndex: Integer); override;
+    function CaptionBounds(AIndex: Integer): TGuiRect; override;
+    function ReadCaption(AIndex: Integer): String; override;
+    procedure WriteCaption(AIndex: Integer; const AValue: String); override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     function IsSelected(AIndex: Integer): Boolean;
@@ -500,6 +514,8 @@ type
     function GetItemEnabled(AIndex: Integer): Boolean;
     procedure SetItemEnabled(AIndex: Integer; AValue: Boolean);
   protected
+    function CanEditCaption(AIndex: Integer): Boolean; override;
+    function CaptionBounds(AIndex: Integer): TGuiRect; override;
     function CreateItems: TStringList; override;
     procedure ItemsChanged(Sender: TObject); override;
     function IndicatorSize: TGuiSize; virtual;
@@ -753,6 +769,39 @@ begin
   end;
 end;
 
+function TGuiListBox.CaptionIndex: Integer;
+begin
+  Result:=SelectedIndex;
+end;
+
+function TGuiListBox.CanEditCaption(AIndex: Integer): Boolean;
+begin
+  Result:=NOT Assigned(FReadItem) AND NOT Items.Sorted AND (AIndex >= 0) AND (AIndex < Items.Count);
+end;
+
+procedure TGuiListBox.RevealCaption(AIndex: Integer);
+begin
+  SelectedIndex:=AIndex;
+end;
+
+function TGuiListBox.CaptionBounds(AIndex: Integer): TGuiRect;
+var View: TGuiRect;
+begin
+  View:=GetContentRect;
+  Result:=RowEditorBounds(View, View.Top + AIndex * ItemHeight - ScrollY, ItemHeight);
+end;
+
+function TGuiListBox.ReadCaption(AIndex: Integer): String;
+begin
+  Result:=Items[AIndex];
+end;
+
+procedure TGuiListBox.WriteCaption(AIndex: Integer; const AValue: String);
+begin
+  if Assigned(Selection) AND NOT Assigned(FOnItemKey) then Selection.RenameKey(Items[AIndex], AValue);
+  Items[AIndex]:=AValue;
+end;
+
 function TGuiListBox.GetSelection: TGuiSelection;
 begin
   Result:=FSelectionLink.Model;
@@ -880,6 +929,7 @@ begin
     Exit;
   end;
 
+  CancelEdit;
   FSelectedIndex:=AValue;
   EnsureSelectionVisible;
 
@@ -904,6 +954,7 @@ end;
 
 procedure TGuiListBox.ItemsChanged(Sender: TObject);
 begin
+  CancelEdit;
   FSelectionLink.Cancel;
   CancelRowDrag;
   if FSelectedIndex >= ItemCount then FSelectedIndex:=ItemCount - 1;
@@ -919,6 +970,7 @@ end;
 procedure TGuiListBox.SetScrollY(AValue: TGuiFloat);
 begin
   FScrollY:=EnsureRange(AValue, 0, MaxScrollY);
+  PlaceEditor;
 end;
 
 function TGuiListBox.GetContentRect: TGuiRect;
@@ -1147,7 +1199,7 @@ end;
 
 procedure TGuiListBox.PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect);
 begin
-  PaintItemText(ACanvas, ItemText[AIndex], ARect);
+  if NOT IsEditingItem(AIndex) then PaintItemText(ACanvas, ItemText[AIndex], ARect);
 end;
 
 procedure TGuiListBox.PaintItemText(ACanvas: TGuiCanvas; const AText: String; const ARect: TGuiRect);
@@ -1167,6 +1219,13 @@ begin
     DrawControlText(ACanvas, Text, R, GuiColor(255, 255, 255), ghtaLeft, gvtaCenter);
   end else
     DrawControlText(ACanvas, Text, R, GuiResolveTextColor(Style, States), ghtaLeft, gvtaCenter);
+end;
+
+function TGuiRadioGroup.CaptionBounds(AIndex: Integer): TGuiRect;
+begin
+  Result:=inherited CaptionBounds(AIndex);
+  if Style.ClassicEdges then Result:=GuiInflateRect(Result, GuiBoxLTRB(17, 0, 0, 0))
+  else Result:=GuiInflateRect(Result, GuiBoxLTRB(28, 0, 0, 0));
 end;
 
 constructor TGuiRadioGroup.Create;
@@ -1203,6 +1262,7 @@ begin
     GuiClassicChoice(ACanvas, R, True, AIndex = SelectedIndex, False, Enabled, Pressed AND (AIndex = SelectedIndex));
     TextColor:=Style.TextColor;
     if NOT Enabled then TextColor:=Style.DisabledTextColor;
+    if IsEditingItem(AIndex) then Exit;
     R:=GuiInflateRect(ARect, GuiBoxLTRB(21, 1, 4, 1));
     DrawControlText(ACanvas, Items[AIndex], R, TextColor, ghtaLeft, gvtaCenter);
     if Focused AND FocusVisible AND (AIndex = SelectedIndex) AND (Style.FocusWidth > 0) then GuiClassicFocus(ACanvas, R, TextColor);
@@ -1219,6 +1279,7 @@ begin
   end;
   ACanvas.DrawRoundedBorder(R,9,Max(1,Style.BorderWidth),Color);
   if AIndex=SelectedIndex then ACanvas.FillRoundedRect(GuiInflateRect(R,GuiBox(5)),4,Color);
+  if IsEditingItem(AIndex) then Exit;
   DrawControlText(ACanvas,Items[AIndex],GuiInflateRect(ARect,GuiBoxLTRB(34,2,8,2)),TextColor,ghtaLeft,gvtaCenter);
 end;
 
@@ -1264,7 +1325,7 @@ begin
   try
   if (AEvent.Kind = gekMouseDown) AND (AEvent.Button = gmbLeft) then FSuppressRowClick:=False;
   inherited HandleEvent(AEvent);
-  if NOT Guard.Alive then Exit;
+  if NOT Guard.Alive OR ((AEvent.Kind = gekKeyDown) AND AEvent.Handled) then Exit;
   if (AEvent.Kind IN [gekCancel,gekBlur]) OR NOT Enabled then
   begin
     FSelectionLink.Cancel;
@@ -1455,6 +1516,45 @@ begin
   Expanded:=True;
 end;
 
+function TGuiTreeView.CaptionIndex: Integer;
+begin
+  Result:=SelectedIndex;
+end;
+
+function TGuiTreeView.CanEditCaption(AIndex: Integer): Boolean;
+begin
+  Result:=NOT Assigned(FReadItem) AND (ViewIndex(AIndex) >= 0);
+end;
+
+procedure TGuiTreeView.RevealCaption(AIndex: Integer);
+var Y, H: TGuiFloat;
+begin
+  Y:=ViewIndex(AIndex) * ItemHeight;
+  H:=GetContentRect.Height;
+  if Y < FScrollY then ScrollY:=Y
+  else if Y + ItemHeight > FScrollY + H then ScrollY:=Y + ItemHeight - H;
+  SelectedIndex:=AIndex;
+end;
+
+function TGuiTreeView.CaptionBounds(AIndex: Integer): TGuiRect;
+var View: TGuiRect;
+begin
+  View:=GetContentRect;
+  Result:=RowEditorBounds(View, View.Top + ViewIndex(AIndex) * ItemHeight - ScrollY, ItemHeight);
+  Result:=GuiInflateRect(Result, GuiBoxLTRB(16 + Nodes[AIndex].Level * 16, 0, 0, 0));
+end;
+
+function TGuiTreeView.ReadCaption(AIndex: Integer): String;
+begin
+  Result:=Nodes[AIndex].Text;
+end;
+
+procedure TGuiTreeView.WriteCaption(AIndex: Integer; const AValue: String);
+begin
+  if Assigned(Selection) AND NOT Assigned(FOnItemKey) then Selection.RenameKey(Nodes[AIndex].Text, AValue);
+  Nodes[AIndex].Text:=AValue;
+end;
+
 function TGuiTreeView.GetSelection: TGuiSelection;
 begin
   Result:=FSelectionLink.Model;
@@ -1507,6 +1607,7 @@ end;
 
 destructor TGuiTreeView.Destroy;
 begin
+  if Editing then Editor.Visible:=False;
   ClearNodes;
   FNodes.Free;
   FreeAndNil(FSelectionLink);
@@ -1529,6 +1630,7 @@ procedure TGuiTreeView.ClearNodes;
 var
   I: Integer;
 begin
+  CancelEdit;
   for I:=FNodes.Count - 1 downto 0 do
     TObject(FNodes[I]).Free;
 
@@ -1564,6 +1666,7 @@ begin
   if FSelectedIndex = AValue then
     Exit;
 
+  CancelEdit;
   FSelectedIndex:=AValue;
 
   if Assigned(FOnSelect) then
@@ -1579,6 +1682,7 @@ begin
     AValue:=MaxScrollY;
 
   FScrollY:=AValue;
+  PlaceEditor;
 end;
 
 function TGuiTreeView.GetMaxScrollY: TGuiFloat;
@@ -1685,6 +1789,7 @@ procedure TGuiTreeView.SetVirtualRows(ACount: Integer; ARead: TGuiReadItemEvent;
 begin
   if (ACount < 0) OR ((ACount > 0) AND NOT Assigned(ARead)) then
     raise EArgumentException.Create('A virtual tree requires a nonnegative count and a reader');
+  CancelEdit;
   FSelectionLink.Cancel;
   FVirtualCount:=ACount;
   FReadItem:=ARead;
@@ -1726,16 +1831,11 @@ end;
 procedure TGuiTreeView.SelectNode(AIndex: Integer; const AEvent: TGuiEvent);
 var
   Index: Integer;
-  Top, H: TGuiFloat;
 begin
   Index:=ViewIndex(AIndex);
   if Index < 0 then Exit;
   FSelectionLink.Choose(Index, VisibleNodeCount, AEvent);
-  Top:=Index * FItemHeight;
-  H:=GetContentRect.Height;
-  if Top < FScrollY then SetScrollY(Top)
-  else if Top + FItemHeight > FScrollY + H then SetScrollY(Top + FItemHeight - H);
-  SelectedIndex:=AIndex;
+  RevealCaption(AIndex);
 end;
 
 procedure TGuiTreeView.UpdateInteraction(AStage: TGuiInteractionStage);
@@ -1832,7 +1932,7 @@ begin
 
       if Style.ClassicEdges AND (I = FSelectedIndex) AND Focused AND FocusVisible AND (Style.FocusWidth > 0) then
         GuiClassicFocus(ACanvas, ItemRect, Ink);
-      DrawControlText(ACanvas, Node.Text, GuiInflateRect(ItemRect, GuiBoxLTRB(22 + (Node.Level * 16), 2, 8, 2)),
+      if NOT IsEditingItem(I) then DrawControlText(ACanvas, Node.Text, GuiInflateRect(ItemRect, GuiBoxLTRB(22 + (Node.Level * 16), 2, 8, 2)),
         Ink, ghtaLeft, gvtaCenter);
       finally
         ACanvas.PopClipRect;
@@ -1863,6 +1963,7 @@ var
   ParentLevel: Integer;
 begin
   inherited HandleEvent(AEvent);
+  if (AEvent.Kind = gekKeyDown) AND AEvent.Handled then Exit;
   if AEvent.Kind IN [gekCancel, gekBlur] then FDraggingScrollBar:=False;
   if FSelectionLink.Handle(AEvent, GuiSelectionRows(GetContentRect, FItemHeight, FScrollY, VisibleNodeCount), FScrollY) then Exit;
   if NOT Enabled OR AEvent.Handled then Exit;
@@ -3609,6 +3710,16 @@ begin
     ACanvas.FillRoundedRect(GuiRect(ARect.Left+4,ARect.Top+8,10,2),1,Color);
 end;
 
+function TGuiCheckListBox.CanEditCaption(AIndex: Integer): Boolean;
+begin
+  Result:=inherited CanEditCaption(AIndex) AND ItemEnabled[AIndex];
+end;
+
+function TGuiCheckListBox.CaptionBounds(AIndex: Integer): TGuiRect;
+begin
+  Result:=GuiInflateRect(inherited CaptionBounds(AIndex), GuiBoxLTRB(IndicatorSize.Width + 10, 0, 0, 0));
+end;
+
 procedure TGuiCheckListBox.PaintItemContent(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect);
 var Size: TGuiSize;
 R: TGuiRect;
@@ -3620,6 +3731,7 @@ begin
   R:=GuiRect(ARect.Left+8,ARect.Top+(ARect.Height-Size.Height)/2,Size.Width,Size.Height);
   if Style.ClassicEdges AND FPaintingSelected then ACanvas.FillRect(ARect, Style.FocusedBorderColor);
   PaintCheckIndicator(ACanvas,R,State[AIndex],Active);
+  if IsEditingItem(AIndex) then Exit;
   Color:=Style.TextColor;
   if Style.ClassicEdges AND FPaintingSelected then Color:=GuiColor(255, 255, 255);
   if NOT Active then Color:=Style.DisabledTextColor;

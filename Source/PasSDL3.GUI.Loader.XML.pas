@@ -18,6 +18,7 @@ uses
   PasSDL3.GUI.Controls.Ribbon,
   PasSDL3.GUI.Controls.TitleBar,
   PasSDL3.GUI.Controls.Containers,
+  PasSDL3.GUI.Controls.CaptionEdit,
   PasSDL3.GUI.Controls.Text,
   PasSDL3.GUI.Controls.Transforms,
   PasSDL3.GUI.Controls.Plots,
@@ -907,6 +908,8 @@ begin
     TGuiImageListBox(AControl).Items.Text:=StringReplace(Attr(ANode, 'items', ''), '|', #10, [rfReplaceAll]);
     TGuiImageListBox(AControl).SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '-1'));
   end;
+  if AControl IS TGuiCaptionList then
+    TGuiCaptionList(AControl).Editable:=AttrBool(ANode, 'editable', False);
   if AControl IS TGuiListBox then
   begin
     TGuiListBox(AControl).ReorderEnabled:=AttrBool(ANode, 'reorderEnabled', False);

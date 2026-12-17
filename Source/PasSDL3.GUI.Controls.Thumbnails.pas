@@ -8,7 +8,7 @@ interface
 
 uses
   SysUtils, Math, Generics.Collections, PasSDL3.GUI.Types, PasSDL3.GUI.Selection, PasSDL3.GUI.Core,
-  PasSDL3.GUI.Renderer.Canvas, PasSDL3.GUI.Controls.Images;
+  PasSDL3.GUI.Renderer.Canvas, PasSDL3.GUI.Controls.Images, PasSDL3.GUI.Controls.CaptionEdit;
 
 type
   TGuiThumbnailItem = class
@@ -28,7 +28,7 @@ type
     property Data: TObject read FData write FData;
   end;
 
-  TGuiThumbnailList = class(TGuiControl)
+  TGuiThumbnailList = class(TGuiCaptionList)
   private type
     TGrid = record
       FView: TGuiRect;
@@ -57,6 +57,7 @@ type
     function GetItem(AIndex: Integer): TGuiThumbnailItem;
     function GetMaxScrollY: TGuiFloat;
     function TileRect(const AGrid: TGrid; AIndex: Integer): TGuiRect;
+    function LabelBounds(const ATile: TGuiRect): TGuiRect;
     function HitItem(const AGrid: TGrid; const APoint: TGuiPoint): Integer;
     procedure SetThumbnailWidth(AValue: TGuiFloat);
     procedure SetThumbnailHeight(AValue: TGuiFloat);
@@ -69,6 +70,12 @@ type
   protected
     FTileGap, FCaptionHeight: TGuiFloat;
     FSingleClick: Boolean;
+    function CaptionIndex: Integer; override;
+    function CanEditCaption(AIndex: Integer): Boolean; override;
+    procedure RevealCaption(AIndex: Integer); override;
+    function CaptionBounds(AIndex: Integer): TGuiRect; override;
+    function ReadCaption(AIndex: Integer): String; override;
+    procedure WriteCaption(AIndex: Integer; const AValue: String); override;
     procedure SetOverlayScrollBars(AValue: Boolean); override;
     function TileCaption(ACanvas: TGuiCanvas; AIndex: Integer; AWidth: TGuiFloat): String; virtual;
     procedure PaintThumbnailOverlay(ACanvas: TGuiCanvas; const ARect: TGuiRect; AIndex: Integer); virtual;
@@ -118,6 +125,64 @@ begin
   FMeasuredSubText:=FSubText;
   FFittedCaption:=ACanvas.FitCaption(ACaption, AWidth);
   FFittedSubText:=ACanvas.FitCaption(FSubText, AWidth);
+end;
+
+function TGuiThumbnailList.CaptionIndex: Integer;
+begin
+  Result:=SelectedIndex;
+end;
+
+function TGuiThumbnailList.CanEditCaption(AIndex: Integer): Boolean;
+begin
+  Result:=(AIndex >= 0) AND (AIndex < Count) AND (FCaptionHeight > 0);
+end;
+
+procedure TGuiThumbnailList.RevealCaption(AIndex: Integer);
+var Layout: TGrid;
+    R: TGuiRect;
+begin
+  Layout:=Grid;
+  R:=LabelBounds(TileRect(Layout, AIndex));
+  if R.Top < Layout.FView.Top then SetScrollY(FScrollY + R.Top - Layout.FView.Top)
+  else if R.Top + R.Height > Layout.FView.Top + Layout.FView.Height then
+    SetScrollY(FScrollY + R.Top + R.Height - Layout.FView.Top - Layout.FView.Height);
+  if SelectedIndex <> AIndex then
+  begin
+    FSelected:=AIndex;
+    if Assigned(FOnSelect) then FOnSelect(Self);
+  end;
+end;
+
+function TGuiThumbnailList.LabelBounds(const ATile: TGuiRect): TGuiRect;
+var W, H: TGuiFloat;
+begin
+  H:=FCaptionHeight + FSubTextHeight;
+  W:=0;
+  if FCaptionBesideImage then W:=Min(ATile.Width, FThumbnailWidth);
+  Result:=GuiRect(ATile.Left + W + 8, ATile.Top + ATile.Height - H, Max(0, ATile.Width - W - 16), FCaptionHeight - 1);
+  if FCaptionBesideImage then Result.Top:=ATile.Top + Floor((ATile.Height - H) / 2);
+end;
+
+function TGuiThumbnailList.CaptionBounds(AIndex: Integer): TGuiRect;
+var Layout: TGrid;
+begin
+  Layout:=Grid;
+  Result:=LabelBounds(TileRect(Layout, AIndex));
+  Result.Left:=Result.Left - 4;
+  Result.Width:=Result.Width + 8;
+  if Layout.FMaxScroll > 0 then Result.Width:=Min(Result.Width, VerticalScrollTrack(AbsoluteBounds).Left - Result.Left);
+  if (Result.Top < Layout.FView.Top) OR (Result.Top + Result.Height > Layout.FView.Top + Layout.FView.Height) then Result.Width:=0;
+end;
+
+function TGuiThumbnailList.ReadCaption(AIndex: Integer): String;
+begin
+  Result:=Items[AIndex].Caption;
+end;
+
+procedure TGuiThumbnailList.WriteCaption(AIndex: Integer; const AValue: String);
+begin
+  if Assigned(Selection) AND NOT Assigned(FOnItemKey) then Selection.RenameKey(Items[AIndex].Caption, AValue);
+  Items[AIndex].Caption:=AValue;
 end;
 
 function TGuiThumbnailList.GetSelection: TGuiSelection;
@@ -193,6 +258,7 @@ end;
 procedure TGuiThumbnailList.DeleteItem(AIndex: Integer);
 begin
   FSelectionLink.Cancel;
+  CancelEdit;
   FItems.Delete(AIndex);
   FPressedItem:=-1;
   SetScrollY(FScrollY);
@@ -203,6 +269,7 @@ end;
 procedure TGuiThumbnailList.ClearItems;
 begin
   FSelectionLink.Cancel;
+  CancelEdit;
   FItems.Clear;
   FPressedItem:=-1;
   FDraggingBar:=False;
@@ -289,6 +356,7 @@ var Changed: Boolean;
 begin
   AIndex:=EnsureRange(AIndex, -1, Count - 1);
   Changed:=AIndex <> FSelected;
+  if Changed then CancelEdit;
   FSelected:=AIndex;
   RevealSelection;
   if Changed AND Assigned(FOnSelect) then FOnSelect(Self);
@@ -334,6 +402,7 @@ end;
 procedure TGuiThumbnailList.SetScrollY(AValue: TGuiFloat);
 begin
   FScrollY:=EnsureRange(AValue, 0, MaxScrollY);
+  PlaceEditor;
 end;
 
 procedure TGuiThumbnailList.SetOverlayScrollBars(AValue: Boolean);
@@ -374,20 +443,18 @@ begin
     Round(ARect.Top + ARect.Height) - Round(ARect.Top));
   TextHeight:=FCaptionHeight + FSubTextHeight;
   Frame:=Tile;
+  LabelRect:=LabelBounds(Tile);
   if FCaptionBesideImage then
   begin
     Frame.Width:=Min(Tile.Width, FThumbnailWidth);
     Frame.Height:=Min(Tile.Height, FThumbnailHeight);
     Frame.Top:=Tile.Top + Floor((Tile.Height - Frame.Height) / 2);
     Inner:=GuiInflateRect(Frame, GuiBox(2));
-    LabelRect:=GuiRect(Tile.Left + Frame.Width + 8, Tile.Top + Floor((Tile.Height - TextHeight) / 2),
-      Max(0, Tile.Width - Frame.Width - 16), FCaptionHeight - 1);
   end
   else
   begin
     Frame.Height:=Tile.Height - TextHeight;
     Inner:=GuiInflateRect(Frame, GuiBoxLTRB(2, 2, 2, 0));
-    LabelRect:=GuiRect(Tile.Left + 8, Frame.Top + Frame.Height, Max(0, Tile.Width - 16), FCaptionHeight - 1);
   end;
   Hot:=Enabled AND Assigned(Context) AND Hovered AND GuiRectContains(Tile, Context.MousePosition) AND
     (ItemIndexAtPoint(Context.MousePosition) = AIndex);
@@ -432,7 +499,7 @@ begin
   end;
   ACanvas.PushClipRect(LabelRect);
   try
-    DrawControlText(ACanvas, Title, LabelRect, Ink, ghtaLeft);
+    if NOT IsEditingItem(AIndex) then DrawControlText(ACanvas, Title, LabelRect, Ink, ghtaLeft);
   finally
     ACanvas.PopClipRect;
   end;
@@ -457,6 +524,7 @@ begin
   inherited;
   Layout:=Grid;
   FScrollY:=Min(FScrollY, Layout.FMaxScroll);
+  PlaceEditor;
   if (Layout.FView.Width <= 0) OR (Layout.FView.Height <= 0) then Exit;
   First:=Floor(FScrollY / Layout.FRowStep) * Layout.FColumns;
   Last:=Min(Count - 1, Ceil((FScrollY + Layout.FView.Height) / Layout.FRowStep) * Layout.FColumns - 1);
@@ -535,6 +603,7 @@ var Layout: TGrid;
     Index: Integer;
 begin
   inherited;
+  if (AEvent.Kind = gekKeyDown) AND AEvent.Handled then Exit;
   if (AEvent.Kind IN [gekBlur, gekCancel]) OR NOT Enabled then
   begin
     FSelectionLink.Cancel;
