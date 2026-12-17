@@ -11,8 +11,8 @@ The captions suggest an interaction to try in the running example.
 
 | [Composition designer](../Examples/01_test_lab/TestLab.Designer.pas) | [Timeline editor](../Examples/01_test_lab/TestLab.Timeline.pas) |
 | :---: | :---: |
-| [![Composition stage and layer stack](images/test-lab-designer-studio.png)](images/test-lab-designer-studio.png) | [![Video and audio tracks under the time ruler](images/test-lab-timeline-studio.png)](images/test-lab-timeline-studio.png) |
-| Select a layer and change its transform in the inspector. | Trim a clip and scrub the ruler to check its timecode. |
+| [![Composition stage and layer stack](images/test-lab-designer-studio.png)](images/test-lab-designer-studio.png) | [![Video with Colour and Motion subtracks above the dialogue waveform](images/test-lab-timeline-studio.png)](images/test-lab-timeline-studio.png) |
+| Select a layer and change its transform in the inspector. | Trim a clip, then toggle overlay scrollbars on the last track. |
 
 | [Keyframes](../Examples/01_test_lab/TestLab.Creative.pas) | [Curve editor](../Examples/01_test_lab/TestLab.Curves.pas) |
 | :---: | :---: |
@@ -81,7 +81,7 @@ The captions suggest an interaction to try in the running example.
 | [Layout & scrolling](../Examples/01_test_lab/TestLab.App.pas) | [Rendering & themes](../Examples/01_test_lab/TestLab.App.pas) |
 | :---: | :---: |
 | [![Two-axis scroll box beside a resizable pane](images/test-lab-layout-dark.png)](images/test-lab-layout-dark.png) | [![Image fit, clipping and text samples](images/test-lab-rendering-dark.png)](images/test-lab-rendering-dark.png) |
-| Scroll in both directions and drag the divider. | Compare stretch, contain and cover with the same atlas. |
+| Toggle overlay scrollbars and drag the divider. | Compare stretch, contain and cover with the same atlas. |
 
 
 ### Saved workspaces
@@ -185,5 +185,5 @@ the same control classes. [Compare their styling](DEVELOPER_GUIDE.md#styling).
 The [cover](images/studio-workspace.png) combines the designer and timeline in a custom
 layout. It uses the bundled stills for the stage and clip previews. The timeline
 and file browser here also show sample media, and the chat includes a local draft.
-The standard timeline demonstrates placeholder thumbnails. See the [capture instructions](../Examples/01_test_lab/README.md#unattended-runs)
+The timeline shows independent Colour and Motion effects under V1. See the [capture instructions](../Examples/01_test_lab/README.md#unattended-runs)
 to render the stock pages and additional interaction states.

@@ -266,6 +266,21 @@ begin
     Check((Scroll.ScrollX = Scroll.MaxScrollX) AND
       (Scroll.ScrollY = Scroll.MaxScrollY),
       'Scroll offsets clamp to their content ranges');
+    Scroll.OverlayScrollBars:=True;
+    Check((Scroll.ViewportWidth = 100) AND (Scroll.ViewportHeight = 100) AND
+      (Scroll.ScrollX = 200) AND (Scroll.ScrollY = 100), 'Switching to overlays reclamps both scroll offsets');
+    Scroll.Paint(Canvas);
+    Check((Canvas.FirstClip.Width = 100) AND (Canvas.FirstClip.Height = 100) AND
+      (Scroll.HitTest(GuiPoint(50, 94)) = Scroll) AND (Scroll.HitTest(GuiPoint(94, 50)) = Scroll) AND
+      (Scroll.HitTest(GuiPoint(50, 50)) = Child), 'Overlays paint children to the edge and intercept only rail input');
+    Child.Bounds:=GuiRect(0, 0, 100, 200);
+    Scroll.Paint(Canvas);
+    Check((Scroll.MaxScrollX = 0) AND (Scroll.HitTest(GuiPoint(50, 94)) = Child),
+      'Vertical overlay does not force a second scrollbar');
+    Scroll.ApplyOverlayScrollBars(True);
+    Check(Child.OverlayScrollBars, 'ApplyOverlayScrollBars reaches nested controls even when the parent already matches');
+    Scroll.ApplyOverlayScrollBars(False);
+    Check(NOT Child.OverlayScrollBars AND (Scroll.MaxScrollX = 12) AND (Scroll.MaxScrollY = 112), 'Returning to gutters restores cross-axis overflow');
   finally
     Scroll.Free;
   end;

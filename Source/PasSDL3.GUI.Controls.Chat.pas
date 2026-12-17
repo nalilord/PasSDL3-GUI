@@ -719,7 +719,7 @@ begin
   finally
     ACanvas.PopClipRect;
   end;
-  if MaxScrollY > 0 then PaintScrollBar(ACanvas, Track, Thumb, goVertical, FDragging);
+  if MaxScrollY > 0 then PaintScrollBar(ACanvas, Track, Thumb, goVertical, FDragging, OverlayScrollBars);
   if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 

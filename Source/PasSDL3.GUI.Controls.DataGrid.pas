@@ -87,7 +87,7 @@ type
     procedure ClickCell(const AEvent: TGuiEvent);
     procedure KeyDown(var AEvent: TGuiEvent);
     procedure PaintHeader(ACanvas: TGuiCanvas);
-    procedure PaintRow(ACanvas: TGuiCanvas; ARow: Integer);
+    procedure PaintRow(ACanvas: TGuiCanvas; ARow: Integer; AHeight: TGuiFloat);
   protected
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
@@ -241,6 +241,7 @@ end;
 constructor TGuiDataGrid.Create;
 begin
   inherited;
+  OverlayScrollBars:=True;
   FSelectionLink:=TGuiSelectionLink.Create(SelectionKey);
   CanFocus:=True;
   TabStop:=True;
@@ -1135,9 +1136,9 @@ begin
   end;
 end;
 
-procedure TGuiDataGrid.PaintRow(ACanvas: TGuiCanvas; ARow: Integer);
+procedure TGuiDataGrid.PaintRow(ACanvas: TGuiCanvas; ARow: Integer; AHeight: TGuiFloat);
 begin
-  if Assigned(FLayout) then ACanvas.PushClipRect(FLayout.RowClip(ARow, VisibleCount, ROW_HEIGHT));
+  if Assigned(FLayout) then ACanvas.PushClipRect(FullWidthRowRect(FLayout.RowClip(ARow, VisibleCount, ROW_HEIGHT, AHeight)));
   try
     PaintCells(ACanvas, ARow);
   finally
@@ -1150,10 +1151,10 @@ var I, First, Last, FixedRows: Integer;
 begin
   FixedRows:=0;
   if Assigned(FLayout) then FixedRows:=Round(FLayout.FrozenHeight(VisibleCount, ROW_HEIGHT) / ROW_HEIGHT);
-  for I:=0 to FixedRows - 1 do PaintRow(ACanvas, I);
+  for I:=0 to FixedRows - 1 do PaintRow(ACanvas, I, AView.Height);
   First:=FixedRows + Max(0, Floor(FScroll / ROW_HEIGHT));
   Last:=Min(VisibleCount - 1, Ceil((FScroll + AView.Height) / ROW_HEIGHT) - 1);
-  for I:=First to Last do PaintRow(ACanvas, I);
+  for I:=First to Last do PaintRow(ACanvas, I, AView.Height);
 end;
 
 procedure TGuiDataGrid.PaintSelf(ACanvas: TGuiCanvas);
@@ -1164,20 +1165,22 @@ begin
   R:=Body;
   ACanvas.DrawSurface(Style.Background, AbsoluteBounds, Style.CornerRadius);
   PaintHeader(ACanvas);
-  ACanvas.PushClipRect(FullWidthRowRect(R));
+  if OverlayScrollBars AND Assigned(FLayout) AND (FLayout.MaxScrollX > 0) then
+    R.Height:=Max(0, AbsoluteBounds.Top + AbsoluteBounds.Height - 1 - R.Top);
+  ACanvas.PushClipRect(FullWidthRowRect(R, MaxScrollY > 0));
   try
     PaintRows(ACanvas, R);
     if VisibleCount = 0 then DrawControlText(ACanvas, 'No rows', R, Style.DisabledTextColor, ghtaCenter);
   finally
     ACanvas.PopClipRect;
   end;
+  FSelectionLink.Paint(ACanvas, R, FScroll, Style.CheckedBorderColor);
   if Assigned(FLayout) then
   begin
-    FLayout.Paint(ACanvas, Self);
-    if FLayout.MaxScrollX > 0 then PaintScrollBar(ACanvas, FLayout.Track, FLayout.Thumb, goHorizontal, FLayout.Dragging, True);
+    FLayout.Paint(ACanvas, Self, R.Height);
+    if FLayout.MaxScrollX > 0 then PaintScrollBar(ACanvas, FLayout.Track, FLayout.Thumb, goHorizontal, FLayout.Dragging, OverlayScrollBars);
   end;
-  FSelectionLink.Paint(ACanvas, R, FScroll, Style.CheckedBorderColor);
-  if MaxScrollY > 0 then PaintScrollBar(ACanvas, Track, Thumb, goVertical, FDragging, True);
+  if MaxScrollY > 0 then PaintScrollBar(ACanvas, Track, Thumb, goVertical, FDragging, OverlayScrollBars);
   DrawControlBorder(ACanvas, AbsoluteBounds, Style.BorderColor);
   if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
   if FInvalid AND Editing then ACanvas.DrawBorder(GuiInflateRect(FEditor.AbsoluteBounds, GuiBox(-1)), 1, GuiColor(249, 86, 74));

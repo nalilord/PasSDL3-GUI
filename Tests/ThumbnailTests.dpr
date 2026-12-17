@@ -104,6 +104,18 @@ begin
     Context.Paint(Canvas);
     Check((Canvas.FTitle.Left > Gallery.ItemRect(0).Left + 100) AND
       (Canvas.FTitle.Left = Canvas.FDetail.Left) AND (Canvas.ClipDepth = 0), 'Both lines beside preview');
+    Gallery.Padding:=GuiBox(0);
+    R:=Gallery.ItemRect(0);
+    Gallery.OverlayScrollBars:=True;
+    Check((Gallery.ItemRect(0).Width > R.Width) AND (Gallery.ItemIndexAtPoint(GuiPoint(274, 25)) = -1),
+      'Overlay widens thumbnail rows and keeps thumb presses out of tile hit testing');
+    Gallery.CaptionBesideImage:=False;
+    Gallery.ThumbnailWidth:=84;
+    Gallery.SelectedIndex:=5;
+    Check(Gallery.ItemRect(2).Top = Gallery.ItemRect(0).Top, 'Overlay permits a third tile per row');
+    Gallery.OverlayScrollBars:=False;
+    Check((Gallery.ItemRect(2).Top > Gallery.ItemRect(0).Top) AND (Gallery.ScrollY = Gallery.MaxScrollY),
+      'Restoring the gutter reflows tiles and reveals the selected item');
     Writeln('PASS thumbnail captions, compact rows, hit testing and scrolling');
   finally
     Canvas.Free;

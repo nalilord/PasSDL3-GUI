@@ -117,6 +117,7 @@ type
     function ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
     procedure RecalculateContentHeight;
   protected
+    procedure SetOverlayScrollBars(AValue: Boolean); override;
     function GetChildPaintOffset: TGuiPoint; override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
@@ -749,6 +750,15 @@ begin
   FScrollY:=AValue;
 end;
 
+procedure TGuiScrollBox.SetOverlayScrollBars(AValue: Boolean);
+begin
+  if OverlayScrollBars = AValue then Exit;
+  inherited;
+  FDraggingScrollBar:=False;
+  FDraggingHorizontal:=False;
+  RecalculateContentHeight;
+end;
+
 procedure TGuiScrollBox.SetScrollX(AValue: TGuiFloat);
 begin
   FScrollX:=EnsureRange(AValue, 0, MaxScrollX);
@@ -768,7 +778,7 @@ begin
   begin
     Exit(GuiScrollTrackRect(GuiInflateRect(Rect, GuiBox(2)), goHorizontal, Max(8, Style.ScrollBarSize), 0, 0));
   end;
-  Result:=GuiScrollTrackRect(Rect, goHorizontal, Max(0, Bounds.Height - FViewportHeight));
+  Result:=GuiScrollTrackRect(Rect, goHorizontal, Max(8, Style.ScrollBarSize));
 end;
 
 function TGuiScrollBox.HorizontalThumbRect: TGuiRect;
@@ -795,11 +805,12 @@ var Rect: TGuiRect;
 begin
   Rect:=AbsoluteBounds;
   Rect.Height:=FViewportHeight;
+  if OverlayScrollBars AND (MaxScrollX > 0) then Rect.Height:=Max(0, Rect.Height - Max(8, Style.ScrollBarSize));
   if Style.ClassicEdges then
   begin
     Exit(GuiScrollTrackRect(GuiInflateRect(Rect, GuiBox(2)), goVertical, Max(8, Style.ScrollBarSize), 0, 0));
   end;
-  Result:=GuiScrollTrackRect(Rect, goVertical, Max(0, Bounds.Width - FViewportWidth));
+  Result:=GuiScrollTrackRect(Rect, goVertical, Max(8, Style.ScrollBarSize));
 end;
 
 function TGuiScrollBox.GetScrollThumbRect: TGuiRect;
@@ -846,11 +857,12 @@ begin
   FViewportHeight:=Max(0, Bounds.Height);
   BarSize:=Max(8, Style.ScrollBarSize);
   { A gutter on one axis can make the other axis overflow as well. }
-  for Pass:=0 to 1 do
-  begin
-    if FContentHeight > FViewportHeight then FViewportWidth:=Max(0, Bounds.Width - BarSize);
-    if FContentWidth > FViewportWidth then FViewportHeight:=Max(0, Bounds.Height - BarSize);
-  end;
+  if NOT OverlayScrollBars then
+    for Pass:=0 to 1 do
+    begin
+      if FContentHeight > FViewportHeight then FViewportWidth:=Max(0, Bounds.Width - BarSize);
+      if FContentWidth > FViewportWidth then FViewportHeight:=Max(0, Bounds.Height - BarSize);
+    end;
   SetScrollY(FScrollY);
   SetScrollX(FScrollX);
 end;
@@ -897,13 +909,13 @@ begin
     ACanvas.PopClipRect;
   end;
 
-  if Style.ClassicEdges AND (MaxScrollX > 0) AND (MaxScrollY > 0) then
+  if NOT OverlayScrollBars AND Style.ClassicEdges AND (MaxScrollX > 0) AND (MaxScrollY > 0) then
     ACanvas.FillRect(GuiRect(Rect.Left + FViewportWidth - 2, Rect.Top + FViewportHeight - 2,
       Rect.Width - FViewportWidth, Rect.Height - FViewportHeight), Style.ScrollThumbColor);
   if MaxScrollY > 0 then
-    PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar);
+    PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar, OverlayScrollBars);
   if MaxScrollX > 0 then
-    PaintScrollBar(ACanvas, HorizontalBarRect, HorizontalThumbRect, goHorizontal, FDraggingHorizontal);
+    PaintScrollBar(ACanvas, HorizontalBarRect, HorizontalThumbRect, goHorizontal, FDraggingHorizontal, OverlayScrollBars);
   { Children may touch the frame; keep the scroll area's outline continuous. }
   DrawControlBorder(ACanvas, Rect, BorderColor);
 end;

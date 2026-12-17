@@ -62,7 +62,15 @@ type
     FKind: TGuiTimelineTrackKind;
     FHeight: TGuiFloat;
     FLocked, FMuted, FVisible, FCollapsed: Boolean;
+    FParentTrack: TGuiTimelineTrack;
+    FSubTracks: TList<TGuiTimelineTrack>;
+    FSubTracksExpanded: Boolean;
     FItems: TObjectList<TGuiTimelineItem>;
+    function GetSubTrackCount: Integer;
+    function GetSubTrack(AIndex: Integer): TGuiTimelineTrack;
+    function GetEffectiveLocked: Boolean;
+    function GetEffectiveMuted: Boolean;
+    function GetEffectiveVisible: Boolean;
     function GetCount: Integer;
     function GetItem(AIndex: Integer): TGuiTimelineItem;
     procedure SetHeight(AValue: TGuiFloat);
@@ -75,6 +83,13 @@ type
     property ID: Int64 read FID;
     property Caption: String read FCaption write FCaption;
     property Hint: String read FHint write FHint;
+    property ParentTrack: TGuiTimelineTrack read FParentTrack;
+    property SubTrackCount: Integer read GetSubTrackCount;
+    property SubTracks[AIndex: Integer]: TGuiTimelineTrack read GetSubTrack;
+    property SubTracksExpanded: Boolean read FSubTracksExpanded write FSubTracksExpanded;
+    property EffectiveLocked: Boolean read GetEffectiveLocked;
+    property EffectiveMuted: Boolean read GetEffectiveMuted;
+    property EffectiveVisible: Boolean read GetEffectiveVisible;
     property Kind: TGuiTimelineTrackKind read FKind write FKind;
     property Height: TGuiFloat read FHeight write SetHeight;
     property Locked: Boolean read FLocked write FLocked;
@@ -96,6 +111,7 @@ type
     constructor Create;
     destructor Destroy; override;
     function AddTrack(const ACaption: String; AKind: TGuiTimelineTrackKind = gtkGeneric): TGuiTimelineTrack;
+    function AddSubTrack(AParent: TGuiTimelineTrack; const ACaption: String; AKind: TGuiTimelineTrackKind = gtkEffect): TGuiTimelineTrack;
     procedure DeleteTrack(ATrack: TGuiTimelineTrack);
     procedure Clear;
     procedure Validate;
@@ -113,6 +129,10 @@ type
   end;
 
 implementation
+
+const
+  TimelineV1 = Int64($31544C534150);
+  TimelineV2 = Int64($32544C534150);
 
 var
   NextTimelineID: Int64 = 0;
@@ -200,13 +220,42 @@ begin
   FID:=NewTimelineID;
   FVisible:=True;
   FHeight:=76;
+  FSubTracksExpanded:=True;
+  FSubTracks:=TList<TGuiTimelineTrack>.Create;
   FItems:=TObjectList<TGuiTimelineItem>.Create(True);
 end;
 
 destructor TGuiTimelineTrack.Destroy;
 begin
+  FSubTracks.Free;
   FItems.Free;
   inherited;
+end;
+
+function TGuiTimelineTrack.GetSubTrackCount: Integer;
+begin
+  Result:=FSubTracks.Count;
+end;
+
+function TGuiTimelineTrack.GetSubTrack(AIndex: Integer): TGuiTimelineTrack;
+begin
+  Result:=FSubTracks[AIndex];
+end;
+
+function TGuiTimelineTrack.GetEffectiveLocked: Boolean;
+begin
+  Result:=FLocked OR (Assigned(FParentTrack) AND FParentTrack.Locked);
+end;
+
+function TGuiTimelineTrack.GetEffectiveMuted: Boolean;
+begin
+  Result:=FMuted OR (Assigned(FParentTrack) AND FParentTrack.Muted);
+end;
+
+function TGuiTimelineTrack.GetEffectiveVisible: Boolean;
+begin
+  Result:=FVisible AND ((FParentTrack = nil) OR
+    (FParentTrack.Visible AND NOT FParentTrack.Collapsed AND FParentTrack.SubTracksExpanded));
 end;
 
 function TGuiTimelineTrack.GetCount: Integer;
@@ -258,6 +307,7 @@ begin
     Result.FMuted:=FMuted;
     Result.FVisible:=FVisible;
     Result.FCollapsed:=FCollapsed;
+    Result.FSubTracksExpanded:=FSubTracksExpanded;
     for Item IN FItems do Result.FItems.Add(Item.Clone);
   except
     Result.Free;
@@ -307,9 +357,40 @@ begin
   FTracks.Add(Result);
 end;
 
-procedure TGuiTimelineModel.DeleteTrack(ATrack: TGuiTimelineTrack);
+function TGuiTimelineModel.AddSubTrack(AParent: TGuiTimelineTrack; const ACaption: String;
+  AKind: TGuiTimelineTrackKind): TGuiTimelineTrack;
+var Index: Integer;
 begin
-  FTracks.Remove(ATrack);
+  Index:=TrackIndex(AParent);
+  if (Index < 0) OR Assigned(AParent.ParentTrack) then
+    raise EArgumentException.Create('A subtrack requires a top-level track in this timeline');
+  Result:=TGuiTimelineTrack.Create;
+  try
+    Result.Caption:=ACaption;
+    Result.Kind:=AKind;
+    Result.Height:=36;
+    Result.FParentTrack:=AParent;
+    { FTracks owns every row in display order. Parents only reference their children. }
+    AParent.FSubTracks.Add(Result);
+    try
+      FTracks.Insert(Index + AParent.SubTrackCount, Result);
+    except
+      AParent.FSubTracks.Remove(Result);
+      raise;
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TGuiTimelineModel.DeleteTrack(ATrack: TGuiTimelineTrack);
+var Index, I: Integer;
+begin
+  Index:=TrackIndex(ATrack);
+  if Index < 0 then Exit;
+  if Assigned(ATrack.ParentTrack) then ATrack.ParentTrack.FSubTracks.Remove(ATrack);
+  for I:=ATrack.SubTrackCount downto 0 do FTracks.Delete(Index + I);
 end;
 
 procedure TGuiTimelineModel.Clear;
@@ -348,14 +429,25 @@ end;
 
 procedure TGuiTimelineModel.Assign(ASource: TGuiTimelineModel);
 var Tracks: TObjectList<TGuiTimelineTrack>;
-    Track: TGuiTimelineTrack;
+    Track, Parent, CopyTrack: TGuiTimelineTrack;
 begin
   if ASource = nil then raise EArgumentNilException.Create('Timeline source');
   ASource.Validate;
   if ASource = Self then Exit;
   Tracks:=TObjectList<TGuiTimelineTrack>.Create(True);
   try
-    for Track IN ASource.FTracks do Tracks.Add(Track.Clone);
+    Parent:=nil;
+    for Track IN ASource.FTracks do
+    begin
+      CopyTrack:=Track.Clone;
+      Tracks.Add(CopyTrack);
+      if Track.ParentTrack = nil then Parent:=CopyTrack
+      else
+      begin
+        CopyTrack.FParentTrack:=Parent;
+        Parent.FSubTracks.Add(CopyTrack);
+      end;
+    end;
   except
     Tracks.Free;
     raise;
@@ -435,9 +527,17 @@ procedure TGuiTimelineModel.SaveToStream(AStream: TStream);
 var Track: TGuiTimelineTrack;
     Item: TGuiTimelineItem;
     Color: TGuiColor;
+    Version, Flags: Int64;
 begin
   Validate;
-  WriteNumber(AStream, $31544C534150); // PASLT1; UTF-8 strings, little-endian Int64 fields.
+  Version:=TimelineV1;
+  for Track IN FTracks do
+    if Track.SubTrackCount > 0 then
+    begin
+      Version:=TimelineV2;
+      Break;
+    end;
+  WriteNumber(AStream, Version);
   WriteNumber(AStream, FDuration);
   WriteNumber(AStream, Count);
   for Track IN FTracks do
@@ -446,7 +546,13 @@ begin
     WriteText(AStream, Track.Hint);
     WriteNumber(AStream, Ord(Track.Kind));
     WriteNumber(AStream, Round(Track.Height * 1000));
-    WriteNumber(AStream, Ord(Track.Locked) + Ord(Track.Muted) * 2 + Ord(Track.Visible) * 4 + Ord(Track.Collapsed) * 8);
+    Flags:=Ord(Track.Locked) + Ord(Track.Muted) * 2 + Ord(Track.Visible) * 4 + Ord(Track.Collapsed) * 8;
+    if Version = TimelineV2 then
+    begin
+      if Assigned(Track.ParentTrack) then Flags:=Flags OR 16;
+      if NOT Track.SubTracksExpanded then Flags:=Flags OR 32;
+    end;
+    WriteNumber(AStream, Flags);
     WriteNumber(AStream, Track.Count);
     for Item IN Track.FItems do
     begin
@@ -466,10 +572,17 @@ var Model: TGuiTimelineModel;
     Track: TGuiTimelineTrack;
     Item: TGuiTimelineItem;
     I, J, TrackCount, ItemCount, Total: Integer;
-    Flags, Color, StartTime, Duration: Int64;
+    Flags, Color, StartTime, Duration, Version, MaxFlags: Int64;
+    Parent: TGuiTimelineTrack;
+    Kind: TGuiTimelineTrackKind;
+    Height: TGuiFloat;
     Caption, Hint: String;
 begin
-  ReadNumber(AStream, $31544C534150, $31544C534150);
+  Version:=ReadNumber(AStream, TimelineV1, TimelineV2);
+  if Version = TimelineV1 then MaxFlags:=15
+  else if Version = TimelineV2 then MaxFlags:=63
+  else raise EReadError.Create('Unsupported timeline version');
+  Parent:=nil;
   Model:=TGuiTimelineModel.Create;
   try
     Model.Duration:=ReadNumber(AStream, 1, GUI_TIMELINE_MAX_TIME);
@@ -477,11 +590,23 @@ begin
     Total:=0;
     for I:=0 to TrackCount - 1 do
     begin
-      Track:=Model.AddTrack(ReadText(AStream));
-      Track.Hint:=ReadText(AStream);
-      Track.Kind:=TGuiTimelineTrackKind(ReadNumber(AStream, 0, Ord(High(TGuiTimelineTrackKind))));
-      Track.Height:=ReadNumber(AStream, 28000, 2000000) / 1000;
-      Flags:=ReadNumber(AStream, 0, 15);
+      Caption:=ReadText(AStream);
+      Hint:=ReadText(AStream);
+      Kind:=TGuiTimelineTrackKind(ReadNumber(AStream, 0, Ord(High(TGuiTimelineTrackKind))));
+      Height:=ReadNumber(AStream, 28000, 2000000) / 1000;
+      Flags:=ReadNumber(AStream, 0, MaxFlags);
+      if (Flags AND 16) <> 0 then
+      begin
+        if Parent = nil then raise EReadError.Create('Subtrack without parent');
+        Track:=Model.AddSubTrack(Parent, Caption, Kind);
+      end else
+      begin
+        Track:=Model.AddTrack(Caption, Kind);
+        Parent:=Track;
+      end;
+      Track.Height:=Height;
+      Track.Hint:=Hint;
+      Track.SubTracksExpanded:=(Flags AND 32) = 0;
       Track.Locked:=(Flags AND 1) <> 0;
       Track.Muted:=(Flags AND 2) <> 0;
       Track.Visible:=(Flags AND 4) <> 0;

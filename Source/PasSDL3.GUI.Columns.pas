@@ -65,11 +65,11 @@ type
     procedure BeginMove(AIndex: Integer; X: TGuiFloat);
     function Handle(var AEvent: TGuiEvent): Boolean;
     procedure Cancel;
-    procedure Paint(ACanvas: TGuiCanvas; AOwner: TGuiControl);
+    procedure Paint(ACanvas: TGuiCanvas; AOwner: TGuiControl; APaintHeight: TGuiFloat = -1);
     function FrozenHeight(ACount: Integer; AHeight: TGuiFloat): TGuiFloat;
     function RowAt(Y, AHeight, AScroll: TGuiFloat; ACount: Integer): Integer;
     function RowTop(ARow: Integer; AHeight, AScroll: TGuiFloat): TGuiFloat;
-    function RowClip(ARow, ACount: Integer; AHeight: TGuiFloat): TGuiRect;
+    function RowClip(ARow, ACount: Integer; AHeight: TGuiFloat; APaintHeight: TGuiFloat = -1): TGuiRect;
     property Count: Integer read FCount;
     property ID[AIndex: Integer]: String read GetID write SetID;
     property Width[AIndex: Integer]: TGuiFloat read GetWidth write SetWidth;
@@ -527,19 +527,20 @@ begin
   if Result then AEvent.Handled:=True;
 end;
 
-procedure TGuiColumnLayout.Paint(ACanvas: TGuiCanvas; AOwner: TGuiControl);
+procedure TGuiColumnLayout.Paint(ACanvas: TGuiCanvas; AOwner: TGuiControl; APaintHeight: TGuiFloat);
 var R: TGuiRect;
     X: TGuiFloat;
 begin
+  if APaintHeight < 0 then APaintHeight:=FView.Height;
   if FMoving AND (FTarget >= 0) AND (FTarget <> FSource) then
   begin
-    R:=Clip(FTarget, Cell(FTarget, FView.Top, FView.Height));
+    R:=Clip(FTarget, Cell(FTarget, FView.Top, APaintHeight));
     X:=R.Left;
     if Position[FTarget] > Position[FSource] then X:=X + R.Width;
-    ACanvas.FillRect(GuiRect(X - 1, FView.Top, 2, FView.Height), AOwner.Style.CheckedBorderColor);
+    ACanvas.FillRect(GuiRect(X - 1, FView.Top, 2, APaintHeight), AOwner.Style.CheckedBorderColor);
   end;
   if FFrozenWidth > 0 then
-    ACanvas.FillRect(GuiRect(FView.Left + FFrozenWidth - 1, FView.Top, 1, FView.Height), AOwner.Style.BorderColor);
+    ACanvas.FillRect(GuiRect(FView.Left + FFrozenWidth - 1, FView.Top, 1, APaintHeight), AOwner.Style.BorderColor);
 end;
 
 function TGuiColumnLayout.FrozenHeight(ACount: Integer; AHeight: TGuiFloat): TGuiFloat;
@@ -562,10 +563,12 @@ begin
   if (Result < 0) OR (Result >= ACount) then Result:=-1;
 end;
 
-function TGuiColumnLayout.RowClip(ARow, ACount: Integer; AHeight: TGuiFloat): TGuiRect;
+function TGuiColumnLayout.RowClip(ARow, ACount: Integer; AHeight, APaintHeight: TGuiFloat): TGuiRect;
 var H: TGuiFloat;
 begin
   Result:=FView;
+  { Paint rows behind an overlay while keeping editor and keyboard reveal bounds clear. }
+  if APaintHeight >= 0 then Result.Height:=APaintHeight;
   H:=FrozenHeight(ACount, AHeight);
   if ARow * AHeight < H then Result.Height:=H
   else

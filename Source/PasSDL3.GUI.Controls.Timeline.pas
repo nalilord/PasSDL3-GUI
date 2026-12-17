@@ -46,6 +46,7 @@ type
     FModel: TGuiTimelineModel;
     FUndo, FRedo: TObjectList<TGuiTimelineModel>;
     FClipboard: TGuiTimelineModel;
+    FClipboardTrackIDs: array of Int64;
     FGuard: PEventGuard;
     FPlayhead: TGuiTimelineTime;
     FPixelsPerSecond, FScrollX, FScrollY: Double;
@@ -100,9 +101,12 @@ type
     procedure HandlePointer(var AEvent: TGuiEvent);
     procedure HandleKey(var AEvent: TGuiEvent);
     procedure PaintRuler(ACanvas: TGuiCanvas);
+    function HeaderButtonRect(ATrack: TGuiTimelineTrack; const AHeader: TGuiRect; ALock: Boolean): TGuiRect;
+    procedure PaintTrackHeader(ACanvas: TGuiCanvas; ATrack: TGuiTimelineTrack; const AHeader: TGuiRect; ANumber: Integer);
     procedure PaintTracks(ACanvas: TGuiCanvas);
-    procedure PaintClip(ACanvas: TGuiCanvas; AItem: TGuiTimelineItem; const ARect: TGuiRect; AMuted: Boolean);
+    procedure PaintClip(ACanvas: TGuiCanvas; AItem: TGuiTimelineItem; const ARect: TGuiRect; AMuted: Boolean; ACaptionInset: TGuiFloat);
   protected
+    procedure SetOverlayScrollBars(AValue: Boolean); override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
@@ -112,6 +116,7 @@ type
     function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; override;
     function SuppressReleaseClick: Boolean; override;
     function AddTrack(const ACaption: String; AKind: TGuiTimelineTrackKind = gtkGeneric): TGuiTimelineTrack;
+    function AddSubTrack(AParent: TGuiTimelineTrack; const ACaption: String; AKind: TGuiTimelineTrackKind = gtkEffect): TGuiTimelineTrack;
     function AddItem(ATrack: TGuiTimelineTrack; const ACaption: String; AStart, ADuration: TGuiTimelineTime): TGuiTimelineItem;
     procedure AssignModel(ASource: TGuiTimelineModel);
     function TimeToX(ATime: TGuiTimelineTime): TGuiFloat;
@@ -138,6 +143,7 @@ type
     procedure SetTrackLocked(ATrack: TGuiTimelineTrack; AValue: Boolean);
     procedure SetTrackMuted(ATrack: TGuiTimelineTrack; AValue: Boolean);
     procedure SetTrackVisible(ATrack: TGuiTimelineTrack; AValue: Boolean);
+    procedure SetSubTracksExpanded(ATrack: TGuiTimelineTrack; AValue: Boolean);
     procedure SetTrackHeight(ATrack: TGuiTimelineTrack; AValue: TGuiFloat);
     procedure SetItemLocked(AItem: TGuiTimelineItem; AValue: Boolean);
     procedure CancelEdit;
@@ -331,6 +337,14 @@ begin
       if FModel.Tracks[I].Items[J].Selected then Inc(Result);
 end;
 
+procedure TGuiTimeline.SetOverlayScrollBars(AValue: Boolean);
+begin
+  if OverlayScrollBars = AValue then Exit;
+  CancelEdit;
+  inherited;
+  ClampScroll;
+end;
+
 function TGuiTimeline.LaneRect: TGuiRect;
 var Rect: TGuiRect;
     Bar, W, H: TGuiFloat;
@@ -340,9 +354,9 @@ begin
   Bar:=Max(10, Style.ScrollBarSize);
   W:=Max(0, Rect.Width - FHeaderWidth);
   H:=Max(0, Rect.Height - FRulerHeight);
-  Horizontal:=True;
-  Vertical:=True;
-  if FAutoHideScrollBars then
+  Horizontal:=NOT OverlayScrollBars;
+  Vertical:=NOT OverlayScrollBars;
+  if FAutoHideScrollBars AND NOT OverlayScrollBars then
   begin
     { One scrollbar can cause overflow on the other axis. }
     Horizontal:=ContentWidth > W;
@@ -358,7 +372,7 @@ end;
 function TGuiTimeline.TrackHeight(AIndex: Integer): TGuiFloat;
 begin
   Result:=0;
-  if NOT FModel.Tracks[AIndex].Visible then Exit;
+  if NOT FModel.Tracks[AIndex].EffectiveVisible then Exit;
   Result:=FModel.Tracks[AIndex].Height;
   if (FOperation = opTrackResize) AND (FModel.Tracks[AIndex].ID = FResizeTrackID) then Result:=FResizeHeight;
   if FModel.Tracks[AIndex].Collapsed then Result:=28;
@@ -388,7 +402,7 @@ begin
   Result:=nil;
   if FReadOnly OR (FOriginalTrack < 0) OR (FOriginalTrack >= FModel.Count) then Exit;
   Result:=FModel.Tracks[FOriginalTrack];
-  if (Result.ID <> FResizeTrackID) OR NOT Result.Visible OR Result.Collapsed OR
+  if (Result.ID <> FResizeTrackID) OR NOT Result.EffectiveVisible OR Result.Collapsed OR
     (Result.Height <> FOriginalHeight) then Result:=nil;
 end;
 
@@ -402,7 +416,7 @@ end;
 function TGuiTimeline.ContentWidth: Double;
 begin
   Result:=Duration / 1000 * FPixelsPerSecond + 80;
-  if FAutoHideScrollBars then Result:=RoundTo(Result, -4);
+  if FAutoHideScrollBars OR OverlayScrollBars then Result:=RoundTo(Result, -4);
 end;
 
 procedure TGuiTimeline.ClampScroll;
@@ -417,6 +431,11 @@ function TGuiTimeline.HorizontalTrack: TGuiRect;
 var Rect, Outer: TGuiRect;
 begin
   Rect:=LaneRect;
+  if OverlayScrollBars then
+  begin
+    if ContentWidth <= Rect.Width then Exit(GuiRect(0, 0, 0, 0));
+    Exit(GuiScrollTrackRect(Rect, goHorizontal, Max(10, Style.ScrollBarSize), 0, 0));
+  end;
   Outer:=AbsoluteBounds;
   Result:=GuiRect(Rect.Left, Rect.Top + Rect.Height, Rect.Width, Max(0, Outer.Top + Outer.Height - Rect.Top - Rect.Height));
 end;
@@ -425,6 +444,12 @@ function TGuiTimeline.VerticalTrack: TGuiRect;
 var Rect, Outer: TGuiRect;
 begin
   Rect:=LaneRect;
+  if OverlayScrollBars then
+  begin
+    if ContentHeight <= Rect.Height then Exit(GuiRect(0, 0, 0, 0));
+    if ContentWidth > Rect.Width then Rect.Height:=Max(0, Rect.Height - Max(10, Style.ScrollBarSize));
+    Exit(GuiScrollTrackRect(Rect, goVertical, Max(10, Style.ScrollBarSize), 0, 0));
+  end;
   Outer:=AbsoluteBounds;
   Result:=GuiRect(Rect.Left + Rect.Width, Rect.Top, Max(0, Outer.Left + Outer.Width - Rect.Left - Rect.Width), Rect.Height);
 end;
@@ -497,6 +522,16 @@ begin
   if NOT GuiRectContains(AbsoluteBounds, APoint) then Exit;
   Rect:=LaneRect;
   Result.Time:=XToTime(APoint.X);
+  if GuiRectContains(HorizontalTrack, APoint) then
+  begin
+    Result.Part:=gthHorizontalScroll;
+    Exit;
+  end;
+  if GuiRectContains(VerticalTrack, APoint) then
+  begin
+    Result.Part:=gthVerticalScroll;
+    Exit;
+  end;
   ResizeIndex:=TrackResizeAt(APoint);
   if ResizeIndex >= 0 then
   begin
@@ -504,9 +539,7 @@ begin
     Result.TrackIndex:=ResizeIndex;
     Exit;
   end;
-  if GuiRectContains(HorizontalTrack, APoint) then Result.Part:=gthHorizontalScroll
-  else if GuiRectContains(VerticalTrack, APoint) then Result.Part:=gthVerticalScroll
-  else if (APoint.Y < Rect.Top) AND (APoint.X >= Rect.Left) then Result.Part:=gthRuler
+  if (APoint.Y < Rect.Top) AND (APoint.X >= Rect.Left) then Result.Part:=gthRuler
   else if (APoint.Y >= Rect.Top) AND (APoint.Y < Rect.Top + Rect.Height) then
   begin
     Result.TrackIndex:=YToTrack(APoint.Y);
@@ -539,7 +572,7 @@ begin
   Result:=gmcArrow;
   if FOperation = opTrackResize then Exit(gmcSizeNS);
   Hit:=HitTestTimeline(APoint);
-  if (Hit.Item <> nil) AND (FReadOnly OR Hit.Item.Locked OR FModel.Tracks[Hit.TrackIndex].Locked) then Exit;
+  if (Hit.Item <> nil) AND (FReadOnly OR Hit.Item.Locked OR FModel.Tracks[Hit.TrackIndex].EffectiveLocked) then Exit;
   case Hit.Part of
     gthLeftEdge, gthRightEdge: Result:=gmcSizeWE;
     gthTrackResize: Result:=gmcSizeNS;
@@ -595,7 +628,7 @@ procedure TGuiTimeline.ZoomToFit;
 var W: TGuiFloat;
 begin
   W:=AbsoluteBounds.Width - FHeaderWidth;
-  if NOT FAutoHideScrollBars OR (ContentHeight > AbsoluteBounds.Height - FRulerHeight) then
+  if NOT OverlayScrollBars AND (NOT FAutoHideScrollBars OR (ContentHeight > AbsoluteBounds.Height - FRulerHeight)) then
     W:=W - Max(10, Style.ScrollBarSize);
   PixelsPerSecond:=Max(0.001, Max(1, W - 80) * 1000 / Duration);
   FScrollX:=0;
@@ -611,6 +644,14 @@ begin
   CancelEdit;
   ClearHistory;
   Result:=FModel.AddTrack(ACaption, AKind);
+end;
+
+function TGuiTimeline.AddSubTrack(AParent: TGuiTimelineTrack; const ACaption: String;
+  AKind: TGuiTimelineTrackKind): TGuiTimelineTrack;
+begin
+  Result:=FModel.AddSubTrack(AParent, ACaption, AKind);
+  CancelEdit;
+  ClearHistory;
 end;
 
 function TGuiTimeline.AddItem(ATrack: TGuiTimelineTrack; const ACaption: String;
@@ -652,7 +693,7 @@ var I, J: Integer;
 begin
   CancelEdit;
   for I:=0 to FModel.Count - 1 do
-    if FModel.Tracks[I].Visible then
+    if FModel.Tracks[I].EffectiveVisible then
       for J:=0 to FModel.Tracks[I].Count - 1 do FModel.Tracks[I].Items[J].Selected:=True;
   if Assigned(FOnSelectionChanged) then FOnSelectionChanged(Self);
 end;
@@ -673,7 +714,7 @@ begin
   Result:=False;
   if (ATrack < 0) OR (ATrack >= FModel.Count) OR (AStart < 0) OR (ADuration < 1) OR
     (AStart > Duration) OR (ADuration > Duration - AStart) then Exit;
-  if FModel.Tracks[ATrack].Locked OR NOT FModel.Tracks[ATrack].Visible then Exit;
+  if FModel.Tracks[ATrack].EffectiveLocked OR NOT FModel.Tracks[ATrack].EffectiveVisible then Exit;
   for J:=0 to FModel.Tracks[ATrack].Count - 1 do
   begin
     Other:=FModel.Tracks[ATrack].Items[J];
@@ -717,15 +758,29 @@ end;
 
 function TGuiTimeline.Snap(AValue: TGuiTimelineTime; ATrack: Integer; AIgnore: TGuiTimelineItem;
   ALength: TGuiTimelineTime): TGuiTimelineTime;
-var I: Integer;
-    Distance, Candidate: Int64;
-    Item: TGuiTimelineItem;
+var Distance, Candidate: Int64;
   procedure Test(ATime: Int64);
   begin
     if (ATime >= 0) AND (ATime <= Duration) AND (Abs(ATime - AValue) < Distance) then
     begin
       Result:=ATime;
       Distance:=Abs(ATime - AValue);
+    end;
+  end;
+  procedure TestEdges(ATarget: TGuiTimelineTrack);
+  var I: Integer;
+      Item: TGuiTimelineItem;
+  begin
+    for I:=0 to ATarget.Count - 1 do
+    begin
+      Item:=ATarget.Items[I];
+      if Item <> AIgnore then
+      begin
+        Test(Item.StartTime);
+        Test(Item.EndTime);
+        Test(Item.StartTime - ALength);
+        Test(Item.EndTime - ALength);
+      end;
     end;
   end;
 begin
@@ -737,17 +792,10 @@ begin
   Test(FPlayhead);
   Test(FPlayhead - ALength);
   if (ATrack >= 0) AND (ATrack < FModel.Count) then
-    for I:=0 to FModel.Tracks[ATrack].Count - 1 do
-    begin
-      Item:=FModel.Tracks[ATrack].Items[I];
-      if Item <> AIgnore then
-      begin
-        Test(Item.StartTime);
-        Test(Item.EndTime);
-        Test(Item.StartTime - ALength);
-        Test(Item.EndTime - ALength);
-      end;
-    end;
+  begin
+    TestEdges(FModel.Tracks[ATrack]);
+    if Assigned(FModel.Tracks[ATrack].ParentTrack) then TestEdges(FModel.Tracks[ATrack].ParentTrack);
+  end;
 end;
 
 function TGuiTimeline.TryMoveItem(AItem: TGuiTimelineItem; ATrack: Integer; AStart: TGuiTimelineTime): Boolean;
@@ -757,7 +805,8 @@ begin
   Result:=False;
   if FReadOnly OR (AItem = nil) then Exit;
   if FModel.FindItem(AItem.ID, Index) <> AItem then Exit;
-  if AItem.Locked OR FModel.Tracks[Index].Locked OR NOT Fits(AItem, ATrack, AStart, AItem.Duration) then Exit;
+  if AItem.Locked OR FModel.Tracks[Index].EffectiveLocked OR NOT FModel.Tracks[Index].EffectiveVisible then Exit;
+  if NOT Fits(AItem, ATrack, AStart, AItem.Duration) then Exit;
   if (Index = ATrack) AND (AStart = AItem.StartTime) then Exit;
   Before:=FModel.Clone;
   FModel.MoveItem(AItem, FModel.Tracks[ATrack]);
@@ -794,7 +843,7 @@ begin
   for I:=0 to FModel.Count - 1 do
   begin
     Track:=FModel.Tracks[I];
-    if Track.Locked OR NOT Track.Visible then Continue;
+    if Track.EffectiveLocked OR NOT Track.EffectiveVisible then Continue;
     for J:=Track.Count - 1 downto 0 do
       if Track.Items[J].Selected AND NOT Track.Items[J].Locked then
       begin
@@ -811,10 +860,12 @@ var I, J: Integer;
 begin
   FClipboard.Clear;
   FClipboard.Duration:=Duration;
+  SetLength(FClipboardTrackIDs, FModel.Count);
   for I:=0 to FModel.Count - 1 do
   begin
+    FClipboardTrackIDs[I]:=FModel.Tracks[I].ID;
     Track:=FClipboard.AddTrack(FModel.Tracks[I].Caption, FModel.Tracks[I].Kind);
-    if FModel.Tracks[I].Visible then
+    if FModel.Tracks[I].EffectiveVisible then
       for J:=0 to FModel.Tracks[I].Count - 1 do
         if FModel.Tracks[I].Items[J].Selected then FClipboard.DuplicateItem(FModel.Tracks[I].Items[J], Track);
   end;
@@ -828,7 +879,8 @@ begin
 end;
 
 procedure TGuiTimeline.Paste;
-var I, J, K: Integer;
+var I, J, K, Target: Integer;
+    Destinations: array of Integer;
     First, Start: Int64;
     Item, Added: TGuiTimelineItem;
     Before: TGuiTimelineModel;
@@ -839,16 +891,24 @@ begin
   for I:=0 to FClipboard.Count - 1 do
     for J:=0 to FClipboard.Tracks[I].Count - 1 do First:=Min(First, FClipboard.Tracks[I].Items[J].StartTime);
   if First = High(Int64) then Exit;
-  // Validate every destination before changing selection or adding any clips.
+  { Inserting subtracks can shift every following row. Match stable IDs in display order. }
+  SetLength(Destinations, FClipboard.Count);
+  Target:=0;
   for I:=0 to FClipboard.Count - 1 do
+  begin
+    if FClipboard.Tracks[I].Count = 0 then Continue;
+    while (Target < FModel.Count) AND (FModel.Tracks[Target].ID <> FClipboardTrackIDs[I]) do Inc(Target);
+    if Target = FModel.Count then Exit;
+    Destinations[I]:=Target;
     for J:=0 to FClipboard.Tracks[I].Count - 1 do
     begin
       Item:=FClipboard.Tracks[I].Items[J];
-      if NOT Fits(nil, I, FPlayhead + Item.StartTime - First, Item.Duration) then Exit;
+      if NOT Fits(nil, Target, FPlayhead + Item.StartTime - First, Item.Duration) then Exit;
       for K:=0 to J - 1 do
         if (Item.StartTime < FClipboard.Tracks[I].Items[K].EndTime) AND
           (Item.EndTime > FClipboard.Tracks[I].Items[K].StartTime) then Exit;
     end;
+  end;
   Before:=FModel.Clone;
   ClearSelectionInternal;
   for I:=0 to FClipboard.Count - 1 do
@@ -856,7 +916,7 @@ begin
     begin
       Item:=FClipboard.Tracks[I].Items[J];
       Start:=FPlayhead + Item.StartTime - First;
-      Added:=FModel.DuplicateItem(Item, FModel.Tracks[I]);
+      Added:=FModel.DuplicateItem(Item, FModel.Tracks[Destinations[I]]);
       Added.StartTime:=Start;
       Added.Selected:=True;
     end;
@@ -894,6 +954,14 @@ begin
   Before:=FModel.Clone;
   ATrack.Visible:=AValue;
   Changed(Before);
+end;
+
+procedure TGuiTimeline.SetSubTracksExpanded(ATrack: TGuiTimelineTrack; AValue: Boolean);
+begin
+  if (FModel.TrackIndex(ATrack) < 0) OR (ATrack.SubTrackCount = 0) OR (ATrack.SubTracksExpanded = AValue) then Exit;
+  CancelEdit;
+  ATrack.SubTracksExpanded:=AValue;
+  ClampScroll;
 end;
 
 procedure TGuiTimeline.SetTrackHeight(ATrack: TGuiTimelineTrack; AValue: TGuiFloat);
@@ -1061,7 +1129,7 @@ begin
     CancelEdit;
     Exit;
   end;
-  if Item.Locked OR FModel.Tracks[Index].Locked OR (Index <> FOriginalTrack) OR
+  if Item.Locked OR FModel.Tracks[Index].EffectiveLocked OR NOT FModel.Tracks[Index].EffectiveVisible OR (Index <> FOriginalTrack) OR
     (Item.StartTime <> FOriginalStart) OR (Item.Duration <> FOriginalDuration) then
   begin
     CancelEdit;
@@ -1071,6 +1139,14 @@ begin
   Start:=FOriginalStart;
   Stop:=Start + FOriginalDuration;
   Track:=Index;
+  { A click on a clip near a snap target must not move or trim it. }
+  if (Delta = 0) AND ((FOperation <> opMove) OR (YToTrack(APoint.Y) = Index)) then
+  begin
+    FPreviewStart:=Start;
+    FPreviewDuration:=FOriginalDuration;
+    FPreviewTrack:=Index;
+    Exit;
+  end;
   case FOperation of
     opMove:
     begin
@@ -1135,7 +1211,14 @@ begin
       Hint:='';
       if Hit.Part = gthTrackResize then Hint:='Drag to resize track height'
       else if Hit.Item <> nil then Hint:=Hit.Item.Hint
-      else if Hit.TrackIndex >= 0 then Hint:=FModel.Tracks[Hit.TrackIndex].Hint;
+      else if Hit.TrackIndex >= 0 then
+      begin
+        Track:=FModel.Tracks[Hit.TrackIndex];
+        Hint:=Track.Hint;
+        if (Hit.Part = gthHeader) AND (Track.SubTrackCount > 0) AND NOT Track.Collapsed AND
+          (AEvent.Position.X < AbsoluteBounds.Left + 22) AND (AEvent.Position.Y < TrackToY(Hit.TrackIndex) + 28) then
+          if Track.SubTracksExpanded then Hint:='Hide subtracks' else Hint:='Show subtracks';
+      end;
     end;
     Exit;
   end;
@@ -1243,21 +1326,26 @@ begin
     begin
       Track:=FModel.Tracks[Hit.TrackIndex];
       X:=AEvent.Position.X - AbsoluteBounds.Left;
-      if ((X < 22) AND (AEvent.Position.Y < TrackToY(Hit.TrackIndex) + 28)) OR (AEvent.Clicks >= 2) then
+      Thumb:=GuiRect(AbsoluteBounds.Left, TrackToY(Hit.TrackIndex), Rect.Left - AbsoluteBounds.Left, TrackHeight(Hit.TrackIndex));
+      if (Track.ParentTrack = nil) AND (X < 22) AND (AEvent.Position.Y < Thumb.Top + 28) AND
+        (Track.SubTrackCount > 0) AND NOT Track.Collapsed then
+      begin
+        if AEvent.Clicks < 2 then SetSubTracksExpanded(Track, NOT Track.SubTracksExpanded);
+        Exit;
+      end;
+      if ((Track.ParentTrack = nil) AND (X < 22) AND (AEvent.Position.Y < Thumb.Top + 28)) OR (AEvent.Clicks >= 2) then
       begin
         Track.Collapsed:=NOT Track.Collapsed;
         ClampScroll;
       end else
       if NOT Track.Collapsed then
       begin
-        Thumb:=GuiRect(Rect.Left - 29, TrackToY(Hit.TrackIndex) + 4, 22, 20);
-        if GuiRectContains(Thumb, AEvent.Position) then
+        if GuiRectContains(HeaderButtonRect(Track, Thumb, True), AEvent.Position) then
         begin
           SetTrackLocked(Track, NOT Track.Locked);
           Exit;
         end;
-        Thumb.Left:=Rect.Left - 57;
-        if GuiRectContains(Thumb, AEvent.Position) then SetTrackMuted(Track, NOT Track.Muted);
+        if GuiRectContains(HeaderButtonRect(Track, Thumb, False), AEvent.Position) then SetTrackMuted(Track, NOT Track.Muted);
       end;
     end;
     gthItem, gthLeftEdge, gthRightEdge:
@@ -1274,7 +1362,7 @@ begin
         ClearSelectionInternal;
         Item.Selected:=True;
       end;
-      if Item.Selected AND NOT FReadOnly AND NOT Item.Locked AND NOT FModel.Tracks[Hit.TrackIndex].Locked then
+      if Item.Selected AND NOT FReadOnly AND NOT Item.Locked AND NOT FModel.Tracks[Hit.TrackIndex].EffectiveLocked then
       begin
         FDragID:=Item.ID;
         FOriginalTrack:=Hit.TrackIndex;
@@ -1399,7 +1487,6 @@ begin
   finally
     ACanvas.PopClipRect;
   end;
-  ACanvas.FillRect(GuiRect(Ruler.Left, Ruler.Top + Ruler.Height - 1, Ruler.Width, 1), Style.BorderColor);
   Rect:=GuiRect(AbsoluteBounds.Left + 1, AbsoluteBounds.Top + 1, Max(0, Min(FHeaderWidth, AbsoluteBounds.Width) - 2),
     Max(0, FRulerHeight - 2));
   ACanvas.FillRect(Rect, GuiMixColor(Style.BackgroundColor, Style.ScrollTrackColor, 0.45));
@@ -1415,11 +1502,11 @@ begin
   end;
 end;
 
-procedure TGuiTimeline.PaintClip(ACanvas: TGuiCanvas; AItem: TGuiTimelineItem; const ARect: TGuiRect; AMuted: Boolean);
+procedure TGuiTimeline.PaintClip(ACanvas: TGuiCanvas; AItem: TGuiTimelineItem; const ARect: TGuiRect; AMuted: Boolean; ACaptionInset: TGuiFloat);
 var Color, TextColor: TGuiColor;
     Body, ImageRect, Visible, LabelRect: TGuiRect;
     I, Index, LastIndex, J, Columns: Integer;
-    X, Y, Height, Peak, Width, LabelHeight: TGuiFloat;
+    X, Y, Height, Peak, Width, LabelHeight, Inset: TGuiFloat;
     Hot: Boolean;
 begin
   if (ARect.Width <= 0) OR (ARect.Height <= 0) then Exit;
@@ -1431,8 +1518,12 @@ begin
   ACanvas.PushClipRect(GuiInflateRect(ARect, GuiBox(Min(1, Min(ARect.Width, ARect.Height) / 2))));
   try
     LabelHeight:=Min(20, ARect.Height);
+    if (ARect.Height <= 32) AND (AItem.Thumbnail.Kind = gdkNone) AND (AItem.PeakCount = 0) then LabelHeight:=ARect.Height;
+    Inset:=Min(ACaptionInset, Max(0, ARect.Height - 16));
+    LabelHeight:=Min(ARect.Height, LabelHeight + Inset);
     LabelRect:=GuiRect(ARect.Left, ARect.Top + ARect.Height - LabelHeight, ARect.Width, LabelHeight);
     ACanvas.FillRect(LabelRect, Color);
+    LabelRect.Height:=LabelRect.Height - Inset;
     DrawControlText(ACanvas, AItem.Caption, GuiRect(LabelRect.Left + 7, LabelRect.Top,
       Max(0, LabelRect.Width - 14), LabelRect.Height), TextColor);
     Body:=GuiRect(ARect.Left + 1, ARect.Top + 1, Max(0, ARect.Width - 2), Max(0, ARect.Height - LabelHeight - 2));
@@ -1498,86 +1589,169 @@ begin
   end;
 end;
 
+function TGuiTimeline.HeaderButtonRect(ATrack: TGuiTimelineTrack; const AHeader: TGuiRect; ALock: Boolean): TGuiRect;
+begin
+  Result:=GuiRect(AHeader.Left + AHeader.Width - 57, AHeader.Top + 4, 22, 20);
+  if ALock then Result.Left:=Result.Left + 28;
+  if Assigned(ATrack.ParentTrack) then Result.Top:=AHeader.Top + Floor((AHeader.Height - 20) / 2);
+end;
+
+procedure TGuiTimeline.PaintTrackHeader(ACanvas: TGuiCanvas; ATrack: TGuiTimelineTrack; const AHeader: TGuiRect; ANumber: Integer);
+var
+  Badge, Title: String;
+  Slash: Integer;
+  Color, Line: TGuiColor;
+  X, Y, W, Mid: TGuiFloat;
+  R: TGuiRect;
+  Parent: TGuiTimelineTrack;
+  procedure StateButton(ALock, ASet, AEffective: Boolean; const ALabel: String);
+  var Button: TGuiRect;
+      Face: TGuiColor;
+  begin
+    Button:=HeaderButtonRect(ATrack, AHeader, ALock);
+    Face:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.12);
+    if ASet then Face:=FSelectionColor
+    else if AEffective then Face:=GuiMixColor(Face, FSelectionColor, 0.5);
+    ACanvas.FillRoundedRect(Button, 2, Face);
+    DrawControlText(ACanvas, ALabel, Button, Style.TextColor, ghtaCenter);
+  end;
+begin
+  Parent:=ATrack.ParentTrack;
+  X:=AHeader.Left;
+  Y:=AHeader.Top;
+  W:=AHeader.Width;
+  Title:=ATrack.Caption;
+  case ATrack.Kind of
+    gtkVideo: Color:=GuiColor(84, 145, 203);
+    gtkAudio: Color:=GuiColor(78, 170, 121);
+    gtkAutomation: Color:=GuiColor(208, 155, 83);
+    else Color:=GuiColor(164, 132, 187);
+  end;
+  if Assigned(Parent) then
+  begin
+    Mid:=Y + Floor(AHeader.Height / 2);
+    Line:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.32);
+    ACanvas.FillRect(GuiRect(X + 14, Y, 1, Mid - Y + 1), Line);
+    if Parent.SubTracks[Parent.SubTrackCount - 1] <> ATrack then
+      ACanvas.FillRect(GuiRect(X + 14, Mid, 1, Y + AHeader.Height - Mid), Line);
+    ACanvas.FillRect(GuiRect(X + 15, Mid, 8, 1), Line);
+    X:=X + 27;
+    if W >= 140 then
+    begin
+      case ATrack.Kind of
+        gtkEffect: Badge:='FX';
+        gtkAutomation: Badge:='A';
+        gtkVideo: Badge:='V';
+        gtkAudio: Badge:='AU';
+        gtkSubtitle: Badge:='CC';
+        gtkOverlay: Badge:='OV';
+        else Badge:='+';
+      end;
+      R:=GuiRect(X, Mid - 9, 26, 18);
+      ACanvas.FillRoundedRect(R, 3, GuiMixColor(Style.BackgroundColor, Color, 0.25));
+      DrawControlText(ACanvas, Badge, R, Style.TextColor, ghtaCenter);
+      X:=X + 33;
+    end;
+    W:=AHeader.Left + W - X - 63;
+    if ATrack.Collapsed then W:=W + 56;
+    if W > 0 then DrawControlText(ACanvas, ACanvas.FitCaption(Title, W), GuiRect(X, Mid - 10, W, 20), Style.TextColor);
+  end else
+  begin
+    Badge:='T' + IntToStr(ANumber);
+    if ATrack.Kind = gtkVideo then Badge:='V' + IntToStr(ANumber)
+    else if ATrack.Kind = gtkAudio then Badge:='A' + IntToStr(ANumber);
+    Slash:=Pos('/', Title);
+    if (Slash > 1) AND (Slash < 6) then
+    begin
+      Badge:=Trim(Copy(Title, 1, Slash - 1));
+      Title:=Trim(Copy(Title, Slash + 1, MaxInt));
+    end;
+    ACanvas.FillRect(GuiRect(X + 2, Y + 1, 2, Max(0, AHeader.Height - 2)), GuiMixColor(Color, Style.BackgroundColor, 0.3));
+    R:=GuiRect(X + 26, Y + 4, 30, 19);
+    if (W >= 128) OR ATrack.Collapsed then
+    begin
+      ACanvas.FillRoundedRect(R, 3, GuiMixColor(Color, Style.BackgroundColor, 0.8));
+      ACanvas.DrawRoundedBorder(R, 3, 1, GuiMixColor(Color, Style.BackgroundColor, 0.45));
+      DrawControlText(ACanvas, Badge, R, Style.TextColor, ghtaCenter);
+    end;
+    if (ATrack.SubTrackCount > 0) AND NOT ATrack.Collapsed then
+    begin
+      ACanvas.DrawChevron(GuiRect(X + 11, Y + 10, 7, 5), Style.TextColor, NOT ATrack.SubTracksExpanded);
+      if W >= 158 then
+      begin
+        Badge:=IntToStr(ATrack.SubTrackCount) + ' lanes';
+        if ATrack.SubTrackCount = 1 then Badge:='1 lane';
+        DrawControlText(ACanvas, ACanvas.FitCaption(Badge, W - 122), GuiRect(X + 63, Y + 4, W - 122, 19), Style.DisabledTextColor);
+      end;
+    end else
+      ACanvas.DrawChevron(GuiRect(X + 11, Y + 10, 7, 5), Style.DisabledTextColor, NOT ATrack.Collapsed);
+    if ATrack.Collapsed then
+      DrawControlText(ACanvas, Title, GuiRect(X + 64, Y + 3, Max(0, W - 70), 22), Style.TextColor)
+    else
+    begin
+      ACanvas.FillRect(GuiRect(X, Y + 27, W, 1), Style.BorderColor);
+      DrawControlText(ACanvas, Title, GuiRect(X + 12, Y + 29, Max(0, W - 20), 20), Style.TextColor);
+      if AHeader.Height >= 68 then
+      begin
+        Title:=Format('%d clips', [ATrack.Count]);
+        if ATrack.Count = 1 then Title:='1 clip';
+        DrawControlText(ACanvas, Title, GuiRect(X + 12, Y + 49, Max(0, W - 20), 18), Style.DisabledTextColor);
+      end;
+    end;
+  end;
+  if NOT ATrack.Collapsed then
+  begin
+    StateButton(False, ATrack.Muted, ATrack.EffectiveMuted, 'M');
+    StateButton(True, ATrack.Locked, ATrack.EffectiveLocked, 'L');
+  end;
+end;
+
 procedure TGuiTimeline.PaintTracks(ACanvas: TGuiCanvas);
-var Rect, Row, Clip, Header, ButtonRect: TGuiRect;
+var Rect, Row, Clip, Header: TGuiRect;
     Track: TGuiTimelineTrack;
     Item: TGuiTimelineItem;
-    I, J, ResizeIndex: Integer;
-    Y, Height, X: TGuiFloat;
+    I, J, ResizeIndex, LastTrack: Integer;
+    Y, Height, X, CaptionInset: TGuiFloat;
     Tick, Interval: Int64;
     Color, LaneColor: TGuiColor;
-    Badge, Title: String;
-    Slash: Integer;
+    Number: Integer;
 begin
+  Number:=0;
   Rect:=LaneRect;
+  { Reserve caption clearance only on the last visible track. Its label stays
+    fixed relative to the clip throughout a vertical drag. }
+  LastTrack:=FModel.Count - 1;
+  CaptionInset:=0;
+  if OverlayScrollBars AND (ContentWidth > Rect.Width) then
+  begin
+    while (LastTrack >= 0) AND (TrackHeight(LastTrack) <= 0) do Dec(LastTrack);
+    CaptionInset:=Max(0, HorizontalTrack.Height - 4 - Max(0, Rect.Height - ContentHeight));
+  end;
   Y:=Rect.Top - FScrollY;
   ResizeIndex:=-1;
   if (FOperation = opTrackResize) AND (ResizeTrack <> nil) then ResizeIndex:=FOriginalTrack
-  else if Assigned(Context) AND (Context.HoveredControl = Self) then ResizeIndex:=TrackResizeAt(Context.MousePosition);
+  else if Assigned(Context) AND (Context.HoveredControl = Self) AND
+    NOT GuiRectContains(HorizontalTrack, Context.MousePosition) AND NOT GuiRectContains(VerticalTrack, Context.MousePosition) then
+    ResizeIndex:=TrackResizeAt(Context.MousePosition);
   ACanvas.PushClipRect(GuiRect(AbsoluteBounds.Left, Rect.Top, AbsoluteBounds.Width, Rect.Height));
   try
     for I:=0 to FModel.Count - 1 do
     begin
       Track:=FModel.Tracks[I];
+      if Track.ParentTrack = nil then Inc(Number);
       Height:=TrackHeight(I);
       if Height <= 0 then Continue;
       if (Y + Height >= Rect.Top) AND (Y < Rect.Top + Rect.Height) then
       begin
         Row:=GuiRect(Rect.Left, Y, Rect.Width, Height);
         LaneColor:=Style.BackgroundColor;
+        if Assigned(Track.ParentTrack) then LaneColor:=GuiMixColor(LaneColor, Style.TextColor, 0.035);
         ACanvas.FillRect(Row, LaneColor);
         Header:=GuiRect(AbsoluteBounds.Left, Y, Max(0, Rect.Left - AbsoluteBounds.Left), Height);
         ACanvas.FillRect(Header, GuiMixColor(Style.BackgroundColor, Style.ScrollTrackColor, 0.45));
-        ACanvas.FillRect(GuiRect(Header.Left + Header.Width - 1, Y, 1, Height), Style.BorderColor);
         ACanvas.PushClipRect(Header);
         try
-          Title:=Track.Caption;
-          Slash:=Pos('/', Title);
-          Badge:='T' + IntToStr(I + 1);
-          if Track.Kind = gtkVideo then Badge:='V' + IntToStr(I + 1)
-          else if Track.Kind = gtkAudio then Badge:='A' + IntToStr(I + 1);
-          if (Slash > 1) AND (Slash < 6) then
-          begin
-            Badge:=Trim(Copy(Title, 1, Slash - 1));
-            Title:=Trim(Copy(Title, Slash + 1, MaxInt));
-          end;
-          case Track.Kind of
-            gtkVideo: Color:=GuiColor(84, 145, 203);
-            gtkAudio: Color:=GuiColor(78, 170, 121);
-            else Color:=GuiColor(164, 132, 187);
-          end;
-          ACanvas.FillRect(GuiRect(Header.Left + 2, Y + 1, 2, Max(0, Height - 2)), GuiMixColor(Color, LaneColor, 0.3));
-          ButtonRect:=GuiRect(Header.Left + 26, Y + 4, 30, 19);
-          if (Header.Width >= 128) OR Track.Collapsed then
-          begin
-            ACanvas.FillRoundedRect(ButtonRect, 3, GuiMixColor(Color, LaneColor, 0.8));
-            ACanvas.DrawRoundedBorder(ButtonRect, 3, 1, GuiMixColor(Color, LaneColor, 0.45));
-            DrawControlText(ACanvas, Badge, ButtonRect, Style.TextColor, ghtaCenter);
-          end;
-          ACanvas.DrawChevron(GuiRect(Header.Left + 11, Y + 10, 7, 5), Style.DisabledTextColor, NOT Track.Collapsed);
-          if Track.Collapsed then
-            DrawControlText(ACanvas, Title, GuiRect(Header.Left + 64, Y + 3, Max(0, Header.Width - 70), 22), Style.TextColor);
-          if NOT Track.Collapsed then
-          begin
-            ButtonRect:=GuiRect(Rect.Left - 57, Y + 4, 22, 20);
-            Color:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.12);
-            ACanvas.FillRoundedRect(ButtonRect, 2, Color);
-            if Track.Muted then ACanvas.FillRoundedRect(ButtonRect, 2, FSelectionColor);
-            DrawControlText(ACanvas, 'M', ButtonRect, Style.TextColor, ghtaCenter);
-            ButtonRect.Left:=Rect.Left - 29;
-            ACanvas.FillRoundedRect(ButtonRect, 2, Color);
-            if Track.Locked then ACanvas.FillRoundedRect(ButtonRect, 2, FSelectionColor);
-            DrawControlText(ACanvas, 'L', ButtonRect, Style.TextColor, ghtaCenter);
-            ACanvas.FillRect(GuiRect(Header.Left, Y + 27, Header.Width, 1), Style.BorderColor);
-            DrawControlText(ACanvas, Title, GuiRect(Header.Left + 12, Y + 29, Max(0, Header.Width - 20), 20), Style.TextColor);
-            if Height >= 68 then
-          begin
-            Title:=Format('%d clips', [Track.Count]);
-            if Track.Count = 1 then Title:='1 clip';
-            DrawControlText(ACanvas, Title, GuiRect(Header.Left + 12, Y + 49,
-              Max(0, Header.Width - 20), 18), Style.DisabledTextColor);
-          end;
-          end;
+          PaintTrackHeader(ACanvas, Track, Header, Number);
         finally
           ACanvas.PopClipRect;
         end;
@@ -1602,7 +1776,7 @@ begin
             Clip:=GuiRect(TimeToX(Item.StartTime), Y + 4,
               Max(1.0, Item.Duration / 1000 * FPixelsPerSecond), Max(0, Height - 8));
             if (Clip.Left + Clip.Width >= Rect.Left) AND (Clip.Left < Rect.Left + Rect.Width) then
-              PaintClip(ACanvas, Item, Clip, Track.Muted);
+              PaintClip(ACanvas, Item, Clip, Track.EffectiveMuted, IfThen(I = LastTrack, CaptionInset, 0));
           end;
         finally
           ACanvas.PopClipRect;
@@ -1624,7 +1798,7 @@ begin
           Max(1.0, FPreviewDuration / 1000 * FPixelsPerSecond), Max(0, TrackHeight(FPreviewTrack) - 8));
         ACanvas.PushClipRect(Rect);
         try
-          PaintClip(ACanvas, Item, Clip, FModel.Tracks[FPreviewTrack].Muted);
+          PaintClip(ACanvas, Item, Clip, FModel.Tracks[FPreviewTrack].EffectiveMuted, IfThen(FPreviewTrack = LastTrack, CaptionInset, 0));
         finally
           ACanvas.PopClipRect;
         end;
@@ -1650,8 +1824,13 @@ begin
     PaintTracks(ACanvas);
     PaintRuler(ACanvas);
     Clip:=LaneRect;
+    { The fixed dividers span the entire timeline, including the scrollbar gutters. }
+    if Rect.Height > FRulerHeight then
+      ACanvas.FillRect(GuiRect(Rect.Left, Clip.Top - 1, Rect.Width, 1), Style.BorderColor);
+    if Rect.Width > FHeaderWidth then
+      ACanvas.FillRect(GuiRect(Clip.Left - 1, Rect.Top, 1, Rect.Height), Style.BorderColor);
     Clip.Top:=Rect.Top;
-    Clip.Height:=FRulerHeight + LaneRect.Height;
+    Clip.Height:=FRulerHeight + Clip.Height;
     ACanvas.PushClipRect(Clip);
     try
       X:=Floor(TimeToX(FPlayhead));
@@ -1663,8 +1842,10 @@ begin
     finally
       ACanvas.PopClipRect;
     end;
-    if ContentWidth > LaneRect.Width then PaintScrollBar(ACanvas, HorizontalTrack, ScrollThumb(True), goHorizontal, FOperation = opScrollX);
-    if ContentHeight > LaneRect.Height then PaintScrollBar(ACanvas, VerticalTrack, ScrollThumb(False), goVertical, FOperation = opScrollY);
+    if ContentWidth > Clip.Width then
+      PaintScrollBar(ACanvas, HorizontalTrack, ScrollThumb(True), goHorizontal, FOperation = opScrollX, OverlayScrollBars);
+    if ContentHeight > LaneRect.Height then
+      PaintScrollBar(ACanvas, VerticalTrack, ScrollThumb(False), goVertical, FOperation = opScrollY, OverlayScrollBars);
     if FShowFrame then ACanvas.DrawBorder(Rect, 1, Style.BorderColor);
     if Focused AND FocusVisible AND ShowFocus then GuiPaintFocusIndicator(ACanvas, Rect, Style);
   finally

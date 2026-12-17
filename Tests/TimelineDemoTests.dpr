@@ -31,6 +31,7 @@ var Context: TGuiContext;
     Zoom: TGuiSlider;
     Timeline: TGuiTimeline;
     Edit: TGuiTimecodeEdit;
+    Overlay: TGuiCheckBox;
     I: Integer;
     Rect: TGuiRect;
     First, Second: Double;
@@ -44,14 +45,25 @@ begin
     Zoom:=nil;
     Timeline:=nil;
     Edit:=nil;
+    Overlay:=nil;
     for I:=0 to Demo.ChildCount - 1 do
     begin
+      if (Demo.Children[I] IS TGuiCheckBox) AND (Demo.Children[I].Caption = 'Overlay scrollbars') then
+        Overlay:=TGuiCheckBox(Demo.Children[I]);
       if Demo.Children[I] IS TGuiSlider then Zoom:=TGuiSlider(Demo.Children[I]);
       if Demo.Children[I] IS TGuiTimecodeEdit then Edit:=TGuiTimecodeEdit(Demo.Children[I]);
       if Demo.Children[I] IS TGuiTimeline then Timeline:=TGuiTimeline(Demo.Children[I]);
     end;
     Check((Zoom <> nil) AND (Timeline <> nil), 'Exercise the actual Test Lab zoom controls');
     Context.UpdateLayout;
+    Check(Assigned(Overlay) AND Timeline.OverlayScrollBars, 'Demo starts with overlay scrollbars');
+    Rect:=Overlay.AbsoluteBounds;
+    for I:=0 to 1 do
+    begin
+      PointerEvent(Context, gekMouseDown, Rect.Left + 10, Rect.Top + 12);
+      PointerEvent(Context, gekMouseUp, Rect.Left + 10, Rect.Top + 12);
+      Check(Timeline.OverlayScrollBars = (I = 1), 'Demo switches scrollbar placement without resetting the timeline');
+    end;
     Check(Assigned(Edit) AND Edit.DropFrame, 'Timeline has a drop-frame timecode editor');
     Edit.FrameNumber:=180;
     Check((Timeline.PlayheadTime = 6006) AND (Edit.FrameNumber = 180), 'Frame to milliseconds round trip');

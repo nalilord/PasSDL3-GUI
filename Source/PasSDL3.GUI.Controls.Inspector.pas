@@ -401,7 +401,8 @@ var
   Body: TGuiControl;
   Width, Y: TGuiFloat;
 begin
-  Width:=Max(0, ABounds.Width - Max(8, Style.ScrollBarSize));
+  Width:=Max(0, ABounds.Width);
+  if NOT OverlayScrollBars then Width:=Max(0, Width - Max(8, Style.ScrollBarSize));
   for I:=0 to ChildCount - 1 do
   begin
     Section:=TGuiExpander(Children[I]);

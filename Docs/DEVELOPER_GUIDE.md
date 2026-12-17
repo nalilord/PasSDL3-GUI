@@ -572,8 +572,15 @@ example `channelWidth0="10"`, `lowColor1="#40B7DB"` and `clipBorderColor="#00000
 model types and their enumeration values. This is a separate SDL implementation
 inspired by AVDesigner's VCL timeline. It neither imports nor modifies AVDesigner.
 
-Set `AutoHideScrollBars` to `True` to reclaim unused scrollbar space. Call
-`ZoomToFit` after adding tracks or resizing the timeline. Use `LaneRect` for
+Set `OverlayScrollBars:=True` to draw the scrollbars over the lanes. The
+track headers extend to the bottom edge and the horizontal bar starts at
+the time axis. Dragging a thumb takes priority over trimming a clip or
+resizing a track. The header side of a separator remains available for resizing.
+
+By default the timeline reserves space for both bars. In that mode,
+`AutoHideScrollBars:=True` releases space on axes that fit. Overlay mode
+always uses the full lane area and only shows bars on overflowing axes.
+Call `ZoomToFit` after adding tracks or resizing the timeline. Use `LaneRect` for
 custom drawing and hit testing. Set `ShowFrame` to `False` when the parent
 already draws the outer edge.
 
@@ -587,10 +594,38 @@ Context.Root.Add(Timeline);
 Track:=Timeline.AddTrack('V1 / Video', gtkVideo);
 Clip:=Timeline.AddItem(Track, 'Opening', 1000, 8000);
 Clip.Color:=GuiColor(58, 111, 153);
-Clip.Hint:='Drag the body to move; drag an edge to trim';
+Clip.Hint:='Drag the body to move or an edge to trim';
+Effects:=Timeline.AddSubTrack(Track, 'Colour');
+Timeline.AddItem(Effects, 'Warm highlights', 1000, 8000);
+Motion:=Timeline.AddSubTrack(Track, 'Motion', gtkEffect);
+Timeline.AddItem(Motion, 'Slow zoom', 2400, 4000);
 GuiApplyTheme(Timeline, GuiStudioTheme);
 Timeline.ZoomToFit;
 ```
+
+[![Two effect lanes under the playback track](images/test-lab-timeline-studio.png)](images/test-lab-timeline-studio.png)
+
+`Track`, `Effects` and `Motion` are all `TGuiTimelineTrack` instances. Both
+`TGuiTimeline.AddSubTrack` and `Model.AddSubTrack` insert a child after the
+parent's last child. A subtrack defaults to `gtkEffect` and a height of 36.
+Each root can have several children. A child cannot have children of its own.
+Use `ParentTrack` (nil on roots), `SubTrackCount` and `SubTracks[I]` to walk a
+group. `Model.Count` and `Model.Tracks[I]` include every row in display order,
+even when folded. Inserting a row shifts later indices. Use
+`Model.TrackIndex(Track)` to find the current index. `Model.DeleteTrack`
+removes a whole group when given its root and just one lane when given a child.
+
+Clips in different lanes can overlap. An effect uses the same absolute clock
+as its parent and can span a cut. Moving a video clip leaves effect timing intact.
+Effect drags and trims snap to parent clip edges as well as their own lane.
+Your application decides how to apply the effects during playback.
+
+Click the parent's chevron or call `Timeline.SetSubTracksExpanded(Track, False)`
+to fold the lanes at full video height. Double-click the header to compact the
+entire group. `EffectiveVisible` controls row layout and editing. Folding keeps
+the clips and their selection and does not mute them. Use `EffectiveMuted` and
+`EffectiveLocked` to read inherited state. The individual `Muted` and `Locked`
+flags survive changes to the parent. A dimmed M or L indicates inherited state.
 
 Track kinds are generic, video, audio, overlay, subtitle, effect and automation.
 They label presentation; applications decide which media may go on which tracks.
@@ -617,7 +652,8 @@ finished. Assigning, snapshotting and saving validate the complete model.
 | Escape or cancelled input | Discard the current preview without changing the model |
 | Ctrl+C/X/V; Delete | Copy/cut/paste selection at the playhead; delete editable selected clips |
 | Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z | Undo / redo |
-| Header chevron or double-click | Collapse/expand the track |
+| Header chevron | Fold or show child lanes, or compact a track without children |
+| Double-click header | Compact or restore the track and its group |
 | Header M / L | Mute / lock the track |
 
 Multi-selection applies to copy, cut and delete. A drag moves or trims the grabbed
@@ -626,7 +662,7 @@ unoccupied span; a full or locked destination leaves the last valid preview.
 Trimming and programmatic `TryMoveItem` / `TryTrimItem` reject overlaps and invalid
 spans. Snapping combines the `SnapInterval` grid with nearby clip edges and the
 playhead (eight logical pixels); `SnapEnabled=False` disables it. Paste preserves
-relative timing and track indices and rejects the entire paste if any destination
+relative timing and original track IDs and rejects the entire paste if any destination
 is occupied, hidden, locked, missing, or beyond the timeline. The clipboard is
 private to each timeline instance, independent of the system text clipboard.
 
@@ -651,7 +687,7 @@ up to 100 snapshots and replaces item/track objects. Retain IDs and use
 `Model.FindItem(ID, TrackIndex)` after these operations instead of retaining object
 pointers. `AssignModel` and file load require `CancelEdit` first if `Editing=True`.
 During a drag the model retains its committed state and the control draws a preview.
-Programmatic population (`AddTrack`, `AddItem`, `Duration`, `AssignModel`) clears
+Programmatic population (`AddTrack`, `AddSubTrack`, `AddItem`, `Duration`, `AssignModel`) clears
 history and does not emit edit notifications. After direct model mutations,
 call `CancelEdit` and `ClearHistory`; use the control's edit/state methods when
 changes should participate in undo. VCL's `IAVExternalHistory` is not an SDL API;
@@ -679,7 +715,9 @@ framework style. Clicking unused lane space also clears the selection.
 
 `SaveToFile` / `LoadFromFile` and model `SaveToStream` / `LoadFromStream` use a
 versioned binary format with UTF-8 captions and hints, millisecond spans, colors,
-track kinds/heights and lock/mute/visibility/collapse state. Invalid/truncated loads
+track kinds/heights and lock/mute/visibility/collapse state. Flat projects still
+write version 1. Projects with subtracks use version 2 to preserve grouping and
+`SubTracksExpanded`. The loader accepts both versions. Invalid/truncated loads
 leave the destination unchanged. Loaded objects receive fresh runtime IDs.
 Selection, tags, textures and waveform caches are deliberately transient; this
 format is independent of AVDesigner's JSON documents and is not an importer.
@@ -691,6 +729,12 @@ Delphi XML supports declarative timeline content:
           rulerFormat="minutes" thumbnailMode="left">
   <track caption="V1 / Video" kind="video" height="90">
     <clip caption="Opening" start="1000" duration="8000"/>
+    <subtrack caption="Colour" kind="effect">
+      <clip caption="Warm highlights" start="1000" duration="8000"/>
+    </subtrack>
+    <subtrack caption="Motion">
+      <clip caption="Slow zoom" start="2400" duration="4000"/>
+    </subtrack>
   </track>
   <track caption="A1 / Music" kind="audio" locked="true">
     <clip caption="Music bed" start="0" duration="80000" muted="false"/>
@@ -698,6 +742,8 @@ Delphi XML supports declarative timeline content:
 </timeline>
 ```
 
+Set `subTracksExpanded="false"` on a `track` to start with its children folded.
+Each `subtrack` accepts the same kinds, height and state settings as a track.
 Timeline options also include `trackHeaderWidth`, `rulerHeight`, `snapEnabled`,
 `readOnly`, `playheadTime`, `scrollX`, and `scrollY`. Tracks accept `visible`,
 `collapsed`, `locked`, `muted`, and `hint`; clips accept `locked`, `muted`, and
@@ -2741,7 +2787,9 @@ boxes and dropdown buttons scroll their six-row popups with the wheel, and
 keyboard selection keeps the selected item visible.
 Popups with more than six items also show a draggable scrollbar. Clicking its
 track or dragging its thumb scrolls without selecting an item or closing the
-popup. Highlights extend beneath the dimmed lane; text stays clear of the thumb.
+popup. By default, highlights extend beneath the dimmed lane and text stays
+clear of the thumb. Set [`OverlayScrollBars`](#scrolling) to `False` to stop
+the highlight at the edge of the scrollbar.
 
 ### List boxes
 
@@ -3293,8 +3341,33 @@ headers, rather than the track length. Resizing these controls clamps obsolete
 scroll offsets during painting. The shared `GuiScrollTrackRect` and
 `GuiVerticalScrollThumbRect` helpers keep painting and interaction geometry aligned.
 
-Scroll boxes reserve gutters instead of painting controls beneath their bars.
-Both axes share a clear corner, and scroll limits use the reduced viewport.
+Set `OverlayScrollBars` on an individual control or call `ApplyOverlayScrollBars`
+on a container to update it and all its current descendants. The latter is a
+one-time operation. Controls added later start with their own defaults.
+
+```pascal
+Context.Root.ApplyOverlayScrollBars(True);
+Memo.OverlayScrollBars:=False;  // Leave room for the caret at the right edge.
+```
+
+XML accepts the same per-control option, for example
+`<timeline overlayScrollBars="true"/>` or `<listbox overlayScrollBars="false"/>`.
+
+| Controls | Default | What moves under the scrollbar |
+| --- | --- | --- |
+| Timeline, scroll box, property inspector | Off | Clip lanes or child controls fill the viewport on both axes. |
+| Memo, code editor, rich text, chat, thumbnail list | Off | Wrapping, bubbles and tiles use the available width inside the padding. |
+| List box variants, tree, list view, data grid | On | Row backgrounds and selection extend under the bars. Text and cell editors keep clearance. |
+| Combo boxes, dropdown buttons and search suggestions | On | Popup highlights extend beneath the vertical bar. |
+
+Overlay bars intercept pointer input over their tracks. Give editors extra
+right padding if you need to keep the last characters clear of the thumb.
+The Windows 95 theme retains its opaque rails and arrow buttons. On a
+standalone `TGuiScrollBar`, the switch changes the track treatment only.
+Its placement remains under application control.
+
+By default a scroll box reserves space for each bar. Both axes share a clear
+corner, and scroll limits use the reduced viewport.
 `ViewportWidth`/`ViewportHeight` expose the most recently calculated visible area
 (updated during arrangement, painting, input, and child addition). Fixed-width
 content can therefore need horizontal scrolling when a vertical gutter appears.
@@ -3309,9 +3382,9 @@ styles expose `ScrollBarSize`, `ScrollTrackColor`, `ScrollThumbColor`,
 image drawables retain their own appearance; slider/progress accents are unchanged.
 
 Embedded vertical tracks are anchored to the control's outer right edge, with
-four-pixel top/bottom insets, independently of content padding. Text and icons
-end at least four pixels before the gutter; larger explicit right padding is
-still respected. List-box, tree, and list-view row highlights span the interior
+four-pixel top/bottom insets, independently of content padding. List text and icons
+end at least four pixels before the gutter. Larger explicit right padding is
+still respected. By default list-box, tree, and list-view highlights span the interior
 width beneath a translucent, dimmed scrollbar lane. Scrollbar input takes
 priority over row selection. A list-view track begins below its header.
 The list-view header spans the interior width, and its last column fills the

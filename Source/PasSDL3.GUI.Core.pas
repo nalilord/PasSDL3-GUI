@@ -189,6 +189,7 @@ type
     FCanFocus: Boolean;
     FTabStop: Boolean;
     FShowFocus: Boolean;
+    FOverlayScrollBars: Boolean;
     FFocusVisible: Boolean;
     FHovered: Boolean;
     FPressed: Boolean;
@@ -221,6 +222,7 @@ type
     function GetVisible: Boolean; virtual;
     procedure SetVisible(AValue: Boolean);
     property Context: TGuiContextServices read FContext;
+    procedure SetOverlayScrollBars(AValue: Boolean); virtual;
     procedure PaintFace(ACanvas: TGuiCanvas);
     procedure PaintSelf(ACanvas: TGuiCanvas); virtual;
     procedure SetParent(AParent: TGuiControl); virtual;
@@ -242,9 +244,9 @@ type
     procedure PaintItemBackground(ACanvas: TGuiCanvas; const ARect: TGuiRect; ASelected: Boolean); virtual;
     procedure PaintScrollBar(ACanvas: TGuiCanvas; const ATrack, AThumb: TGuiRect;
       AOrientation: TGuiOrientation; ADragging: Boolean; AOverlay: Boolean = False);
-    function FullWidthRowRect(const ARect: TGuiRect): TGuiRect;
+    function FullWidthRowRect(const ARect: TGuiRect; AScrolls: Boolean = False): TGuiRect;
     function VerticalScrollTrack(const R: TGuiRect; AInset: TGuiFloat = 2): TGuiRect;
-    function ScrollContentRect(AScrolls: Boolean): TGuiRect;
+    function ScrollContentRect(AScrolls: Boolean; AReserveText: Boolean = False): TGuiRect;
     procedure CompleteArrange;
   public
     property Name: String read FName write FName;
@@ -260,6 +262,7 @@ type
     property Enabled: Boolean read FEnabled write FEnabled;
     property CanFocus: Boolean read FCanFocus write FCanFocus;
     property TabStop: Boolean read FTabStop write FTabStop;
+    property OverlayScrollBars: Boolean read FOverlayScrollBars write SetOverlayScrollBars;
     property ShowFocus: Boolean read FShowFocus write FShowFocus;
     property FocusVisible: Boolean read FFocusVisible write FFocusVisible;
     property Hovered: Boolean read FHovered write FHovered;
@@ -290,6 +293,7 @@ type
     procedure Clear; virtual;
     procedure AttachContext(AContext: TGuiContextServices);
     procedure CaptureLayoutState;
+    procedure ApplyOverlayScrollBars(AValue: Boolean);
     procedure InvalidateLayout; virtual;
     function LayoutDirty: Boolean; virtual;
     procedure Measure(const AAvailableSize: TGuiSize; out ADesiredSize: TGuiSize); virtual;
@@ -568,11 +572,11 @@ begin
   else Result:=GuiScrollTrackRect(R, goVertical, Max(8, Style.ScrollBarSize));
 end;
 
-function TGuiControl.ScrollContentRect(AScrolls: Boolean): TGuiRect;
+function TGuiControl.ScrollContentRect(AScrolls, AReserveText: Boolean): TGuiRect;
 var Track: TGuiRect;
 begin
   Result:=GuiInflateRect(AbsoluteBounds, Padding);
-  if AScrolls then
+  if AScrolls AND (AReserveText OR NOT OverlayScrollBars) then
   begin
     Track:=VerticalScrollTrack(AbsoluteBounds);
     if Style.ClassicEdges then Result.Width:=Max(0, Min(Result.Width, Track.Left - Result.Left))
@@ -654,10 +658,12 @@ begin
   ACanvas.DrawRoundedBorder(Rect, Max(0, AStyle.CornerRadius - 2), AStyle.FocusWidth, AStyle.FocusedBorderColor);
 end;
 
-function TGuiControl.FullWidthRowRect(const ARect: TGuiRect): TGuiRect;
+function TGuiControl.FullWidthRowRect(const ARect: TGuiRect; AScrolls: Boolean): TGuiRect;
 begin
   if Style.ClassicEdges then Result:=GuiRect(AbsoluteBounds.Left + 2, ARect.Top, Max(0, AbsoluteBounds.Width - 4), ARect.Height)
   else Result:=GuiRect(AbsoluteBounds.Left + 1, ARect.Top, Max(0, AbsoluteBounds.Width - 2), ARect.Height);
+  if AScrolls AND NOT OverlayScrollBars then
+    Result.Width:=Max(0, Min(Result.Width, VerticalScrollTrack(AbsoluteBounds).Left - Result.Left));
 end;
 
 procedure TGuiControl.PaintButtonFace(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
@@ -993,6 +999,20 @@ begin
     Exit;
   while FChildren.Count > 0 do
     TGuiControl(FChildren[FChildren.Count - 1]).Free;
+  InvalidateLayout;
+end;
+
+procedure TGuiControl.ApplyOverlayScrollBars(AValue: Boolean);
+var I: Integer;
+begin
+  OverlayScrollBars:=AValue;
+  for I:=0 to ChildCount - 1 do Children[I].ApplyOverlayScrollBars(AValue);
+end;
+
+procedure TGuiControl.SetOverlayScrollBars(AValue: Boolean);
+begin
+  if FOverlayScrollBars = AValue then Exit;
+  FOverlayScrollBars:=AValue;
   InvalidateLayout;
 end;
 

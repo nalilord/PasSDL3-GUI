@@ -810,6 +810,7 @@ end;
 constructor TGuiListBox.Create;
 begin
   inherited Create;
+  OverlayScrollBars:=True;
   FSelectionLink:=TGuiSelectionLink.Create(SelectionKey);
   CancelRowDrag;
   FItems:=CreateItems;
@@ -922,7 +923,7 @@ end;
 
 function TGuiListBox.GetContentRect: TGuiRect;
 begin
-  Result:=ScrollContentRect(MaxScrollY > 0);
+  Result:=ScrollContentRect(MaxScrollY > 0, True);
 end;
 
 function TGuiListBox.GetScrollBarRect: TGuiRect;
@@ -962,7 +963,7 @@ var
 begin
   Result:=-1;
   if (MaxScrollY > 0) AND GuiRectContains(GetScrollBarRect, APoint) then Exit;
-  Rect:=FullWidthRowRect(GetContentRect);
+  Rect:=FullWidthRowRect(GetContentRect, MaxScrollY > 0);
 
   if NOT GuiRectContains(Rect, APoint) then
     Exit;
@@ -1067,7 +1068,7 @@ begin
 
   Y:=Floor(EnsureRange(Y, ARect.Top + 1, ARect.Top + ARect.Height - 1));
   Color:=Style.CheckedBorderColor;
-  Clip:=FullWidthRowRect(ARect);
+  Clip:=FullWidthRowRect(ARect, MaxScrollY > 0);
   LineEnd:=ARect.Left + ARect.Width;
   if FShowReorderConnector then
   begin
@@ -1110,7 +1111,7 @@ begin
   if FShowReorderConnector AND FRowDragging AND (FInsertIndex >= 0) then HighlightedRow:=FDragRow;
   First:=Max(0, Floor(FScrollY / Height));
   Last:=Min(ItemCount - 1, Ceil((FScrollY + Rect.Height) / Height) - 1);
-  ACanvas.PushClipRect(FullWidthRowRect(Rect));
+  ACanvas.PushClipRect(FullWidthRowRect(Rect, MaxScrollY > 0));
   try
     for I:=First to Last do
     begin
@@ -1137,7 +1138,7 @@ begin
     ACanvas.PopClipRect;
   end;
   if MaxScrollY > 0 then
-    PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar, True);
+    PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar, OverlayScrollBars);
   FSelectionLink.Paint(ACanvas, Rect, FScrollY, Style.CheckedBorderColor);
   if FRowDragging then PaintInsertion(ACanvas, Rect);
   if Focused AND FocusVisible AND (NOT Style.ClassicEdges OR (FSelectedIndex < 0)) then
@@ -1490,6 +1491,7 @@ end;
 constructor TGuiTreeView.Create;
 begin
   inherited Create;
+  OverlayScrollBars:=True;
   FSelectionLink:=TGuiSelectionLink.Create(SelectionKey);
   FNodes:=TList.Create;
   FSelectedIndex:=-1;
@@ -1592,7 +1594,7 @@ end;
 
 function TGuiTreeView.GetContentRect: TGuiRect;
 begin
-  Result:=ScrollContentRect(MaxScrollY > 0);
+  Result:=ScrollContentRect(MaxScrollY > 0, True);
 end;
 
 function TGuiTreeView.GetScrollBarRect: TGuiRect;
@@ -1749,7 +1751,8 @@ var
   VisibleIndex: Integer;
 begin
   Result:=-1;
-  Rect:=FullWidthRowRect(GetContentRect);
+  if (MaxScrollY > 0) AND GuiRectContains(GetScrollBarRect, APoint) then Exit;
+  Rect:=FullWidthRowRect(GetContentRect, MaxScrollY > 0);
 
   if NOT GuiRectContains(Rect, APoint) then
     Exit;
@@ -1785,7 +1788,7 @@ begin
   DrawControlBorder(ACanvas, AbsoluteBounds, GuiResolveBorderColor(Style, States));
 
   Rect:=GetContentRect;
-  ACanvas.PushClipRect(FullWidthRowRect(Rect));
+  ACanvas.PushClipRect(FullWidthRowRect(Rect, MaxScrollY > 0));
   try
     for VisibleIndex:=Floor(FScrollY / FItemHeight) to
       Min(VisibleNodeCount - 1, Ceil((FScrollY + Rect.Height) / FItemHeight) - 1) do
@@ -1844,7 +1847,7 @@ begin
   begin
     BarRect:=GetScrollBarRect;
     ThumbRect:=GetScrollThumbRect;
-    PaintScrollBar(ACanvas, BarRect, ThumbRect, goVertical, FDraggingScrollBar, True);
+    PaintScrollBar(ACanvas, BarRect, ThumbRect, goVertical, FDraggingScrollBar, OverlayScrollBars);
   end;
 
   if Focused AND FocusVisible AND (NOT Style.ClassicEdges OR (FSelectedIndex < 0)) then
@@ -2428,6 +2431,7 @@ end;
 constructor TGuiListView.Create;
 begin
   inherited Create;
+  OverlayScrollBars:=True;
   FSelectionLink:=TGuiSelectionLink.Create(SelectionKey);
   FSelectedRows:=TList.Create;
   FColumnSortKinds:=TList.Create;
@@ -2904,7 +2908,7 @@ begin
   Rect:=GuiInflateRect(Bounds, Padding);
   Rect.Height:=Max(0, Rect.Height - FHeaderHeight);
   if Assigned(FLayout) AND (FLayout.NeedsBar(Rect.Width) OR
-    ((FRows.Count * FRowHeight > Rect.Height) AND FLayout.NeedsBar(ScrollContentRect(True).Width))) then
+    ((FRows.Count * FRowHeight > Rect.Height) AND FLayout.NeedsBar(ScrollContentRect(True, True).Width))) then
     Rect.Height:=Max(0, Rect.Height - Max(12, Style.ScrollBarSize + 6));
   Result:=(FRows.Count * FRowHeight) - Rect.Height;
 
@@ -2914,7 +2918,7 @@ end;
 
 function TGuiListView.GetContentRect: TGuiRect;
 begin
-  Result:=ScrollContentRect(MaxScrollY > 0);
+  Result:=ScrollContentRect(MaxScrollY > 0, True);
 end;
 
 function TGuiListView.GetRowsRect: TGuiRect;
@@ -2972,7 +2976,8 @@ var
   Rect: TGuiRect;
 begin
   Result:=-1;
-  Rect:=FullWidthRowRect(GetRowsRect);
+  Rect:=FullWidthRowRect(GetRowsRect, MaxScrollY > 0);
+  if (MaxScrollY > 0) AND GuiRectContains(GetScrollBarRect, APoint) then Exit;
 
   if NOT GuiRectContains(Rect, APoint) then
     Exit;
@@ -3185,7 +3190,9 @@ begin
   end;
 
   RowsRect:=GetRowsRect;
-  ACanvas.PushClipRect(FullWidthRowRect(RowsRect));
+  if OverlayScrollBars AND Assigned(FLayout) AND (FLayout.MaxScrollX > 0) then
+    RowsRect.Height:=Max(0, AbsoluteBounds.Top + AbsoluteBounds.Height - Padding.Bottom - RowsRect.Top);
+  ACanvas.PushClipRect(FullWidthRowRect(RowsRect, MaxScrollY > 0));
   try
     FixedRows:=0;
     if Assigned(FLayout) then FixedRows:=Round(FLayout.FrozenHeight(RowCount, FRowHeight) / FRowHeight);
@@ -3199,7 +3206,7 @@ begin
       if Assigned(FLayout) then
       begin
         RowRect.Top:=FLayout.RowTop(I, FRowHeight, FScrollY);
-        ACanvas.PushClipRect(FLayout.RowClip(I, RowCount, FRowHeight));
+        ACanvas.PushClipRect(FullWidthRowRect(FLayout.RowClip(I, RowCount, FRowHeight, RowsRect.Height)));
       end;
       try
 
@@ -3264,8 +3271,8 @@ begin
 
   if Assigned(FLayout) then
   begin
-    FLayout.Paint(ACanvas, Self);
-    if FLayout.MaxScrollX > 0 then PaintScrollBar(ACanvas, FLayout.Track, FLayout.Thumb, goHorizontal, FLayout.Dragging, True);
+    FLayout.Paint(ACanvas, Self, RowsRect.Height);
+    if FLayout.MaxScrollX > 0 then PaintScrollBar(ACanvas, FLayout.Track, FLayout.Thumb, goHorizontal, FLayout.Dragging, OverlayScrollBars);
   end;
   if FInvalid AND Editing then ACanvas.DrawBorder(GuiInflateRect(FEditor.AbsoluteBounds, GuiBox(-1)), 1, GuiColor(249, 86, 74));
   FSelectionLink.Paint(ACanvas, GetRowsRect, FScrollY, Style.CheckedBorderColor);
@@ -3273,7 +3280,7 @@ begin
   begin
     BarRect:=GetScrollBarRect;
     ThumbRect:=GetScrollThumbRect;
-    PaintScrollBar(ACanvas, BarRect, ThumbRect, goVertical, FDraggingScrollBar, True);
+    PaintScrollBar(ACanvas, BarRect, ThumbRect, goVertical, FDraggingScrollBar, OverlayScrollBars);
   end;
 
   DrawControlBorder(ACanvas, AbsoluteBounds, GuiResolveBorderColor(Style, States));
@@ -4192,6 +4199,7 @@ end;
 constructor TGuiComboBox.Create;
 begin
   inherited Create;
+  OverlayScrollBars:=True;
   ReadOnly:=True;
   FTypeAhead:=True;
   FTypeAheadTimeout:=1000;
@@ -4794,7 +4802,7 @@ begin
   Rect:=DropDownRect;
   if (FActionCaption <> '') AND GuiRectContains(ActionRect(Rect), APoint) then Exit(FItems.Count);
   Rect:=RowsRect;
-  if Style.ClassicEdges AND (FItems.Count > GetVisibleItemCount) AND GuiRectContains(PopupTrackRect, APoint) then Exit;
+  if (FItems.Count > GetVisibleItemCount) AND GuiRectContains(PopupTrackRect, APoint) then Exit;
   if NOT GuiRectContains(Rect, APoint) then
     Exit;
 
@@ -5026,6 +5034,8 @@ begin
       DrawControlBorder(ACanvas, DropRect, Style.BorderColor);
     end;
     ItemsRect:=GuiInflateRect(RowsRect, GuiBox(1));
+    if NOT OverlayScrollBars AND (FItems.Count > Rows) then
+      ItemsRect.Width:=Max(0, PopupTrackRect.Left - ItemsRect.Left);
     ACanvas.PushClipRect(ItemsRect);
     try
       for I:=FFirstVisible to Min(FItems.Count - 1, FFirstVisible + Rows - 1) do
@@ -5092,7 +5102,7 @@ begin
       end;
     end;
     if FItems.Count > Rows then
-      PaintScrollBar(ACanvas, PopupTrackRect, PopupThumbRect, goVertical, FDraggingPopupBar, True);
+      PaintScrollBar(ACanvas, PopupTrackRect, PopupThumbRect, goVertical, FDraggingPopupBar, OverlayScrollBars);
   end;
 
   inherited PaintOverlay(ACanvas);

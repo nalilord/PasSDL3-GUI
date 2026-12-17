@@ -13,6 +13,8 @@ type
   TProbeCanvas = class(TGuiCanvas)
   private
     FDepth, FCalls: Integer;
+    FRulerEnd, FHeaderEnd: TGuiPoint;
+    FRulerReached, FHeaderReached: Boolean;
   public
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); override;
     procedure DrawBorder(const ARect: TGuiRect; AWidth: TGuiFloat; const AColor: TGuiColor); override;
@@ -43,6 +45,8 @@ procedure TProbeCanvas.FillRect(const ARect: TGuiRect; const AColor: TGuiColor);
 begin
   if IsNan(ARect.Left) OR IsNan(ARect.Top) OR IsInfinite(ARect.Width) OR IsInfinite(ARect.Height) OR
     (ARect.Width < 0) OR (ARect.Height < 0) then raise Exception.Create('Invalid timeline geometry');
+  if (ARect.Height = 1) AND GuiRectContains(ARect, FRulerEnd) then FRulerReached:=True;
+  if (ARect.Width = 1) AND GuiRectContains(ARect, FHeaderEnd) then FHeaderReached:=True;
   Inc(FCalls);
 end;
 
@@ -105,6 +109,186 @@ begin
   Event.KeyCode:=ACode;
   Event.Modifiers:=AModifiers;
   AContext.ProcessEvent(Event);
+end;
+
+procedure TestSubTrackModel;
+var
+  Model, Other: TGuiTimelineModel;
+  Parent, Audio, FX, Motion: TGuiTimelineTrack;
+  Stream: TMemoryStream;
+  Flags: Int64;
+  Rejected: Boolean;
+  procedure RejectParent(AParent: TGuiTimelineTrack);
+  begin
+    Rejected:=False;
+    try
+      Model.AddSubTrack(AParent, 'Bad lane');
+    except
+      on E: EArgumentException do Rejected:=True;
+    end;
+    Check(Rejected AND (Model.Count = 4), 'Reject missing, foreign or nested parent without changing the model');
+  end;
+begin
+  Model:=TGuiTimelineModel.Create;
+  Other:=TGuiTimelineModel.Create;
+  Stream:=TMemoryStream.Create;
+  try
+    Parent:=Model.AddTrack('', gtkVideo);
+    Audio:=Model.AddTrack('Audio', gtkAudio);
+    FX:=Model.AddSubTrack(Parent, 'Colour');
+    Motion:=Model.AddSubTrack(Parent, 'Opacity', gtkAutomation);
+    FX.AddItem('Grade', 200, 400);
+    Motion.AddItem('Fade', 200, 400);
+    Check((Parent.SubTrackCount = 2) AND (Parent.SubTracks[0] = FX) AND (Parent.SubTracks[1] = Motion) AND
+      (Model.Tracks[1] = FX) AND (Model.Tracks[2] = Motion) AND (Model.Tracks[3] = Audio),
+      'Children stay together in creation order ahead of later root tracks');
+    RejectParent(nil);
+    RejectParent(FX);
+    RejectParent(Other.AddTrack('Foreign'));
+    Parent.SubTracksExpanded:=False;
+    Parent.Muted:=True;
+    FX.Locked:=True;
+    Motion.Height:=48;
+    Model.SaveToStream(Stream);
+    Stream.Position:=0;
+    Other.LoadFromStream(Stream);
+    Check((Other.Tracks[0].SubTracks[1] = Other.Tracks[2]) AND (Other.Tracks[1].ParentTrack = Other.Tracks[0]) AND
+      (Other.Tracks[0].ID <> Parent.ID) AND (Other.Tracks[3].ParentTrack = nil), 'Load rebinds child rows to the new parent');
+    Check(Other.Tracks[1].Locked AND Other.Tracks[1].EffectiveMuted AND NOT Other.Tracks[2].EffectiveVisible AND
+      (Other.Tracks[2].Height = 48) AND (Other.Tracks[2].Kind = gtkAutomation) AND (Other.Tracks[2].Items[0].Caption = 'Fade'),
+      'Subtrack state and clips round trip independently');
+    { First row has empty caption and hint. Replace its flags with a child marker. }
+    Stream.Position:=7 * SizeOf(Int64);
+    Flags:=16;
+    Stream.WriteBuffer(Flags, SizeOf(Flags));
+    Stream.Position:=0;
+    Rejected:=False;
+    try
+      Other.LoadFromStream(Stream);
+    except
+      on E: EReadError do Rejected:=True;
+    end;
+    Check(Rejected AND (Other.Count = 4) AND (Other.Tracks[0].SubTrackCount = 2), 'Reject orphan subtracks atomically');
+    Model.DeleteTrack(FX);
+    Check((Parent.SubTrackCount = 1) AND (Parent.SubTracks[0] = Motion) AND (Model.Tracks[1] = Motion), 'Delete one child');
+    Model.DeleteTrack(Parent);
+    Check((Model.Count = 1) AND (Model.Tracks[0] = Audio), 'Deleting a parent removes only its own group');
+    Check(Other.Tracks[1].ParentTrack.Muted, 'Loaded model remains independent of original group lifetime');
+  finally
+    Stream.Free;
+    Other.Free;
+    Model.Free;
+  end;
+end;
+
+procedure TestSubTrackEditing;
+var
+  Context: TGuiContext;
+  Timeline: TGuiTimeline;
+  Parent, Audio, FX, Motion: TGuiTimelineTrack;
+  Video, Grade, Sound: TGuiTimelineItem;
+  ID: Int64;
+  Index: Integer;
+  X, Y: Single;
+  Canvas: TProbeCanvas;
+  procedure Click(AX, AY: Single);
+  begin
+    PointerEvent(Context, gekMouseDown, AX, AY);
+    PointerEvent(Context, gekMouseUp, AX, AY);
+  end;
+begin
+  Context:=TGuiContext.Create;
+  Canvas:=TProbeCanvas.Create;
+  try
+    Context.Resize(1000, 500);
+    Timeline:=TGuiTimeline.Create;
+    Context.Root.Add(Timeline);
+    Timeline.Bounds:=GuiRect(10, 10, 900, 360);
+    Timeline.PixelsPerSecond:=100;
+    Parent:=Timeline.AddTrack('Playback', gtkVideo);
+    Audio:=Timeline.AddTrack('Dialogue', gtkAudio);
+    Video:=Timeline.AddItem(Parent, 'Camera', 1040, 4000);
+    Sound:=Timeline.AddItem(Audio, 'Sound', 100, 300);
+    Sound.Selected:=True;
+    Timeline.CopySelected;
+    FX:=Timeline.AddSubTrack(Parent, 'Colour');
+    Motion:=Timeline.AddSubTrack(Parent, 'Motion');
+    Grade:=Timeline.AddItem(FX, 'Grade', 2000, 1000);
+    Timeline.AddItem(Motion, 'Zoom', 2000, 1000);
+    ID:=Grade.ID;
+    Context.UpdateLayout;
+    Timeline.PlayheadTime:=6000;
+    Timeline.Paste;
+    Check((Audio.Count = 2) AND (Audio.Items[1].StartTime = 6000) AND (FX.Count = 1),
+      'Paste follows the original track after inserting subtracks above it');
+    Timeline.ClearSelection;
+    X:=Timeline.TimeToX(2500);
+    Y:=Timeline.TrackToY(1) + 18;
+    Check((FX.Height = 36) AND (FX.Kind = gtkEffect) AND (Timeline.HitTestTimeline(GuiPoint(X, Y)).Item = Grade) AND
+      (Timeline.YToTrack(Y + 36) = 2), 'Independent child rows share the parent time axis');
+    PointerEvent(Context, gekMouseDown, X, Y);
+    PointerEvent(Context, gekMouseMove, X - 94, Y);
+    PointerEvent(Context, gekMouseUp, X - 94, Y);
+    Check((Grade.StartTime = Video.StartTime) AND (Video.Duration = 4000) AND (Motion.Items[0].StartTime = 2000),
+      'Effect snaps to parent clip edge without moving video or sibling');
+    Check(Timeline.TryTrimItem(Grade, 1100, 600), 'Trim effect over the video');
+    Click(Timeline.TimeToX(1350), Y);
+    Check(Grade.StartTime = 1100, 'Selecting an effect near a video cut does not resnap it');
+    Check(Timeline.TryTrimItem(Grade, 1500, 600), 'Effect timing stays independent');
+    Check(NOT Timeline.TryMoveItem(Grade, 2, 2000), 'Sibling lane enforces its own collisions');
+    Timeline.SetTrackLocked(Parent, True);
+    Check(FX.EffectiveLocked AND NOT FX.Locked AND NOT Timeline.TryTrimItem(Grade, 1000, 900) AND
+      NOT Timeline.TryMoveItem(Grade, 3, 3000), 'Parent lock protects child clips');
+    Timeline.DeleteSelected;
+    Check(FX.Count = 1, 'Delete respects inherited lock');
+    Timeline.SetTrackLocked(Parent, False);
+    Click(Timeline.LaneRect.Left - 18, Y);
+    Check(FX.Locked AND NOT Motion.EffectiveLocked, 'Child header lock is independent');
+    Click(Timeline.LaneRect.Left - 18, Y);
+    Click(Timeline.LaneRect.Left - 46, Y);
+    Timeline.SetTrackMuted(Parent, True);
+    Check(FX.Muted AND Motion.EffectiveMuted AND NOT Motion.Muted, 'Mute inherited without overwriting child settings');
+    Timeline.SetTrackMuted(Parent, False);
+    Check(FX.EffectiveMuted AND NOT Motion.EffectiveMuted, 'Parent unmute restores individual mute states');
+    Timeline.CopySelected;
+    Timeline.ReadOnly:=True;
+    Click(24, Timeline.TrackToY(0) + 12);
+    Check(NOT Parent.SubTracksExpanded AND NOT Parent.Collapsed AND (Timeline.TrackToY(3) = Timeline.TrackToY(0) + Parent.Height) AND
+      (Timeline.YToTrack(Y) = 3) AND (Timeline.ItemRect(Grade, 1).Height = 0), 'Fold lanes while keeping video full height in read-only mode');
+    Timeline.ReadOnly:=False;
+    Timeline.DeleteSelected;
+    Timeline.Paste;
+    Check((FX.Count = 1) AND NOT Timeline.TryMoveItem(Grade, 3, 4000), 'Folded child is protected from delete, paste and move');
+    Click(24, Timeline.TrackToY(0) + 12);
+    Check(FX.EffectiveVisible AND (Timeline.YToTrack(Y) = 1), 'Unfold restores child geometry');
+    Timeline.SetTrackVisible(Parent, False);
+    Check((Timeline.YToTrack(Timeline.LaneRect.Top + 8) = 3) AND FX.Visible, 'Hidden parent removes group from hit testing');
+    Timeline.SetTrackVisible(Parent, True);
+    Y:=Timeline.TrackToY(2);
+    PointerEvent(Context, gekMouseDown, X, Y);
+    PointerEvent(Context, gekMouseMove, X, Y + 22);
+    PointerEvent(Context, gekMouseUp, X, Y + 22);
+    Check((Timeline.TrackToY(2) - Timeline.TrackToY(1) = 58) AND (Parent.Height = 76), 'Resize a child independently');
+    Timeline.Undo;
+    Grade:=Timeline.Model.FindItem(ID, Index);
+    Check((Index = 1) AND (Grade <> nil) AND (Timeline.Model.Tracks[0].SubTracks[0] = Timeline.Model.Tracks[1]) AND
+      (Timeline.Model.Tracks[1].Height = 36), 'Undo restores child links and IDs');
+    Timeline.Redo;
+    Parent:=Timeline.Model.Tracks[0];
+    Check((Parent.SubTracks[0].Height = 58) AND (Parent.SubTracks[1].ParentTrack = Parent), 'Redo reconnects the new group');
+    Timeline.Bounds:=GuiRect(10, 10, 900, 205);
+    Timeline.AutoHideScrollBars:=True;
+    Timeline.ScrollY:=1000;
+    Timeline.SetSubTracksExpanded(Parent, False);
+    Check(Timeline.ScrollY = 0, 'Folding clamps the scroll position');
+    Timeline.SetSubTracksExpanded(Parent, True);
+    Timeline.TrackHeaderWidth:=80;
+    Timeline.Paint(Canvas);
+    Check(Canvas.Depth = 0, 'Narrow subtrack headers balance clips');
+  finally
+    Canvas.Free;
+    Context.Free;
+  end;
 end;
 
 procedure TestModelAndHistory;
@@ -411,6 +595,59 @@ begin
   end;
 end;
 
+procedure TestOverlayScrollBars;
+var Context: TGuiContext;
+    Timeline: TGuiTimeline;
+    Track: TGuiTimelineTrack;
+    I: Integer;
+begin
+  Context:=TGuiContext.Create;
+  try
+    Context.Resize(800, 600);
+    Timeline:=TGuiTimeline.Create;
+    Timeline.Bounds:=GuiRect(20, 30, 550, 232);
+    Context.Root.Add(Timeline);
+    Timeline.Duration:=10000;
+    Timeline.PixelsPerSecond:=100;
+    for I:=0 to 4 do
+    begin
+      Track:=Timeline.AddTrack('Track');
+      Track.Height:=100;
+      Timeline.AddItem(Track, 'Video', 0, 10000);
+    end;
+    Check(NOT Timeline.OverlayScrollBars AND (Timeline.LaneRect.Height < 200), 'Timelines reserve gutters by default');
+    Timeline.ScrollX:=10000;
+    Timeline.ScrollY:=10000;
+    Timeline.OverlayScrollBars:=True;
+    Check((Timeline.LaneRect.Width = 400) AND (Timeline.LaneRect.Height = 200) AND
+      (Timeline.ScrollX = 680) AND (Timeline.ScrollY = 300), 'Overlay switch reclaims both gutters and clamps offsets immediately');
+    Check(Timeline.TrackToY(4) + Track.Height = 262, 'Final header and clip lane reach the bottom edge together');
+    Check((Timeline.HitTestTimeline(GuiPoint(300, 260)).Part = gthHorizontalScroll) AND
+      (Timeline.HitTestTimeline(GuiPoint(565, 162)).Part = gthVerticalScroll) AND
+      (Timeline.HitTestTimeline(GuiPoint(100, 260)).Part = gthTrackResize), 'Overlay rails take priority only inside the lane');
+    Timeline.ScrollX:=0;
+    Timeline.ScrollY:=0;
+    PointerEvent(Context, gekMouseDown, 180, 256);
+    PointerEvent(Context, gekMouseMove, 568, 256);
+    PointerEvent(Context, gekMouseUp, 568, 256);
+    PointerEvent(Context, gekMouseDown, 564, 72);
+    PointerEvent(Context, gekMouseMove, 564, 260);
+    PointerEvent(Context, gekMouseUp, 564, 260);
+    Check((Timeline.ScrollX = 680) AND (Timeline.ScrollY = 300) AND NOT Timeline.CanUndo,
+      'Both overlay thumbs drag to the end without editing clips or tracks');
+    Timeline.ShowFrame:=False;
+    Timeline.ZoomToFit;
+    Check((Timeline.ScrollX = 0) AND (Timeline.HitTestTimeline(GuiPoint(300, 256)).Part = gthItem),
+      'Fit removes the horizontal hit area above the last clip');
+    Timeline.Model.Clear;
+    Check(Timeline.HitTestTimeline(GuiPoint(565, 140)).Part = gthNone, 'An empty overlay has no vertical hit area');
+    Timeline.OverlayScrollBars:=False;
+    Check(Timeline.LaneRect.Width < 400, 'Switching back restores the original gutter policy');
+  finally
+    Context.Free;
+  end;
+end;
+
 procedure TestGeometry;
 var Timeline: TGuiTimeline;
     Canvas: TProbeCanvas;
@@ -458,7 +695,11 @@ begin
     Timeline.Model.Tracks[2].Collapsed:=True;
     Check(Timeline.YToTrack(Timeline.TrackToY(2) + 2) = 2, 'Hidden tracks consume no height and collapsed tracks remain hittable');
     Timeline.ThumbnailMode:=gtmTile;
+    Canvas.FRulerEnd:=GuiPoint(Timeline.AbsoluteBounds.Left + Timeline.Bounds.Width - 2, Timeline.LaneRect.Top - 1);
+    Canvas.FHeaderEnd:=GuiPoint(Timeline.LaneRect.Left - 1, Timeline.AbsoluteBounds.Top + Timeline.Bounds.Height - 2);
     Timeline.Paint(Canvas);
+    Check(Canvas.FRulerReached, 'Ruler divider crosses the vertical scrollbar gutter');
+    Check(Canvas.FHeaderReached, 'Track header divider crosses the horizontal scrollbar gutter');
     Check((Canvas.Depth = 0) AND (Canvas.Calls > 0) AND (Canvas.Calls < 100000), 'Zoomed tiled media and waveform painting stays bounded');
     Timeline.ScrollY:=100000;
     Timeline.ScrollX:=1e20;
@@ -478,8 +719,11 @@ end;
 begin
   try
     TestModelAndHistory;
+    TestSubTrackModel;
+    TestSubTrackEditing;
     TestInput;
     TestTrackResizing;
+    TestOverlayScrollBars;
     TestGeometry;
     WriteLn('All timeline checks passed.');
   except

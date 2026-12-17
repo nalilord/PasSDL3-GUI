@@ -7960,6 +7960,11 @@ begin
     Memo.Paint(Canvas);
     Check((Canvas.LastFill.Left = Reference.Left) AND (Canvas.LastFill.Top = Reference.Top) AND
       (Canvas.FirstClip.Left + Canvas.FirstClip.Width = 214), 'Memo shares tree gutter and content gap');
+    Memo.OverlayScrollBars:=True;
+    Memo.Paint(Canvas);
+    Check((Canvas.FirstClip.Left + Canvas.FirstClip.Width = 222) AND (Canvas.LastFill.Left = Reference.Left),
+      'Memo overlay reclaims width without shifting the thumb');
+    Memo.OverlayScrollBars:=False;
     List.Paint(Canvas);
     Check((Canvas.LastFill.Left = Reference.Left) AND (Canvas.LastFill.Top = Reference.Top),
       'Headerless list view shares the same scrollbar geometry');
@@ -9315,6 +9320,11 @@ begin
     List.Paint(Canvas);
     Check((Canvas.FirstClip.Width = 198) AND (Canvas.ContentClip.Width = 180) AND (Canvas.ClipDepth = 0),
       'List row backgrounds span the interior but text excludes scrollbar lane');
+    List.OverlayScrollBars:=False;
+    List.Paint(Canvas);
+    Check((Canvas.FirstClip.Width = 187) AND (Canvas.ContentClip.Width = 180),
+      'Reserved list scrollbar clips the selection and preserves text alignment');
+    List.OverlayScrollBars:=True;
     List.DragScrollEnabled:=True;
     List.ScrollY:=0;
     List.SelectedIndex:=0;

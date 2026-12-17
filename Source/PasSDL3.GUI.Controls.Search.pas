@@ -81,6 +81,7 @@ begin
   FSuggestions.OnChange:=SuggestionsChanged;
   { The list paints in overlay coordinates. Focus and capture stay with the edit. }
   FPopup:=TGuiListBox.Create;
+  OverlayScrollBars:=FPopup.OverlayScrollBars;
   FPopup.Padding:=GuiBox(2);
   FPopup.ItemHeight:=26;
   FPressedRow:=-1;
@@ -279,6 +280,7 @@ begin
   end;
   if (R.Width < 20) OR (H < FPopup.ItemHeight + 4) then Exit;
   R.Height:=H;
+  FPopup.OverlayScrollBars:=OverlayScrollBars;
   FPopup.Bounds:=R;
   Result:=True;
 end;

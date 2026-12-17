@@ -1488,7 +1488,7 @@ begin
   Thumb:=ThumbRect;
   if NOT ((Style.Background.Kind = gdkBrush) AND (Style.Background.Brush.Kind = gbkColor)) then
     ACanvas.DrawSurface(Style.Background, AbsoluteBounds, Style.CornerRadius);
-  PaintScrollBar(ACanvas, Track, Thumb, FOrientation, Pressed);
+  PaintScrollBar(ACanvas, Track, Thumb, FOrientation, Pressed, OverlayScrollBars);
   if Style.ClassicEdges then Exit;
 
   if Focused AND FocusVisible then

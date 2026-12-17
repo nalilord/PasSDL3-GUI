@@ -7,11 +7,12 @@ unit TestLab.Timeline;
 interface
 
 uses
-  SysUtils, Math, PasSDL3.GUI.Types, PasSDL3.GUI.Controls;
+  SysUtils, Math, PasSDL3.GUI.Types, PasSDL3.GUI.Controls, PasSDL3.GUI.Resources;
 
 type
   TTestLabTimeline = class(TGuiPanel)
   private
+    FResources: TGuiResourceCatalog;
     FTimeline: TGuiTimeline;
     FStatus: TGuiLabel;
     FSnap: TGuiCheckBox;
@@ -26,7 +27,9 @@ type
     procedure AddButton(const ACaption: String; AX, AWidth: Single; ATag: Integer);
   public
     constructor Create; override;
+    constructor CreateWithResources(AResources: TGuiResourceCatalog);
     procedure SyncView;
+    property Timeline: TGuiTimeline read FTimeline;
   end;
 
 implementation
@@ -45,9 +48,16 @@ begin
 end;
 
 constructor TTestLabTimeline.Create;
-var Help: TGuiLabel;
 begin
-  inherited;
+  CreateWithResources(nil);
+end;
+
+constructor TTestLabTimeline.CreateWithResources(AResources: TGuiResourceCatalog);
+var Help: TGuiLabel;
+    Overlay: TGuiCheckBox;
+begin
+  inherited Create;
+  FResources:=AResources;
   Bounds:=GuiRect(18, 86, 972, 510);
   AddButton('Undo', 0, 50, 0);
   AddButton('Redo', 54, 50, 1);
@@ -79,6 +89,7 @@ begin
   Add(FSnap);
   FTimeline:=TGuiTimeline.Create;
   FTimeline.Name:='Timeline editor';
+  FTimeline.OverlayScrollBars:=True;
   FTimeline.FontName:='inspector';
   FTimeline.TimeFontName:='timeline-time';
   FTimeline.TrackHeaderWidth:=184;
@@ -99,11 +110,19 @@ begin
   FTimecode.OnChange:=TimeEdited;
   Add(FTimecode);
   FStatus:=TGuiLabel.Create;
-  FStatus.Bounds:=GuiRect(174, 418, 796, 24);
+  FStatus.Bounds:=GuiRect(174, 418, 614, 24);
   FStatus.FontName:='inspector';
   Add(FStatus);
+  Overlay:=TGuiCheckBox.Create;
+  Overlay.Caption:='Overlay scrollbars';
+  Overlay.Bounds:=GuiRect(800, 416, 172, 28);
+  Overlay.Checked:=FTimeline.OverlayScrollBars;
+  Overlay.FontName:='inspector';
+  Overlay.Tag:=13;
+  Overlay.OnChange:=Command;
+  Add(Overlay);
   Help:=TGuiLabel.Create;
-  Help.Caption:='Drag clips or their edges; drag track separators to resize. Ctrl+click selects; Alt bypasses snapping.';
+  Help.Caption:='Use the V1 arrow to fold effects. Drag clips or edges to edit, separators to resize. Alt bypasses snapping.';
   Help.Bounds:=GuiRect(0, 450, 960, 22);
   Help.StyleClass:='Muted';
   Help.FontName:='inspector';
@@ -118,7 +137,9 @@ begin
 end;
 
 procedure TTestLabTimeline.Populate;
-var Track: TGuiTimelineTrack;
+const
+  Stills: array[0..5] of String = ('Alpenglow', 'Window seat', 'Lake mirror', 'Forest mist', 'Headland', 'Last light');
+var Track, FX: TGuiTimelineTrack;
     Item: TGuiTimelineItem;
     I, J: Integer;
     Peaks: array[0..511] of Single;
@@ -139,9 +160,22 @@ begin
   begin
     Item:=FTimeline.AddItem(Track, 'Camera ' + IntToStr(I + 1), I * 11500, 10500);
     Item.Color:=GuiColor(65 + I * 3, 98 + I * 3, 122 + I * 3);
-    Item.Thumbnail:=GuiColorDrawable(GuiColor(25 + I * 2, 31 + I * 2, 36 + I * 2));
-    Item.Hint:='Synthetic thumbnail; supply an SDL texture for actual media';
+    if Assigned(FResources) then Item.Thumbnail:=FResources.ImageDrawable(Stills[I]);
+    if Item.Thumbnail.Kind = gdkNone then Item.Thumbnail:=GuiColorDrawable(GuiColor(25 + I * 2, 31 + I * 2, 36 + I * 2));
+    Item.Hint:=Stills[I];
   end;
+  FX:=FTimeline.AddSubTrack(Track, 'Colour');
+  FX.Hint:='Colour effects for V1';
+  Item:=FTimeline.AddItem(FX, 'Warm highlights', 0, 10500);
+  Item.Color:=GuiColor(115, 78, 159);
+  Item:=FTimeline.AddItem(FX, 'Cool shadows', 11500, 10500);
+  Item.Color:=GuiColor(89, 84, 159);
+  FX:=FTimeline.AddSubTrack(Track, 'Motion');
+  FX.Hint:='Motion effects for V1';
+  Item:=FTimeline.AddItem(FX, 'Slow zoom', 2400, 6400);
+  Item.Color:=GuiColor(143, 80, 132);
+  Item:=FTimeline.AddItem(FX, 'Stabilise', 13700, 7200);
+  Item.Color:=GuiColor(143, 80, 132);
   Track:=FTimeline.AddTrack('A1 / Dialogue', gtkAudio);
   Track.Height:=80;
   for I:=0 to 4 do
@@ -204,6 +238,7 @@ begin
     9: Populate;
     10: FTimeline.SnapEnabled:=FSnap.Checked;
     11: FTimeline.ClearSelection;
+    13: FTimeline.OverlayScrollBars:=TGuiCheckBox(Sender).Checked;
     12: FTimeline.ZoomAt(Power(10, FZoom.Value) / FTimeline.PixelsPerSecond,
       FTimeline.LaneRect.Left + FTimeline.LaneRect.Width / 2);
   end;

@@ -34,7 +34,7 @@ type
     FText, FKey: String;
     FMap: TGuiGraphemeMap;
     FDirty, FSelecting, FDragging: Boolean;
-    FWidth, FHeight, FScroll, FContentHeight, FStartY, FStartScroll: TGuiFloat;
+    FWidth, FHeight, FScrollWidth, FScroll, FContentHeight, FStartY, FStartScroll: TGuiFloat;
     FOnLink: TGuiRichLinkEvent;
     function GetCount: Integer;
     function GetSelectedText: String;
@@ -393,10 +393,12 @@ procedure TGuiRichText.PaintSelf(ACanvas: TGuiCanvas);
 var View: TGuiRect;
 begin
   View:=ScrollContentRect(False);
-  if FDirty OR (FWidth <> View.Width) OR (FHeight <> View.Height) OR (FKey <> ACanvas.TextMetricsKey) then
+  if FDirty OR (FWidth <> View.Width) OR (FHeight <> View.Height) OR
+    (FScrollWidth <> ScrollContentRect(True).Width) OR (FKey <> ACanvas.TextMetricsKey) then
   begin
     Layout(ACanvas, Max(1, View.Width));
-    if MaxScrollY > 0 then Layout(ACanvas, Max(1, ScrollContentRect(True).Width));
+    FScrollWidth:=ScrollContentRect(True).Width;
+    if (MaxScrollY > 0) AND (FScrollWidth < View.Width) then Layout(ACanvas, Max(1, FScrollWidth));
     FDirty:=False;
     FKey:=ACanvas.TextMetricsKey;
     FWidth:=View.Width;
@@ -407,13 +409,14 @@ begin
   ACanvas.DrawSurface(Style.Background, AbsoluteBounds, Style.CornerRadius);
   DrawControlBorder(ACanvas, AbsoluteBounds, Style.BorderColor);
   DrawBody(ACanvas, View);
-  if MaxScrollY > 0 then PaintScrollBar(ACanvas, Track, Thumb, goVertical, FDragging);
+  if MaxScrollY > 0 then PaintScrollBar(ACanvas, Track, Thumb, goVertical, FDragging, OverlayScrollBars);
   if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 
 function TGuiRichText.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor;
 var I: Integer;
 begin
+  if (MaxScrollY > 0) AND GuiRectContains(Track, APoint) then Exit(gmcArrow);
   Hit(APoint, I);
   if (I >= 0) AND (FSpans[I].FLink <> '') then Result:=gmcHand else Result:=gmcText;
 end;

@@ -196,6 +196,7 @@ begin
   AControl.FontName:=Attr(ANode, 'font', AControl.FontName);
   AControl.Hint:=Attr(ANode, 'hint', AControl.Hint);
   AControl.Visible:=AttrBool(ANode, 'visible', AControl.Visible);
+  AControl.OverlayScrollBars:=AttrBool(ANode, 'overlayScrollBars', AControl.OverlayScrollBars);
   AControl.Enabled:=AttrBool(ANode, 'enabled', AControl.Enabled);
   AControl.CanFocus:=AttrBool(ANode, 'canFocus', AControl.CanFocus);
   AControl.TabStop:=AttrBool(ANode, 'tabStop', AControl.TabStop);
@@ -1478,8 +1479,6 @@ var
   Values: array of String;
   ChildControl: TGuiControl;
   Timeline: TGuiTimeline;
-  Track: TGuiTimelineTrack;
-  Item: TGuiTimelineItem;
   Designer: TGuiDesignerSurface;
   Element: TGuiDesignerElement;
   Kind: String;
@@ -1488,6 +1487,55 @@ var
   Thumbnails: TGuiThumbnailList;
   Inspector: TGuiPropertyInspector;
   Status: TGuiChatStatus;
+  procedure LoadTrack(const ATrackNode: IXMLNode; AOwner: TGuiTimelineTrack);
+  var
+    Track: TGuiTimelineTrack;
+    Item: TGuiTimelineItem;
+    Entry: IXMLNode;
+    N: Integer;
+    Kind: String;
+  begin
+    if AOwner = nil then
+    begin
+      Track:=Timeline.AddTrack(Attr(ATrackNode, 'caption', 'Track'));
+      Track.SubTracksExpanded:=AttrBool(ATrackNode, 'subTracksExpanded', True);
+      Kind:=LowerCase(Attr(ATrackNode, 'kind', 'generic'));
+    end else
+    begin
+      Track:=Timeline.AddSubTrack(AOwner, Attr(ATrackNode, 'caption', 'Effects'));
+      Kind:=LowerCase(Attr(ATrackNode, 'kind', 'effect'));
+    end;
+    Track.Height:=StrToFloat(Attr(ATrackNode, 'height', FloatToStr(Track.Height)));
+    Track.Visible:=AttrBool(ATrackNode, 'visible', True);
+    Track.Locked:=AttrBool(ATrackNode, 'locked', False);
+    Track.Muted:=AttrBool(ATrackNode, 'muted', False);
+    Track.Collapsed:=AttrBool(ATrackNode, 'collapsed', False);
+    Track.Hint:=Attr(ATrackNode, 'hint', '');
+    if Kind = 'video' then Track.Kind:=gtkVideo
+    else if Kind = 'audio' then Track.Kind:=gtkAudio
+    else if Kind = 'overlay' then Track.Kind:=gtkOverlay
+    else if Kind = 'subtitle' then Track.Kind:=gtkSubtitle
+    else if Kind = 'effect' then Track.Kind:=gtkEffect
+    else if Kind = 'automation' then Track.Kind:=gtkAutomation
+    else if Kind = 'generic' then Track.Kind:=gtkGeneric
+    else raise EArgumentException.Create('Invalid timeline track kind');
+    for N:=0 to ATrackNode.ChildNodes.Count - 1 do
+    begin
+      Entry:=ATrackNode.ChildNodes[N];
+      if Entry.NodeType <> ntElement then Continue;
+      if SameText(Entry.NodeName, 'subtrack') AND (AOwner = nil) then
+      begin
+        LoadTrack(Entry, Track);
+        Continue;
+      end;
+      if NOT SameText(Entry.NodeName, 'clip') then raise EArgumentException.Create('Invalid timeline track child');
+      Item:=Timeline.AddItem(Track, Attr(Entry, 'caption', 'Clip'),
+        StrToInt64(Attr(Entry, 'start', '0')), StrToInt64(Attr(Entry, 'duration', '1000')));
+      Item.Locked:=AttrBool(Entry, 'locked', False);
+      Item.Muted:=AttrBool(Entry, 'muted', False);
+      Item.Hint:=Attr(Entry, 'hint', '');
+    end;
+  end;
 begin
   if AParent IS TGuiTitleBar then TGuiTitleBar(AParent).ShowSearch:=AttrBool(ANode, 'showSearch', False);
   if AParent IS TGuiRibbon then
@@ -1755,32 +1803,7 @@ begin
       ChildNode:=ANode.ChildNodes[I];
       if ChildNode.NodeType <> ntElement then Continue;
       if LowerCase(ChildNode.NodeName) <> 'track' then raise EArgumentException.Create('Timeline expects track elements');
-      Track:=Timeline.AddTrack(Attr(ChildNode, 'caption', 'Track'));
-      Track.Height:=StrToFloat(Attr(ChildNode, 'height', '76'));
-      Track.Visible:=AttrBool(ChildNode, 'visible', True);
-      Track.Locked:=AttrBool(ChildNode, 'locked', False);
-      Track.Muted:=AttrBool(ChildNode, 'muted', False);
-      Track.Collapsed:=AttrBool(ChildNode, 'collapsed', False);
-      Track.Hint:=Attr(ChildNode, 'hint', '');
-      Kind:=LowerCase(Attr(ChildNode, 'kind', 'generic'));
-      if Kind = 'video' then Track.Kind:=gtkVideo
-      else if Kind = 'audio' then Track.Kind:=gtkAudio
-      else if Kind = 'overlay' then Track.Kind:=gtkOverlay
-      else if Kind = 'subtitle' then Track.Kind:=gtkSubtitle
-      else if Kind = 'effect' then Track.Kind:=gtkEffect
-      else if Kind = 'automation' then Track.Kind:=gtkAutomation
-      else if Kind <> 'generic' then raise EArgumentException.Create('Invalid timeline track kind');
-      for J:=0 to ChildNode.ChildNodes.Count - 1 do
-      begin
-        ItemNode:=ChildNode.ChildNodes[J];
-        if ItemNode.NodeType <> ntElement then Continue;
-        if LowerCase(ItemNode.NodeName) <> 'clip' then raise EArgumentException.Create('Track expects clip elements');
-        Item:=Timeline.AddItem(Track, Attr(ItemNode, 'caption', 'Clip'),
-          StrToInt64(Attr(ItemNode, 'start', '0')), StrToInt64(Attr(ItemNode, 'duration', '1000')));
-        Item.Locked:=AttrBool(ItemNode, 'locked', False);
-        Item.Muted:=AttrBool(ItemNode, 'muted', False);
-        Item.Hint:=Attr(ItemNode, 'hint', '');
-      end;
+      LoadTrack(ChildNode, nil);
     end;
     Timeline.ScrollX:=StrToFloat(Attr(ANode, 'scrollX', '0'));
     Timeline.ScrollY:=StrToFloat(Attr(ANode, 'scrollY', '0'));

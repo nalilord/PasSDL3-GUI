@@ -63,7 +63,7 @@ For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 | Checks & reports | Automated results, XML sample (Delphi), manual notes, exported reports |
 | Studio inspector | Compact numeric fields and live sliders with reset actions, range slider, metadata edits and memo, grouped tags, scrollable audio format dropdown, nested scrolling, [bound layers and shared commands](TestLab.Transform.pas), [vector, angle and transform editors](TestLab.Transform.pas) |
 | VU meters & mixer | Stereo and four-channel dB meters, vertical/horizontal layouts, per-channel sizes and colors, peak hold and configurable clip outlines, disabled rendering, simulated levels, gain faders, mute and reset |
-| Timeline editor | Drop-frame timecode, frame numbers, millisecond conversion, video/audio/title tracks, clip drag/trim, snapping, ruler scrub, zoom/pan/scroll, lock/mute/collapse, copy/paste/delete, undo/redo, waveform/thumbnail drawing and day scale |
+| Timeline editor | Drop-frame timecode, frame numbers, millisecond conversion, video/audio/title tracks, effect subtracks, clip drag/trim, snapping, ruler scrub, zoom/pan/scroll, lock/mute/collapse, copy/paste/delete, undo/redo, waveform/thumbnail drawing and day scale |
 | Composition designer | Property inspector with live edits and resets, image combo scene picker, image list layer actions and reordering, ruler guides, group move, eight resize handles, aspect lock, marquee/Ctrl selection, grid/magnetic snapping, pan/zoom, layer order, lock/hide/overlap, copy/paste/delete, undo/redo, save/load |
 | Segment displays | 7/9/14/16 layouts, text/glyphs, decimal points and colons, cell count and overflow, brightness, inactive bars, lamp test, disabled appearance |
 | Thumbnail gallery | Four still collections, delayed search, keyboard and pointer suggestions, clear action, adjustable preview sizes, grid navigation, thumbnail selection and a larger preview dialog |
@@ -371,16 +371,23 @@ The VCL AVDesigner sources remain untouched and are not a dependency.
 
 ### Timeline editor
 
-**Timeline editor** contains video/audio/title tracks, generated
-waveforms, thumbnail placeholders, drag/trim previews, snapping, undo/redo, lock/mute,
-and a day-scale example. The toolbar supplies editing/navigation commands, a
+**Timeline editor** starts with **Overlay scrollbars** enabled. Scroll down to
+the locked reference track, then toggle the checkbox beside the timecode
+readout. Compare the lower-left corner and drag both thumbs to their limits.
+
+The demo shows overlapping Colour and Motion effects under V1.
+Drag Slow zoom to a camera cut and try Alt to bypass snapping. Use the V1
+chevron to hide or show both lanes. Lock or mute V1 to affect both, then try
+the individual M and L buttons. Double-click a header to compact the row.
+
+The demo includes video, audio and title tracks, generated waveforms, bundled
+still previews, drag/trim previews, snapping, undo/redo and a day-scale example. The toolbar supplies editing/navigation commands, a
 continuous zoom slider, and Select none. The slider follows Ctrl+wheel zoom as
 well and stays draggable while the gallery updates. Drag a track's lower separator
 to resize its height, including on locked tracks; release commits one undo step
 and Escape cancels. Clip captions sit beneath their previews, selected clips have coral
 outlines, and the fixed time display retains millisecond precision. The
-instructions below the editor explain mouse and keyboard gestures. Demo media is
-synthetic and needs no decoder. The existing AVDesigner project is not a dependency.
+instructions below the editor explain mouse and keyboard gestures. The demo uses still images and generated waveforms with no media decoder. The existing AVDesigner project is not a dependency.
 
 ### VU meters and mixer
 
@@ -449,7 +456,10 @@ outline and halo by default; mouse clicks remove that keyboard treatment.
 
 For customization and compatibility details, see [Styling](../../Docs/DEVELOPER_GUIDE.md#styling).
 
-For scrollbar checks, use Ranges & HUD and scroll down in Layout & scrolling.
+At the bottom of **Layout & scrolling**, toggle **Overlay scrollbars** to
+compare the scroll box, memo, tree and list view. The same switch controls
+the two-axis scroll box above them. Check that the selected rows extend
+under the bars only in overlay mode. Try **Ranges & HUD** for standalone bars.
 Grab each thumb near either end: it should stay under the grab point. Check idle,
 hover, drag, both-axis gutters/corner, and content near the far scroll limits.
 List boxes, memos, trees, and list views should use the same neutral thumb treatment.
@@ -541,6 +551,7 @@ themes (0 = Dark, 1 = Reactor, 2 = Studio, 3 = Win11 Light, 4 = Win11 Dark, 5 = 
 and the scrolled alignment samples.
 `scroll-area-theme-N.bmp` additionally captures the lower nested-scroll-area samples.
 `scrollbar-comparison-theme-N.bmp` captures the equal-height comparison row.
+`timeline-bottom-theme-N.bmp` shows the last track with both scrollbars visible.
 `devtools-theme-N.bmp` captures the selected label and live theme preview.
 `docking-theme-N.bmp` captures the audio workspace after a preset switch.
 `menus-theme-N.bmp` captures an open menu and submenu. On Tabs & menus, open

@@ -218,6 +218,7 @@ end;
 constructor TGuiDropDownButton.Create;
 begin
   inherited Create;
+  OverlayScrollBars:=True;
   FItems:=TStringList.Create;
   FSelectedIndex:=-1;
   FDroppedDown:=False;
@@ -339,7 +340,7 @@ var
 begin
   Result:=-1;
   Rect:=DropDownRect;
-  if Style.ClassicEdges AND (FItems.Count > 6) AND GuiRectContains(PopupTrackRect, APoint) then Exit;
+  if (FItems.Count > 6) AND GuiRectContains(PopupTrackRect, APoint) then Exit;
   if NOT GuiRectContains(Rect, APoint) then
     Exit;
 
@@ -410,6 +411,8 @@ begin
       DrawControlBorder(ACanvas, DropRect, Style.BorderColor);
     end;
     ItemsRect:=GuiInflateRect(DropRect, GuiBox(1));
+    if NOT OverlayScrollBars AND (FItems.Count > 6) then
+      ItemsRect.Width:=Max(0, PopupTrackRect.Left - ItemsRect.Left);
     ACanvas.PushClipRect(ItemsRect);
     try
       FFirstVisible:=EnsureRange(FFirstVisible, 0, Max(0, FItems.Count - 6));
@@ -441,7 +444,7 @@ begin
       ACanvas.PopClipRect;
     end;
     if FItems.Count > 6 then
-      PaintScrollBar(ACanvas, PopupTrackRect, PopupThumbRect, goVertical, FDraggingPopupBar, True);
+      PaintScrollBar(ACanvas, PopupTrackRect, PopupThumbRect, goVertical, FDraggingPopupBar, OverlayScrollBars);
   end;
 
   inherited PaintOverlay(ACanvas);

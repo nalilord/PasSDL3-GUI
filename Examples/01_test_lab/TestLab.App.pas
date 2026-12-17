@@ -119,6 +119,7 @@ type
     procedure BuildRanges;
     procedure BuildLayout;
     procedure BuildMenus;
+    procedure ScrollBarsChanged(Sender: TGuiControl);
     procedure ResizeToolWorkspace(Sender: TGuiControl);
     procedure ShowTools(Sender: TGuiControl);
     procedure DesktopToolsChanged(Sender: TGuiControl);
@@ -511,7 +512,7 @@ begin
   FMixer:=TTestLabMixer.Create;
   MakePage(11, 'VU meters / Mixer',
     'Segmented dB levels, peak hold, clip lights, and gain faders. Generated demo signal; no audio device required.', 610).Add(FMixer);
-  FTimelineDemo:=TTestLabTimeline.Create;
+  FTimelineDemo:=TTestLabTimeline.CreateWithResources(FResources);
   MakePage(12, 'Timeline / Track editor',
     'SDL track editing inspired by AVDesigner. Move, trim, snap, scrub, zoom, and undo.', 610).Add(FTimelineDemo);
   FDesignerDemo:=TTestLabDesigner.CreateWithResources(FResources);
@@ -1079,6 +1080,7 @@ var
   Stack: TGuiStackPanel;
   Grid: TGuiGridPanel;
   Scroll: TGuiScrollBox;
+  Overlay: TGuiCheckBox;
   CompareMemo: TGuiMemo;
   CompareTree: TGuiTreeView;
   CompareList: TGuiListView;
@@ -1137,7 +1139,8 @@ begin
   Place(TGuiContainer, P, 'Base container', 970, 100, 20, 20);
   C:=Place(TGuiControl, P, 'Base control', 970, 130, 20, 20);
   C.BackgroundColor:=GuiColor(200, 120, 80);
-  LabelAt(P, 'Scrollbar geometry: same outer height, shared edge insets; table starts below its header', 20, 980);
+  LabelAt(P, 'Scrollbars share edge insets. The list view starts below its header.', 20, 980, 710);
+  Overlay:=TGuiCheckBox(Place(TGuiCheckBox, P, 'Overlay scrollbars', 740, 978, 216, 30));
   LabelAt(P, 'Scroll box', 20, 1020, 216);
   LabelAt(P, 'Memo', 260, 1020, 216);
   LabelAt(P, 'Tree view', 500, 1020, 216);
@@ -1148,13 +1151,23 @@ begin
   CompareTree:=TGuiTreeView(Place(TGuiTreeView, P, 'Geometry tree', 500, 1060, 216, 210));
   CompareList:=TGuiListView(Place(TGuiListView, P, 'Geometry list', 740, 1060, 216, 210));
   CompareList.AddColumn('Rows', 176);
+  Overlay.Checked:=True;
+  Overlay.OnChange:=ScrollBarsChanged;
+  ScrollBarsChanged(Overlay);
   for I:=0 to 19 do
   begin
-    LabelAt(Scroll, 'Row ' + IntToStr(I), 8, 4 + I * 28, 180);
+    LabelAt(Scroll, 'Row ' + IntToStr(I), 8, 4 + I * 28, 208);
     CompareMemo.AddLine('Row ' + IntToStr(I));
     CompareTree.AddNode('Row ' + IntToStr(I));
     CompareList.AddRow(['Row ' + IntToStr(I)]);
   end;
+  CompareTree.SelectedIndex:=2;
+  CompareList.SelectedIndex:=2;
+end;
+
+procedure TTestLab.ScrollBarsChanged(Sender: TGuiControl);
+begin
+  Sender.Parent.ApplyOverlayScrollBars(TGuiCheckBox(Sender).Checked);
 end;
 
 procedure TTestLab.ResizeToolWorkspace(Sender: TGuiControl);
@@ -1752,7 +1765,7 @@ begin
       'Collapse Metadata' + #10 + 'Reset audio in header' + #10 + 'Scroll / drag thumb' + #10 + 'Compare themes';
     11: Lines:=Lines + 'Adjust gain faders' + #10 + 'Mute either strip' + #10 + 'Watch peak hold' + #10 +
       'Raise gain to clip' + #10 + 'Reset clip lights' + #10 + 'Pause animation' + #10 + 'Compare themes';
-    12: Lines:=Lines + 'Move / trim clips' + #10 + 'Resize track height' + #10 + 'Drag zoom slider' + #10 + 'Lock / mute tracks' + #10 +
+    12: Lines:=Lines + 'Fold V1 effects' + #10 + 'Move / trim clips' + #10 + 'Resize tracks' + #10 + 'Drag zoom slider' + #10 + 'Lock / mute tracks' + #10 +
       'Undo / redo / Escape' + #10 + 'Zoom / pan / scroll' + #10 + 'Copy / paste / delete' + #10 + 'Day-scale ruler';
     13: Lines:=Lines + 'Switch scenes / inspect layers' + #10 + 'Create an empty scene' + #10 +
       'Move / resize layers' + #10 + 'All eight handles' + #10 + 'Ctrl+click / marquee' + #10 +
@@ -2654,15 +2667,19 @@ begin
         finally
           C.Free;
         end;
-        C:=Loader.LoadFromString('<timeline duration="86400000" pixelsPerSecond="0.01" rulerFormat="clock" ' +
+        C:=Loader.LoadFromString('<timeline overlayScrollBars="true" duration="86400000" pixelsPerSecond="0.01" rulerFormat="clock" ' +
           'snapInterval="1000" thumbnailMode="tile"><track caption="Video" kind="video" locked="true" height="90">' +
-          '<clip caption="Programme" start="3600000" duration="7200000" muted="true"/></track></timeline>');
+          '<clip caption="Programme" start="3600000" duration="7200000" muted="true"/>' +
+          '<subtrack caption="Colour"><clip caption="Grade" start="3600000"/></subtrack></track></timeline>');
         try
-          Check((C IS TGuiTimeline) AND (TGuiTimeline(C).Model.Count = 1) AND
+          Check((C IS TGuiTimeline) AND C.OverlayScrollBars AND (TGuiTimeline(C).Model.Count = 2) AND
             (TGuiTimeline(C).Model.Tracks[0].Items[0].StartTime = 3600000), 'XML creates timeline tracks and clips');
           Check((TGuiTimeline(C).Duration = 86400000) AND (TGuiTimeline(C).RulerFormat = grfClock) AND
             (TGuiTimeline(C).ThumbnailMode = gtmTile) AND TGuiTimeline(C).Model.Tracks[0].Locked AND
             TGuiTimeline(C).Model.Tracks[0].Items[0].Muted, 'XML preserves timeline options and track state');
+          Check((TGuiTimeline(C).Model.Tracks[0].SubTracks[0] = TGuiTimeline(C).Model.Tracks[1]) AND
+            (TGuiTimeline(C).Model.Tracks[1].Kind = gtkEffect) AND TGuiTimeline(C).Model.Tracks[1].EffectiveLocked AND
+            (TGuiTimeline(C).Model.Tracks[1].Items[0].Caption = 'Grade'), 'XML creates child effects under a video track');
         finally
           C.Free;
         end;
@@ -2739,6 +2756,7 @@ begin
         RejectTabXml('<designer><element kind="wrong"/></designer>', 'XML rejects unknown designer element kinds');
         RejectTabXml('<designer><element imageMode="wrong"/></designer>', 'XML rejects unknown designer image modes');
         RejectTabXml('<designer><button/></designer>', 'XML rejects unsupported designer children');
+        RejectTabXml('<timeline><track><subtrack><subtrack/></subtrack></track></timeline>', 'XML rejects nested subtracks');
         RejectTabXml('<timeline duration="-1"/>', 'XML rejects negative timeline duration');
         RejectTabXml('<timeline pixelsPerSecond="0"/>', 'XML rejects invalid timeline zoom');
         RejectTabXml('<timeline rulerFormat="wrong"/>', 'XML rejects invalid timeline ruler');
@@ -4149,6 +4167,12 @@ begin
         if CaptureDir <> '' then
         begin
           CaptureFrame(Format('page-%.2d-theme-%d', [I, J]));
+          if I = 12 then
+          begin
+            FTimelineDemo.Timeline.ScrollY:=10000;
+            CaptureFrame(Format('timeline-bottom-theme-%d', [J]));
+            FTimelineDemo.Timeline.ScrollY:=0;
+          end;
           if I = 26 then
           begin
             FChatDemo.Chat.SelectedIndex:=FChatDemo.Chat.MessageCount - 1;

@@ -69,6 +69,7 @@ type
   protected
     FTileGap, FCaptionHeight: TGuiFloat;
     FSingleClick: Boolean;
+    procedure SetOverlayScrollBars(AValue: Boolean); override;
     function TileCaption(ACanvas: TGuiCanvas; AIndex: Integer; AWidth: TGuiFloat): String; virtual;
     procedure PaintThumbnailOverlay(ACanvas: TGuiCanvas; const ARect: TGuiRect; AIndex: Integer); virtual;
     procedure PaintTile(ACanvas: TGuiCanvas; const ARect: TGuiRect; AIndex: Integer); virtual;
@@ -231,7 +232,7 @@ begin
     Result.FRowStep:=Result.FHeight + FTileGap;
     Rows:=(Count + Result.FColumns - 1) DIV Result.FColumns;
     Result.FMaxScroll:=Max(0, Rows * Result.FRowStep - FTileGap - Result.FView.Height);
-    if Result.FMaxScroll = 0 then Break;
+    if OverlayScrollBars OR (Result.FMaxScroll = 0) then Break;
   end;
 end;
 
@@ -250,6 +251,7 @@ var First: TGuiRect;
 begin
   Result:=-1;
   if NOT GuiRectContains(AGrid.FView, APoint) then Exit;
+  if (AGrid.FMaxScroll > 0) AND GuiRectContains(VerticalScrollTrack(AbsoluteBounds), APoint) then Exit;
   First:=TileRect(AGrid, 0);
   Col:=Floor((APoint.X - First.Left) / (AGrid.FWidth + FTileGap));
   Row:=Floor((APoint.Y - First.Top) / AGrid.FRowStep);
@@ -334,6 +336,14 @@ begin
   FScrollY:=EnsureRange(AValue, 0, MaxScrollY);
 end;
 
+procedure TGuiThumbnailList.SetOverlayScrollBars(AValue: Boolean);
+begin
+  if OverlayScrollBars = AValue then Exit;
+  inherited;
+  FDraggingBar:=False;
+  RevealSelection;
+end;
+
 procedure TGuiThumbnailList.Arrange(const ABounds: TGuiRect);
 var Resized: Boolean;
 begin
@@ -379,7 +389,8 @@ begin
     Inner:=GuiInflateRect(Frame, GuiBoxLTRB(2, 2, 2, 0));
     LabelRect:=GuiRect(Tile.Left + 8, Frame.Top + Frame.Height, Max(0, Tile.Width - 16), FCaptionHeight - 1);
   end;
-  Hot:=Enabled AND Assigned(Context) AND Hovered AND GuiRectContains(Tile, Context.MousePosition);
+  Hot:=Enabled AND Assigned(Context) AND Hovered AND GuiRectContains(Tile, Context.MousePosition) AND
+    (ItemIndexAtPoint(Context.MousePosition) = AIndex);
   CardColor:=GuiMixColor(BackgroundColor, Style.TextColor, 0.045);
   Outline:=GuiMixColor(BackgroundColor, Style.TextColor, 0.17);
   Ink:=Style.TextColor;
@@ -461,7 +472,7 @@ begin
     Track:=VerticalScrollTrack(AbsoluteBounds);
     PaintScrollBar(ACanvas, Track, GuiVerticalScrollThumbRect(GuiScrollLane(Track, Style.ClassicEdges),
       Layout.FView.Height, Layout.FMaxScroll + Layout.FView.Height, FScrollY),
-      goVertical, FDraggingBar, True);
+      goVertical, FDraggingBar, OverlayScrollBars);
   end;
   if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;

@@ -194,7 +194,7 @@ type
     FWordWrap: Boolean;
     FVisualRows: TGuiTextRows;
     FVisualText, FVisualFont: String;
-    FVisualWidth, FVisualHeight, FVisualBarSize, FVisualLineHeight: TGuiFloat;
+    FVisualWidth, FVisualHeight, FVisualScrollWidth, FVisualLineHeight: TGuiFloat;
     FVisualWrapped, FVisualValid: Boolean;
     FPreferredRow, FPreferredCaret: Integer;
     FDesiredX: TGuiFloat;
@@ -1595,10 +1595,10 @@ begin
   if Assigned(ACanvas) then FontKey:=ACanvas.TextMetricsKey;
   if FVisualValid AND (FVisualText=FText) AND (FVisualFont=FontKey) AND
     (FVisualWidth=R.Width) AND (FVisualHeight=R.Height) AND
-    (FVisualBarSize=Style.ScrollBarSize) AND (FVisualLineHeight=FLineHeight) AND
+    (FVisualScrollWidth=ScrollContentRect(True).Width) AND (FVisualLineHeight=FLineHeight) AND
     (FVisualWrapped=FWordWrap) then Exit;
   FVisualRows:=GuiLayoutText(ACanvas,FText,Max(1,R.Width-1),FWordWrap);
-  if FWordWrap AND (Length(FVisualRows)*Max(1,FLineHeight)>R.Height) then
+  if FWordWrap AND NOT OverlayScrollBars AND (Length(FVisualRows)*Max(1,FLineHeight)>R.Height) then
     FVisualRows:=GuiLayoutText(ACanvas,FText,Max(1,ScrollContentRect(True).Width-1),True);
   FilterRows(FVisualRows);
   FVisualText:=FText;
@@ -1606,7 +1606,7 @@ begin
   if Assigned(ACanvas) then FVisualFont:=FontKey;
   FVisualWidth:=R.Width;
   FVisualHeight:=R.Height;
-  FVisualBarSize:=Style.ScrollBarSize;
+  FVisualScrollWidth:=ScrollContentRect(True).Width;
   FVisualLineHeight:=FLineHeight;
   FVisualWrapped:=FWordWrap;
   FVisualValid:=True;
@@ -1641,11 +1641,11 @@ begin
   TextValue:=CompositionTextValue;
   R:=GuiInflateRect(AbsoluteBounds,Padding);
   Key:=ACanvas.TextMetricsKey+'|'+FloatToStr(R.Width)+'|'+FloatToStr(R.Height)+'|'+
-    FloatToStr(FLineHeight)+'|'+FloatToStr(Style.ScrollBarSize)+'|'+IntToStr(Ord(FWordWrap));
+    FloatToStr(FLineHeight)+'|'+FloatToStr(ScrollContentRect(True).Width)+'|'+IntToStr(Ord(FWordWrap));
   if (FPreviewText<>TextValue) OR (FPreviewKey<>Key) OR (Length(FPreviewRows)=0) then
   begin
     FPreviewRows:=GuiLayoutText(ACanvas,TextValue,Max(1,R.Width-1),FWordWrap);
-    if FWordWrap AND (Length(FPreviewRows)*Max(1,FLineHeight)>R.Height) then
+    if FWordWrap AND NOT OverlayScrollBars AND (Length(FPreviewRows)*Max(1,FLineHeight)>R.Height) then
       FPreviewRows:=GuiLayoutText(ACanvas,TextValue,Max(1,ScrollContentRect(True).Width-1),True);
     FPreviewText:=TextValue;
     FPreviewKey:=Key;
@@ -1733,7 +1733,7 @@ begin
   finally
     ACanvas.PopClipRect;
   end;
-  if MaxScrollY>0 then PaintScrollBar(ACanvas,GetScrollBarRect,GetScrollThumbRect,goVertical,FDraggingScrollBar);
+  if MaxScrollY>0 then PaintScrollBar(ACanvas,GetScrollBarRect,GetScrollThumbRect,goVertical,FDraggingScrollBar, OverlayScrollBars);
   if Focused AND FocusVisible AND NOT Style.ClassicEdges then GuiPaintFocusIndicator(ACanvas,AbsoluteBounds,Style);
 end;
 
@@ -1983,7 +1983,7 @@ begin
   finally
     ACanvas.PopClipRect;
   end;
-  if MaxScrollY > 0 then PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar);
+  if MaxScrollY > 0 then PaintScrollBar(ACanvas, GetScrollBarRect, GetScrollThumbRect, goVertical, FDraggingScrollBar, OverlayScrollBars);
   if Focused AND FocusVisible AND NOT Style.ClassicEdges then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 
