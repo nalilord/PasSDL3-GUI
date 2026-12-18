@@ -997,8 +997,8 @@ begin
   if FReadOnly OR (FPasswordChar <> #0) OR (NOT HasSelection) then
     Exit;
 
-  GuiClipboardSetText(SelectedText);
-  DeleteSelection;
+  if GuiClipboardTrySetText(SelectedText) then
+    DeleteSelection;
 end;
 
 procedure TGuiEdit.PasteFromClipboard;

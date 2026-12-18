@@ -28,16 +28,16 @@ begin
   end;
 end;
 
-procedure GuiSDL3ClipboardSetText(const AText: String);
+function GuiSDL3ClipboardTrySetText(const AText: String): Boolean;
 var
   Text: UTF8String;
 begin
   Text:=UTF8String(AText);
-  SDL_SetClipboardText(PAnsiChar(Text));
+  Result:=SDL_SetClipboardText(PAnsiChar(Text));
 end;
 
 initialization
-  GuiRegisterClipboardProvider(GuiSDL3ClipboardGetText, GuiSDL3ClipboardSetText);
+  GuiRegisterCheckedClipboardProvider(GuiSDL3ClipboardGetText, GuiSDL3ClipboardTrySetText);
 
 finalization
   GuiRegisterClipboardProvider(nil, nil);

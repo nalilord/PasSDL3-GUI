@@ -570,6 +570,11 @@ begin
   Result:='67';
 end;
 
+procedure SpinClipboardWrite(const AText: String);
+begin
+  Check(AText = '7', 'Spin cut writes the selected digit');
+end;
+
 procedure TestSpinModification;
 var C: TGuiContext;
 S: TSpinRepeatProbe;
@@ -687,7 +692,7 @@ begin
     Check(P.Order='','Redo to invalid buffer does not notify');
     S.Redo;
     Check((S.Value=30) AND (P.Order='CM'),'Explicit redo command reports live user modification');
-    GuiRegisterClipboardProvider(SpinClipboardText,nil);
+    GuiRegisterClipboardProvider(SpinClipboardText,SpinClipboardWrite);
     ResetProbe;
     S.SelectAll;
     Key(86,True);
@@ -5158,6 +5163,31 @@ begin
   Event.Kind:=gekTextInput;
   Event.Text:=AText;
   AControl.HandleEvent(Event);
+end;
+
+function RejectClipboardWrite(const AText: String): Boolean;
+begin
+  Result:=False;
+end;
+
+procedure TestFailedCut;
+var
+  Edit: TGuiEdit;
+begin
+  Edit:=TGuiEdit.Create;
+  try
+    Edit.Text:='abc';
+    Edit.SetSelection(1, 3);
+    GuiRegisterClipboardProvider(nil, nil);
+    Edit.CutSelectionToClipboard;
+    Check((Edit.Text = 'abc') AND (Edit.SelectedText = 'bc'), 'Cut without a clipboard preserves selection');
+    GuiRegisterCheckedClipboardProvider(nil, RejectClipboardWrite);
+    Edit.CutSelectionToClipboard;
+    Check((Edit.Text = 'abc') AND (Edit.SelectedText = 'bc'), 'Rejected cut preserves selection');
+  finally
+    GuiRegisterClipboardProvider(nil, nil);
+    Edit.Free;
+  end;
 end;
 
 procedure TestEditing;
@@ -9840,6 +9870,7 @@ begin
     TestListReordering;
     TestListBoxScrolling;
     TestCore;
+    TestFailedCut;
     TestEditing;
     TestWidgets;
   except
