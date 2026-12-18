@@ -2577,6 +2577,7 @@ begin
 
     gekMouseWheel:
     begin
+      if NOT Focused then Exit;
       Steps:=0;
       if AEvent.Delta.Y>0 then Steps:=1 else if AEvent.Delta.Y<0 then Steps:=-1;
       if Steps=0 then Exit;

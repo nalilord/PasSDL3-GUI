@@ -1273,6 +1273,53 @@ begin
   end;
 end;
 
+procedure TestSpinWheelFocus;
+var
+  Context: TGuiContext;
+  Scroll: TGuiScrollBox;
+  Spin: TGuiSpinEdit;
+  Other: TGuiButton;
+  Event: TGuiEvent;
+  procedure WheelDown;
+  begin
+    Event:=Default(TGuiEvent);
+    Event.Kind:=gekMouseWheel;
+    Event.Position:=GuiPoint(50, 40);
+    Event.Delta:=GuiPoint(0, -1);
+    Context.ProcessEvent(Event);
+  end;
+begin
+  Context:=TGuiContext.Create;
+  try
+    Context.Resize(300, 200);
+    Scroll:=TGuiScrollBox.Create;
+    Scroll.Bounds:=GuiRect(0, 0, 260, 140);
+    Context.Root.Add(Scroll);
+    Spin:=TGuiSpinEdit.Create;
+    Spin.Bounds:=GuiRect(10, 20, 180, 40);
+    Spin.Value:=50;
+    Scroll.Add(Spin);
+    Other:=TGuiButton.Create;
+    Other.Bounds:=GuiRect(10, 300, 180, 40);
+    Scroll.Add(Other);
+    Context.UpdateLayout;
+    WheelDown;
+    Check(Event.Handled AND (Spin.Value = 50) AND (Scroll.ScrollY > 0) AND NOT Spin.Focused,
+      'Wheel over an unfocused spin scrolls its parent without changing the value');
+    Scroll.ScrollY:=0;
+    Context.SetFocus(Spin);
+    WheelDown;
+    Check(Event.Handled AND (Spin.Value = 49) AND (Scroll.ScrollY = 0),
+      'Wheel over a focused spin changes its value without scrolling the parent');
+    Context.ClearFocus;
+    WheelDown;
+    Check(Event.Handled AND (Spin.Value = 49) AND (Scroll.ScrollY > 0),
+      'Wheel returns to the parent as soon as the spin loses focus');
+  finally
+    Context.Free;
+  end;
+end;
+
 procedure TestSpinStepping;
 var S: TGuiSpinEdit;
 P: TControlEventProbe;
@@ -1328,6 +1375,7 @@ begin
     Mouse(gmbLeft,30);
     Check(S.Value=40,'Primary down button decrements');
     S.Increment:=5;
+    S.Focused:=True;
     Wheel(1);
     Check((S.Value=45) AND E.Handled,'Wheel increments spin value and consumes changed input');
     Wheel(-1);
@@ -9750,6 +9798,7 @@ begin
     TestWheelPicker;
     TestWheelMotion;
     TestWheelLifetime;
+    TestSpinWheelFocus;
     TestSpinStepping;
     TestNumericEditing;
     TestSpinEditing;

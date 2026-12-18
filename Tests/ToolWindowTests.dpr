@@ -72,6 +72,47 @@ var
     PointerEvent(gekMouseUp, X, Y);
   end;
 
+  procedure ResizeEdge(Edge: TGuiAlign; DX, DY: Single);
+  var
+    X, Y: Single;
+    Cursor: TGuiMouseCursor;
+  begin
+    Window.DockThickness:=70;
+    Window.DockTo(Edge);
+    Ctx.UpdateLayout;
+    R:=Window.AbsoluteBounds;
+    X:=R.Left + R.Width / 2;
+    Y:=R.Top + R.Height / 2;
+    case Edge of
+      gaLeft: X:=R.Left + R.Width - 3;
+      gaRight: X:=R.Left + 3;
+      gaTop: Y:=R.Top + R.Height - 3;
+      gaBottom: Y:=R.Top + 3;
+    end;
+    if DX <> 0 then Cursor:=gmcSizeWE else Cursor:=gmcSizeNS;
+    PointerEvent(gekMouseMove, X, Y);
+    Check(Ctx.MouseCursor = Cursor, 'Resize cursor at dock divider');
+    PointerEvent(gekMouseDown, X, Y);
+    PointerEvent(gekMouseMove, X + DX, Y + DY);
+    Check((Window.DockThickness = 90) AND (Ctx.CapturedControl = Window) AND
+      (Ctx.MouseCursor = Cursor) AND (Window.Align = Edge), 'Live resize keeps capture and dock');
+    Key(27);
+    PointerEvent(gekMouseUp, X + DX, Y + DY);
+    Check(Window.DockThickness = 70, 'Escape restores dock size');
+    PointerEvent(gekMouseDown, X, Y);
+    PointerEvent(gekMouseMove, X + DX * 4, Y + DY * 4);
+    Check(Window.DockThickness = 100, 'Maximum dock size');
+    PointerEvent(gekMouseMove, X - DX * 4, Y - DY * 4);
+    Check(Window.DockThickness = 40, 'Minimum dock size');
+    Ctx.CancelInput;
+    Ctx.UpdateLayout;
+    Check(Window.DockThickness = 70, 'Lost capture restores dock size');
+    PointerEvent(gekMouseDown, X, Y);
+    PointerEvent(gekMouseUp, X + DX, Y + DY);
+    Check((Window.DockThickness = 90) AND (Window.Align = Edge) AND
+      (Window.FloatingSize.Width = 150) AND (Window.FloatingSize.Height = 60), 'Drop changes dock size only');
+  end;
+
   procedure StartDrag;
   begin
     R:=Window.AbsoluteBounds;
@@ -177,6 +218,19 @@ begin
     Bar.Clear;
     Bar.AddTool('New tool', gtgGrid);
     Ctx.UpdateLayout;
+    Check(NOT Window.DockResizable, 'Toolbar dividers are fixed by default');
+    Window.AllowedEdges:=[gaTop..gaRight];
+    Window.DockedTitleBar:=True;
+    Window.DockResizable:=True;
+    Window.MinDockThickness:=40;
+    Window.MaxDockThickness:=100;
+    ResizeEdge(gaLeft, 20, 0);
+    ResizeEdge(gaRight, -20, 0);
+    ResizeEdge(gaTop, 0, 20);
+    ResizeEdge(gaBottom, 0, -20);
+    R:=Window.AbsoluteBounds;
+    ClickAt(R.Left + R.Width - 12, R.Top + 4);
+    Check(NOT Window.Visible, 'Close button wins over dock divider');
   finally
     Ctx.Free;
     Clicks.Free;
@@ -185,5 +239,5 @@ end;
 
 begin
   Run;
-  WriteLn('PASS: icon toolbar overflow, grouped activation, floating window chrome and docking gestures');
+  WriteLn('PASS: icon toolbar overflow, grouped activation, floating window chrome and dock move/resize gestures');
 end.

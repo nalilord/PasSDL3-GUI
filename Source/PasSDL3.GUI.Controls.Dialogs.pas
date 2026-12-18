@@ -166,12 +166,17 @@ type
     procedure ApplyDockHeader;
   private
     FAllowedEdges: TGuiDockEdges;
-    FDockThickness: TGuiFloat;
+    FDockThickness, FMinDockThickness, FMaxDockThickness: TGuiFloat;
+    FDockResizable, FDockResizing: Boolean;
+    FStartThickness: TGuiFloat;
     FFloatingSize: TGuiSize;
     FTracking, FDragging: Boolean;
     FStartPoint, FGrabOffset: TGuiPoint;
     FStartBounds: TGuiRect;
     FStartAlign, FTarget, FLastDock: TGuiAlign;
+    procedure SetDockResizable(AValue: Boolean);
+    function DockResizeAt(const APoint: TGuiPoint): Boolean;
+    procedure ResizeDock(const APoint: TGuiPoint);
     procedure SetAllowedEdges(AValue: TGuiDockEdges);
     procedure SetDockThickness(AValue: TGuiFloat);
     procedure SetFloatingSize(const AValue: TGuiSize);
@@ -205,6 +210,10 @@ type
     // Toolbars keep their compact grip. Panels can retain a draggable caption and close button.
     property DockedTitleBar: Boolean read FDockedTitleBar write SetDockedTitleBar;
     property DockThickness: TGuiFloat read FDockThickness write SetDockThickness;
+    // Drag limits apply only to the inner edge. Zero maximum uses the workspace extent.
+    property DockResizable: Boolean read FDockResizable write SetDockResizable;
+    property MinDockThickness: TGuiFloat read FMinDockThickness write FMinDockThickness;
+    property MaxDockThickness: TGuiFloat read FMaxDockThickness write FMaxDockThickness;
     property FloatingSize: TGuiSize read FFloatingSize write SetFloatingSize;
   end;
 
@@ -234,6 +243,9 @@ implementation
 
 uses
   PasSDL3.GUI.Classic, PasSDL3.GUI.Controls.Bars;
+
+const
+  DockResizeWidth = 6;
 
 constructor TGuiDialog.Create;
 begin
@@ -975,6 +987,7 @@ begin
   TitleButtons:=[gdbClose];
   FAllowedEdges:=[gaTop, gaBottom, gaLeft, gaRight];
   FDockThickness:=36;
+  FMinDockThickness:=32;
   FFloatingSize:=GuiSize(220, 60);
   DockTo(gaTop);
 end;
@@ -1099,11 +1112,18 @@ begin
 end;
 
 procedure TGuiToolWindow.SetDockThickness(AValue: TGuiFloat);
+var
+  R: TGuiRect;
 begin
   if IsNan(AValue) OR IsInfinite(AValue) OR (AValue <= 0) then
     raise EArgumentException.Create('Dock thickness must be positive and finite');
   FDockThickness:=AValue;
-  if Align IN [gaTop..gaRight] then DockTo(Align);
+  if NOT (Align IN [gaTop..gaRight]) then Exit;
+  // DockTo would reorder siblings and move the divider under the pointer.
+  R:=Bounds;
+  if Align IN [gaTop, gaBottom] then R.Height:=AValue else R.Width:=AValue;
+  Bounds:=R;
+  InvalidateLayout;
 end;
 
 procedure TGuiToolWindow.SetFloatingSize(const AValue: TGuiSize);
@@ -1127,12 +1147,32 @@ begin
   if Align IN [gaTop..gaRight] then ApplyDockHeader;
 end;
 
+procedure TGuiToolWindow.SetDockResizable(AValue: Boolean);
+begin
+  if FDockResizable = AValue then Exit;
+  FDockResizable:=AValue;
+  FDockResizing:=False;
+  if Align IN [gaTop..gaRight] then ApplyDockHeader;
+end;
+
 procedure TGuiToolWindow.ApplyDockHeader;
+var
+  P: TGuiBox;
 begin
   ShowTitleBar:=FDockedTitleBar;
-  if FDockedTitleBar then Padding:=GuiBoxLTRB(1, TitleBarHeight + 1, 1, 1)
-  else if Align IN [gaTop, gaBottom] then Padding:=GuiBoxLTRB(14, 1, 1, 1)
-  else Padding:=GuiBoxLTRB(1, 14, 1, 1);
+  if FDockedTitleBar then P:=GuiBoxLTRB(1, TitleBarHeight + 1, 1, 1)
+  else if Align IN [gaTop, gaBottom] then P:=GuiBoxLTRB(14, 1, 1, 1)
+  else P:=GuiBoxLTRB(1, 14, 1, 1);
+  // Keep the grab area clear of client controls, especially scrollbars.
+  if FDockResizable then
+    case Align of
+      gaLeft: P.Right:=DockResizeWidth;
+      gaRight: P.Left:=DockResizeWidth;
+      gaTop: P.Bottom:=DockResizeWidth;
+      gaBottom: P.Top:=Max(P.Top, DockResizeWidth);
+    end;
+  Padding:=P;
+  InvalidateLayout;
 end;
 
 procedure TGuiToolWindow.DockTo(AEdge: TGuiAlign);
@@ -1142,6 +1182,7 @@ begin
   if NOT (AEdge IN FAllowedEdges) then
     raise EArgumentException.Create('Unsupported docking edge');
   if Assigned(FDesktopPeer) then FDesktopPeer.ReturnToWorkspace;
+  FDockResizing:=False;
   Align:=AEdge;
   FLastDock:=AEdge;
   WindowMode:=gdwmEmbedded;
@@ -1159,6 +1200,7 @@ end;
 
 procedure TGuiToolWindow.FloatAt(const APosition: TGuiPoint);
 begin
+  FDockResizing:=False;
   Align:=gaNone;
   WindowMode:=gdwmMovable;
   ShowTitleBar:=True;
@@ -1272,9 +1314,58 @@ begin
   else Result:=GuiRectContains(GripRect, APoint);
 end;
 
+function TGuiToolWindow.DockResizeAt(const APoint: TGuiPoint): Boolean;
+var
+  R: TGuiRect;
+begin
+  Result:=False;
+  if NOT FDockResizable OR NOT Enabled OR NOT (Align IN [gaTop..gaRight]) then Exit;
+  R:=AbsoluteBounds;
+  if NOT GuiRectContains(R, APoint) OR (TitleButtonAt(APoint) >= 0) then Exit;
+  case Align of
+    gaLeft: Result:=APoint.X >= R.Left + R.Width - DockResizeWidth;
+    gaRight: Result:=APoint.X < R.Left + DockResizeWidth;
+    gaTop: Result:=APoint.Y >= R.Top + R.Height - DockResizeWidth;
+    gaBottom: Result:=APoint.Y < R.Top + DockResizeWidth;
+  end;
+end;
+
+procedure TGuiToolWindow.ResizeDock(const APoint: TGuiPoint);
+var
+  Delta, Size, Limit, Target: TGuiFloat;
+begin
+  if Align IN [gaLeft, gaRight] then
+  begin
+    Delta:=APoint.X - FStartPoint.X;
+    Size:=FStartBounds.Width;
+    Limit:=HostRect.Width;
+  end else
+  begin
+    Delta:=APoint.Y - FStartPoint.Y;
+    Size:=FStartBounds.Height;
+    Limit:=HostRect.Height;
+  end;
+  if Align IN [gaRight, gaBottom] then Delta:=-Delta;
+  if FMaxDockThickness > 0 then Limit:=Min(Limit, FMaxDockThickness);
+  Target:=Max(1, Min(Limit, Max(FMinDockThickness, Size + Delta)));
+  if (Delta = 0) OR (Target = Size) then
+  begin
+    // A click or a cancelled drag must preserve a temporarily constrained preference.
+    FDockThickness:=FStartThickness;
+    Bounds:=FStartBounds;
+    InvalidateLayout;
+  end else
+    DockThickness:=Target;
+end;
+
 function TGuiToolWindow.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor;
 begin
-  if FTracking OR DragHandleAt(APoint) then Result:=gmcMove
+  if FTracking then Result:=gmcMove
+  else if FDockResizing OR DockResizeAt(APoint) then
+  begin
+    if Align IN [gaLeft, gaRight] then Result:=gmcSizeWE else Result:=gmcSizeNS;
+  end
+  else if DragHandleAt(APoint) then Result:=gmcMove
   else Result:=inherited MouseCursorAt(APoint);
 end;
 
@@ -1299,6 +1390,9 @@ var
   X, Y: TGuiFloat;
 begin
   inherited;
+  if FDockResizing OR (Assigned(Context) AND (Context.HoveredControl = Self) AND
+    DockResizeAt(Context.MousePosition)) then
+    GuiDrawToolBarDivider(ACanvas, AbsoluteBounds, Align, Style.FocusedBorderColor);
   if FDockedTitleBar OR NOT (Align IN [gaTop..gaRight]) then Exit;
   R:=GripRect;
   X:=Floor(R.Left + (R.Width - 2) / 2);
@@ -1376,6 +1470,38 @@ procedure TGuiToolWindow.HandleEvent(var AEvent: TGuiEvent);
 var
   R: TGuiRect;
 begin
+  if FDockResizing then
+  begin
+    case AEvent.Kind of
+      gekMouseMove: ResizeDock(AEvent.Position);
+      gekMouseUp:
+        begin
+          if AEvent.Button <> gmbLeft then Exit;
+          ResizeDock(AEvent.Position);
+          FDockResizing:=False;
+        end;
+      gekCancel, gekKeyDown:
+        begin
+          if (AEvent.Kind = gekKeyDown) AND (AEvent.KeyCode <> 27) then Exit;
+          ResizeDock(FStartPoint);
+          FDockResizing:=False;
+        end;
+      else Exit;
+    end;
+    AEvent.Handled:=True;
+    Exit;
+  end;
+  if Assigned(Parent) AND (AEvent.Kind = gekMouseDown) AND
+    (AEvent.Button = gmbLeft) AND DockResizeAt(AEvent.Position) then
+  begin
+    FDockResizing:=True;
+    FStartPoint:=AEvent.Position;
+    FStartBounds:=Bounds;
+    FStartThickness:=FDockThickness;
+    if Assigned(Context) then Context.SetFocus(Self);
+    AEvent.Handled:=True;
+    Exit;
+  end;
   if Assigned(Parent) AND Enabled AND (AEvent.Kind = gekMouseDown) AND
     (AEvent.Button = gmbLeft) AND DragHandleAt(AEvent.Position) then
   begin
@@ -1449,6 +1575,7 @@ end;
 procedure TGuiToolWindow.DetachedFromContext;
 begin
   inherited;
+  FDockResizing:=False;
   FTracking:=False;
   FDragging:=False;
 end;

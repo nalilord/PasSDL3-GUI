@@ -1265,6 +1265,12 @@ close button. The button hides the panel and releases its workspace space.
 Set `Visible:=True` to reopen it. Leave `DockedTitleBar` at its default
 of `False` for compact toolbars with a grip.
 
+Set `Palette.DockResizable:=True` to let users drag the inside edge of a
+docked panel. The drag updates `DockThickness` without changing the order
+of the panels or the floating size. Escape restores the original thickness.
+Set `MinDockThickness` and `MaxDockThickness` to limit the drag. The default
+minimum is 32 and a maximum of zero uses the workspace extent.
+
 ### Desktop floating
 
 Each dialog and tool palette starts with `FloatScope = gtfsWorkspace`. Set
@@ -3139,6 +3145,10 @@ commits; Escape restores the committed text. Parsed numbers clamp to MinValue/Ma
 while malformed or overflowing input is rejected. `InputValid` reports whether the
 buffer parses within range; `CommitEdit` returns parsing success and `CancelEdit`
 restores formatted text. Live mode updates only valid in-range entries.
+
+The mouse wheel changes the value only when the spin editor has focus.
+Otherwise the wheel scrolls the enclosing container. A focused editor also
+passes the wheel to its parent when it reaches a limit with wrapping off.
 
 Set `Editable=False` for stepping-only operation. `Increment` must be positive;
 wheel, arrows and `StepBy(Count)` use overflow-safe arithmetic. `Wrap=True` sends an
