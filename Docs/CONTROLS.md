@@ -103,7 +103,7 @@ See [Renaming list items](DEVELOPER_GUIDE.md#renaming-list-items) to enable F2 e
 | [Mix hues and saturation](DEVELOPER_GUIDE.md#colour-wheel) | [`TGuiColorWheel`](../Source/PasSDL3.GUI.Controls.ColorWheel.pas) | [Colour & position](../Examples/01_test_lab/TestLab.Creative.pas) |
 | [Edit colour and opacity stops](DEVELOPER_GUIDE.md#gradient-editor) | [`TGuiGradientEditor`](../Source/PasSDL3.GUI.Controls.Gradients.pas) | [Colour & position](../Examples/01_test_lab/TestLab.Creative.pas) |
 | [Adjust two axes together](DEVELOPER_GUIDE.md#xy-pad) | [`TGuiXYPad`](../Source/PasSDL3.GUI.Controls.Pads.pas) | [Colour & position](../Examples/01_test_lab/TestLab.Creative.pas) |
-| [Monitor channel levels and peaks](DEVELOPER_GUIDE.md#audio-level-meters) | [`TGuiVUMeter`](../Source/PasSDL3.GUI.Controls.Charts.pas) | [VU meters & mixer](../Examples/01_test_lab/TestLab.Mixer.pas) |
+| [Monitor levels and adjust a limiter](DEVELOPER_GUIDE.md#audio-level-meters) | [`TGuiVUMeter`](../Source/PasSDL3.GUI.Controls.Charts.pas) | [VU meters & mixer](../Examples/01_test_lab/TestLab.Mixer.pas) |
 | [Select samples and place markers](DEVELOPER_GUIDE.md#waveform) | [`TGuiWaveform`](../Source/PasSDL3.GUI.Controls.Waveform.pas) | [Waveform & pan](../Examples/01_test_lab/TestLab.Creative.pas) |
 | [Set stereo balance](DEVELOPER_GUIDE.md#pan-control) | [`TGuiPanControl`](../Source/PasSDL3.GUI.Controls.Pads.pas) | [Waveform & pan](../Examples/01_test_lab/TestLab.Creative.pas) |
 | [Edit a frame address](DEVELOPER_GUIDE.md#timecode-editor) | [`TGuiTimecodeEdit`](../Source/PasSDL3.GUI.Controls.Timecode.pas) | [Timeline editor](../Examples/01_test_lab/TestLab.Timeline.pas) |

@@ -62,7 +62,7 @@ For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 | Lifetime & stress | Create 1–1000 controls, clear/recreate, focus then remove, [refresh a keyed panel](../../Docs/DEVELOPER_GUIDE.md#building-a-dynamic-panel), resized windows, [runtime inspector](#runtime-inspector), [live frame timing, batch, cache and memory counters](../../Docs/DEVELOPER_GUIDE.md#profiling-and-repainting) |
 | Checks & reports | Automated results, XML sample (Delphi), manual notes, exported reports |
 | Studio inspector | Compact numeric fields and live sliders with reset actions, range slider, metadata edits and memo, grouped tags, scrollable audio format dropdown, nested scrolling, [bound layers and shared commands](TestLab.Transform.pas), [vector, angle and transform editors](TestLab.Transform.pas) |
-| VU meters & mixer | Stereo and four-channel dB meters, vertical/horizontal layouts, per-channel sizes and colors, peak hold and configurable clip outlines, disabled rendering, simulated levels, gain faders, mute and reset |
+| VU meters & mixer | Stereo and four-channel dB meters, draggable limiter, vertical/horizontal layouts, per-channel sizes and colors, peak hold and configurable clip outlines, disabled rendering, simulated levels, gain faders, mute and reset |
 | Timeline editor | Drop-frame timecode, frame numbers, millisecond conversion, video/audio/title tracks, effect subtracks, clip drag/trim, snapping, ruler scrub, zoom/pan/scroll, lock/mute/collapse, copy/paste/delete, undo/redo, waveform/thumbnail drawing and day scale |
 | Composition designer | Property inspector with live edits and resets, image combo scene picker, image list layer actions and reordering, ruler guides, group move, eight resize handles, aspect lock, marquee/Ctrl selection, grid/magnetic snapping, pan/zoom, layer order, lock/hide/overlap, copy/paste/delete, undo/redo, save/load |
 | Segment displays | 7/9/14/16 layouts, text/glyphs, decimal points and colons, cell count and overflow, brightness, inactive bars, lamp test, disabled appearance |
@@ -398,8 +398,12 @@ instructions below the editor explain mouse and keyboard gestures. The demo uses
 
 ### VU meters and mixer
 
-**VU meters & mixer** pairs segmented channel strips with a continuous stereo
-meter. Choose **Per channel** under **Bar size** and **Bar colors** to see
+In **VU meters & mixer**, drag down from the top of the **A1** bars.
+The simulated signal stops at the selected dB ceiling. Drag the yellow line
+back to the top to bypass it, or press **Escape** during a drag to undo it.
+Try dragging left from the right edge of the continuous stereo meter too.
+
+Choose **Per channel** under **Bar size** and **Bar colors** to see
 individual widths and colors on the four-channel meter. Compare **Rectangle**
 and **Rounded** under **Clip border**, then switch **Border color** from
 **Theme** to **Black**. Raise a gain fader to latch a clip light and use

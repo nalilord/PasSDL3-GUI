@@ -80,8 +80,10 @@ begin
     FFaders[I].MaxValue:=6;
     FFaders[I].Value:=0;
     FMeters[I]:=TGuiVUMeter(AddControl(TGuiVUMeter, Strip, 'Stereo levels', 70, 78, 64, 324));
-    FMeters[I].SetLevel(0, -1 - I * 3);
-    FMeters[I].SetLevel(1, -8 - I * 2);
+    FMeters[I].ShowLimiter:=True;
+    if I = 1 then FMeters[I].LimiterDecibels:=-16;
+    FMeters[I].SetLevel(0, -1 - I * 15);
+    FMeters[I].SetLevel(1, -8 - I * 13);
     AddControl(TGuiLabel, Strip, 'Gain', 12, 414, 44, 22).StyleClass:='Muted';
     AddControl(TGuiLabel, Strip, 'L / R', 100, 414, 34, 22).StyleClass:='Muted';
   end;
@@ -89,12 +91,16 @@ begin
   FHorizontal:=TGuiVUMeter(AddControl(TGuiVUMeter, Self, 'Horizontal meter', 370, 46, 566, 64));
   FHorizontal.Orientation:=goHorizontal;
   FHorizontal.SegmentCount:=0;
-  FHorizontal.Levels[0]:=-8;
+  FHorizontal.ShowLimiter:=True;
+  FHorizontal.LimiterDecibels:=-12;
+  FHorizontal.Levels[0]:=-12;
   FHorizontal.Levels[1]:=-16;
   AddControl(TGuiLabel, Self, 'Four channels / peak hold + clip latch', 370, 158, 380, 22).FontName:='inspector-heading';
   FMultichannel:=TGuiVUMeter(AddControl(TGuiVUMeter, Self, 'Four channels', 370, 190, 112, 230));
   FMultichannel.ChannelCount:=4;
-  for I:=0 to 3 do FMultichannel.Levels[I]:=-5 - I * 8;
+  FMultichannel.ShowLimiter:=True;
+  FMultichannel.LimiterDecibels:=-24;
+  for I:=0 to 3 do FMultichannel.Levels[I]:=-24 - I * 4;
   AddControl(TGuiLabel, Self, 'Range: -60 to 0 dB', 502, 222, 200, 22).StyleClass:='Muted';
   AddControl(TGuiLabel, Self, 'Warning: -12 dB', 502, 248, 200, 22).StyleClass:='Muted';
   AddControl(TGuiLabel, Self, 'Critical: -3 dB', 502, 274, 200, 22).StyleClass:='Muted';
@@ -112,7 +118,7 @@ begin
   FAnimate:=TGuiToggleSwitch(AddControl(TGuiToggleSwitch, Self, 'Animate simulated levels', 370, 442, 310, 26));
   FAnimate.Checked:=True;
   AddControl(TGuiButton, Self, 'Reset peaks / clips', 706, 442, 230, 26).OnClick:=ResetPeaks;
-  AddControl(TGuiLabel, Self, 'Demo signal only - feed your own dB or linear amplitude levels from the UI thread.',
+  AddControl(TGuiLabel, Self, 'Drag from the top or right edge to set a limit. Drag the line back to bypass. Escape cancels.',
     12, 480, 924, 22).StyleClass:='Muted';
 end;
 
@@ -120,6 +126,11 @@ procedure TTestLabMixer.UpdateDemo(ATicks: UInt64);
 var
   I, Channel: Integer;
   Time, Level: Double;
+  procedure Feed(AMeter: TGuiVUMeter; AChannel: Integer; ALevel: Double);
+  begin
+    if AMeter.LimiterActive then ALevel:=Min(ALevel, AMeter.LimiterDecibels);
+    AMeter.SetLevel(AChannel, ALevel);
+  end;
 begin
   if NOT FAnimate.Checked then Exit;
   Time:=(ATicks MOD 60000) / 1000;
@@ -130,12 +141,12 @@ begin
     begin
       Level:=-21 + 12 * Sin(Time * 2.7 + I + Channel * 0.8) + 6 * Sin(Time * 7.1 + Channel) + FFaders[I].Value;
       if FMutes[I].Down then Level:=-60;
-      FMeters[I].SetLevel(Channel, Level);
-      if I = 1 then FHorizontal.SetLevel(Channel, Level);
+      Feed(FMeters[I], Channel, Level);
+      if I = 1 then Feed(FHorizontal, Channel, Level);
     end;
   end;
   for I:=0 to 3 do
-    FMultichannel.SetLevel(I, -22 + 19 * Sin(Time * 1.8 + I * 0.9) + 5 * Sin(Time * 5.3 + I));
+    Feed(FMultichannel, I, -22 + 19 * Sin(Time * 1.8 + I * 0.9) + 5 * Sin(Time * 5.3 + I));
 end;
 
 procedure TTestLabMixer.AppearanceChanged(Sender: TGuiControl);

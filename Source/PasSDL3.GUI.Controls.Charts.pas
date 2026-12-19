@@ -51,6 +51,10 @@ type
     FSegmentCount, FTickCount: Integer;
     FSegmentGap, FChannelGap, FSegmentSize: TGuiFloat;
     FShowScale, FShowPeak, FShowClip, FShowClipBorder: Boolean;
+    FShowLimiter, FLimiterDragging: Boolean;
+    FLimiterDecibels, FLimiterStart, FLimiterOrigin: TGuiFloat;
+    FLimiterColor: TGuiColor;
+    FOnLimiterChange: TGuiNotifyEvent;
     FLowColor, FWarningColor, FCriticalColor, FPeakColor: TGuiColor;
     FClipBorderStyle: TGuiVUClipBorderStyle;
     FChannelWidth, FChannelBorderWidth, FPeakThickness: TGuiFloat;
@@ -58,6 +62,15 @@ type
     FTrackColor, FChannelBorderColor, FUnlitColor, FLowStartColor: TGuiColor;
     FSegmentGapColor, FChannelEdgeColor, FClipColor, FClipOffColor: TGuiColor;
     FClipBorderColor, FScaleColor, FTickColor: TGuiColor;
+    procedure SetShowLimiter(AValue: Boolean);
+    procedure SetLimiterDecibels(AValue: TGuiFloat);
+    function GetLimiterActive: Boolean;
+    function LevelRect(const ARect: TGuiRect; out AClipSpace: TGuiFloat): TGuiRect;
+    function LimiterPosition(const ARect: TGuiRect): TGuiFloat;
+    function LimiterPoint(const APoint: TGuiPoint): TGuiFloat;
+    function DragThreshold(const APoint: TGuiPoint): TGuiFloat;
+    procedure EndLimiterDrag;
+    function PaintLimiter(ACanvas: TGuiCanvas; const ARect, AScale: TGuiRect; AClipSpace: TGuiFloat): TGuiRect;
     function GetClipBorderStyle: TGuiVUClipBorderStyle;
     procedure SetClipBorderStyle(AValue: TGuiVUClipBorderStyle);
     function GetChannelWidth(AChannel: Integer): TGuiFloat;
@@ -93,13 +106,16 @@ type
     function Ratio(AValue: TGuiFloat): TGuiFloat;
     procedure PaintChannel(ACanvas: TGuiCanvas; const ARect: TGuiRect; AChannel: Integer);
     procedure PaintClip(ACanvas: TGuiCanvas; const ALamp: TGuiRect; AChannel: Integer);
-    procedure PaintScale(ACanvas: TGuiCanvas; const ARect, AScale: TGuiRect);
+    procedure PaintScale(ACanvas: TGuiCanvas; const ARect, AScale, AReadout: TGuiRect);
   protected
     function AnimationTime: UInt64; virtual;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
     function HitTest(const APoint: TGuiPoint): TGuiControl; override;
+    function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; override;
+    procedure HandleEvent(var AEvent: TGuiEvent); override;
+    procedure DetachedFromContext; override;
     procedure SetRange(AMinDecibels, AMaxDecibels: TGuiFloat);
     procedure SetThresholds(AWarningDecibels, ACriticalDecibels: TGuiFloat);
     procedure SetLevel(AChannel: Integer; ADecibels: TGuiFloat);
@@ -127,6 +143,11 @@ type
     property ShowScale: Boolean read FShowScale write FShowScale;
     property ShowPeak: Boolean read FShowPeak write FShowPeak;
     property ShowClip: Boolean read FShowClip write FShowClip;
+    property ShowLimiter: Boolean read FShowLimiter write SetShowLimiter;
+    property LimiterDecibels: TGuiFloat read FLimiterDecibels write SetLimiterDecibels;
+    property LimiterActive: Boolean read GetLimiterActive;
+    property LimiterColor: TGuiColor read FLimiterColor write FLimiterColor;
+    property OnLimiterChange: TGuiNotifyEvent read FOnLimiterChange write FOnLimiterChange;
     property ShowClipBorder: Boolean read FShowClipBorder write FShowClipBorder;
     property ClipBorderStyle: TGuiVUClipBorderStyle read GetClipBorderStyle write SetClipBorderStyle;
     property ChannelWidths[AChannel: Integer]: TGuiFloat read GetChannelWidth write SetChannelWidthOverride;
@@ -274,6 +295,7 @@ begin
   FShowScale:=True;
   FShowPeak:=True;
   FShowClip:=True;
+  FLimiterColor:=GuiColor(255, 213, 78);
   FClipBorderStyle:=vcbsRounded;
   FChannelBorderWidth:=1;
   FPeakThickness:=2;
@@ -384,9 +406,182 @@ begin
   Result:=TThread.GetTickCount64;
 end;
 
+function TGuiVUMeter.GetLimiterActive: Boolean;
+begin
+  Result:=FShowLimiter AND (FLimiterDecibels < FMaxDecibels);
+end;
+
+procedure TGuiVUMeter.SetShowLimiter(AValue: Boolean);
+var WasActive: Boolean;
+begin
+  if FShowLimiter = AValue then Exit;
+  WasActive:=LimiterActive;
+  EndLimiterDrag;
+  FShowLimiter:=AValue;
+  CanFocus:=AValue;
+  TabStop:=AValue;
+  ShowFocus:=AValue;
+  if (WasActive <> LimiterActive) AND Assigned(FOnLimiterChange) then FOnLimiterChange(Self);
+end;
+
+procedure TGuiVUMeter.SetLimiterDecibels(AValue: TGuiFloat);
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) then raise EArgumentException.Create('VU limiter threshold must be finite');
+  AValue:=EnsureRange(AValue, FMinDecibels, FMaxDecibels);
+  if AValue = FLimiterDecibels then Exit;
+  FLimiterDecibels:=AValue;
+  if Assigned(FOnLimiterChange) then FOnLimiterChange(Self);
+end;
+
+{ The scale only changes the cross axis. Use the same clip reservation for
+  painting and pointer input, including before the first frame is drawn. }
+function TGuiVUMeter.LevelRect(const ARect: TGuiRect; out AClipSpace: TGuiFloat): TGuiRect;
+var Extent: TGuiFloat;
+begin
+  Result:=ARect;
+  AClipSpace:=0;
+  if FOrientation = goVertical then Extent:=ARect.Height else Extent:=ARect.Width;
+  if NOT FShowClip OR (FClipSize <= 0) OR (FClipSize > Extent - 3 - FClipGap) then Exit;
+  AClipSpace:=FClipSize + FClipGap;
+  if FOrientation = goVertical then
+  begin
+    Result.Top:=Result.Top + AClipSpace;
+    Result.Height:=Result.Height - AClipSpace;
+  end else
+    Result.Width:=Result.Width - AClipSpace;
+end;
+
+function TGuiVUMeter.LimiterPosition(const ARect: TGuiRect): TGuiFloat;
+begin
+  if FOrientation = goVertical then
+    Result:=ARect.Top + (1 - Ratio(FLimiterDecibels)) * Max(0, ARect.Height - 1)
+  else
+    Result:=ARect.Left + Ratio(FLimiterDecibels) * Max(0, ARect.Width - 1);
+end;
+
+function TGuiVUMeter.LimiterPoint(const APoint: TGuiPoint): TGuiFloat;
+begin
+  if FOrientation = goVertical then Result:=APoint.Y else Result:=APoint.X;
+end;
+
 function TGuiVUMeter.HitTest(const APoint: TGuiPoint): TGuiControl;
+var R: TGuiRect;
+    ClipSpace, Position: TGuiFloat;
 begin
   Result:=nil;
+  if NOT FShowLimiter OR NOT Enabled OR NOT Visible OR NOT GuiRectContains(AbsoluteBounds, APoint) then Exit;
+  R:=LevelRect(GuiInflateRect(AbsoluteBounds, Padding), ClipSpace);
+  if (R.Width < 2) OR (R.Height < 2) then Exit;
+  Position:=LimiterPosition(R);
+  if FOrientation = goVertical then
+  begin
+    if APoint.Y <= Position + 6 then Result:=Self;
+  end
+  else if APoint.X >= Position - 6 then Result:=Self;
+end;
+
+function TGuiVUMeter.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor;
+begin
+  Result:=inherited;
+  if (Cursor <> gmcAuto) OR NOT Enabled OR NOT (FLimiterDragging OR (HitTest(APoint) = Self)) then Exit;
+  if FOrientation = goVertical then Result:=gmcSizeNS else Result:=gmcSizeWE;
+end;
+
+procedure TGuiVUMeter.EndLimiterDrag;
+begin
+  if NOT FLimiterDragging then Exit;
+  FLimiterDragging:=False;
+  Pressed:=False;
+  if Assigned(Context) then Context.ReleaseCapture(Self);
+end;
+
+procedure TGuiVUMeter.DetachedFromContext;
+begin
+  FLimiterDragging:=False;
+  inherited;
+end;
+
+function TGuiVUMeter.DragThreshold(const APoint: TGuiPoint): TGuiFloat;
+var
+  R: TGuiRect;
+  ClipSpace, Extent, Delta: TGuiFloat;
+  Span, Steps: Double;
+begin
+  R:=LevelRect(GuiInflateRect(AbsoluteBounds, Padding), ClipSpace);
+  Delta:=LimiterPoint(APoint) - FLimiterOrigin;
+  if FOrientation = goHorizontal then Delta:=-Delta;
+  if Delta = 0 then Exit(FLimiterStart);
+  if FOrientation = goVertical then
+  begin
+    Extent:=R.Height - 1;
+    if (Delta < 0) AND (APoint.Y <= R.Top) then Exit(FMaxDecibels);
+    if (Delta > 0) AND (APoint.Y >= R.Top + Extent) then Exit(FMinDecibels);
+  end else
+  begin
+    Extent:=R.Width - 1;
+    if (Delta < 0) AND (APoint.X >= R.Left + Extent) then Exit(FMaxDecibels);
+    if (Delta > 0) AND (APoint.X <= R.Left) then Exit(FMinDecibels);
+  end;
+  Span:=FMaxDecibels;
+  Span:=Span - FMinDecibels;
+  Steps:=EnsureRange(Delta / Max(1, Extent), -1.0, 1.0) * Span;
+  if Span >= 1 then Steps:=Sign(Steps) * Int(Abs(Steps) + 0.5);
+  Result:=EnsureRange(FLimiterStart - Steps, FMinDecibels, FMaxDecibels);
+end;
+
+procedure TGuiVUMeter.HandleEvent(var AEvent: TGuiEvent);
+var
+  Guard: TControlGuard;
+  Value: TGuiFloat;
+begin
+  BeginGuard(Guard);
+  try
+    inherited;
+    if NOT Guard.Alive OR NOT FShowLimiter then Exit;
+    if NOT Enabled OR NOT Visible OR (AEvent.Kind IN [gekCancel, gekBlur]) OR
+      ((AEvent.Kind = gekKeyDown) AND (AEvent.KeyCode = 27)) then
+    begin
+      if FLimiterDragging then
+      begin
+        EndLimiterDrag;
+        AEvent.Handled:=True;
+        SetLimiterDecibels(FLimiterStart);
+      end;
+      Exit;
+    end;
+    case AEvent.Kind of
+      gekMouseDown:
+      begin
+        if (AEvent.Button <> gmbLeft) OR (HitTest(AEvent.Position) <> Self) then Exit;
+        AEvent.Handled:=True;
+        FLimiterStart:=FLimiterDecibels;
+        FLimiterOrigin:=LimiterPoint(AEvent.Position);
+        FLimiterDragging:=True;
+      end;
+      gekMouseMove, gekMouseUp:
+      begin
+        if NOT FLimiterDragging OR ((AEvent.Kind = gekMouseUp) AND (AEvent.Button <> gmbLeft)) then Exit;
+        AEvent.Handled:=True;
+        if AEvent.Kind = gekMouseUp then EndLimiterDrag;
+        SetLimiterDecibels(DragThreshold(AEvent.Position));
+      end;
+      gekKeyDown:
+      begin
+        if FLimiterDragging then Exit;
+        case AEvent.KeyCode of
+          $40000050, $40000051: Value:=FLimiterDecibels - 1;
+          $4000004F, $40000052: Value:=FLimiterDecibels + 1;
+          $4000004A: Value:=FMaxDecibels;
+          $4000004D: Value:=FMinDecibels;
+          else Exit;
+        end;
+        AEvent.Handled:=True;
+        SetLimiterDecibels(Value);
+      end;
+    end;
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
 end;
 
 procedure TGuiVUMeter.CheckChannel(AChannel: Integer);
@@ -419,10 +614,14 @@ end;
 procedure TGuiVUMeter.SetRange(AMinDecibels, AMaxDecibels: TGuiFloat);
 var
   I: Integer;
+  Limiter: TGuiFloat;
 begin
   if IsNan(AMinDecibels) OR IsInfinite(AMinDecibels) OR IsNan(AMaxDecibels) OR
     IsInfinite(AMaxDecibels) OR (AMinDecibels >= AMaxDecibels) then
     raise EArgumentException.Create('VU range must be finite and increasing');
+  EndLimiterDrag;
+  Limiter:=FLimiterDecibels;
+  if Limiter = FMaxDecibels then Limiter:=AMaxDecibels;
   FMinDecibels:=AMinDecibels;
   FMaxDecibels:=AMaxDecibels;
   FWarningDecibels:=EnsureRange(FWarningDecibels, FMinDecibels, FMaxDecibels);
@@ -433,6 +632,7 @@ begin
     FChannels[I].FDisplayed:=EnsureRange(FChannels[I].FDisplayed, FMinDecibels, FMaxDecibels);
     FChannels[I].FPeak:=EnsureRange(FChannels[I].FPeak, FMinDecibels, FMaxDecibels);
   end;
+  SetLimiterDecibels(Limiter);
 end;
 
 procedure TGuiVUMeter.SetMinDecibels(AValue: TGuiFloat);
@@ -509,6 +709,7 @@ procedure TGuiVUMeter.SetOrientation(AValue: TGuiOrientation);
 begin
   if NOT (AValue IN [goHorizontal, goVertical]) then
     raise EArgumentException.Create('Invalid VU orientation');
+  if FOrientation <> AValue then EndLimiterDrag;
   FOrientation:=AValue;
 end;
 
@@ -718,7 +919,7 @@ begin
   end;
 end;
 
-procedure TGuiVUMeter.PaintScale(ACanvas: TGuiCanvas; const ARect, AScale: TGuiRect);
+procedure TGuiVUMeter.PaintScale(ACanvas: TGuiCanvas; const ARect, AScale, AReadout: TGuiRect);
 var
   Count, I: Integer;
   Value, Position, Length, Spacing: TGuiFloat;
@@ -749,7 +950,9 @@ begin
       Position:=ARect.Top + 1 + Max(0, ARect.Height - 2) * (1 - I / Count);
       LabelRect:=GuiRect(AScale.Left, EnsureRange(Position - Spacing / 2, AScale.Top,
         Max(AScale.Top, AScale.Top + AScale.Height - Spacing)), Max(0, AScale.Width - 6), Spacing);
-      DrawControlText(ACanvas, FormatFloat('0.#', Value), LabelRect, LabelInk, ghtaRight, gvtaCenter);
+      if (AReadout.Height = 0) OR (LabelRect.Top + LabelRect.Height <= AReadout.Top) OR
+        (LabelRect.Top >= AReadout.Top + AReadout.Height) then
+        DrawControlText(ACanvas, FormatFloat('0.#', Value), LabelRect, LabelInk, ghtaRight, gvtaCenter);
       ACanvas.FillRect(GuiRect(ARect.Left - 4, Floor(Position), 3, 1), TickInk);
       if (I > 0) AND (Length / Count >= 24) then
         ACanvas.FillRect(GuiRect(ARect.Left - 2, Floor(Position + (Length - 2) / Count / 2), 1, 1), TickInk);
@@ -761,7 +964,9 @@ begin
       Align:=ghtaCenter;
       if I = 0 then Align:=ghtaLeft
       else if I = Count then Align:=ghtaRight;
-      DrawControlText(ACanvas, FormatFloat('0.#', Value), LabelRect, LabelInk, Align, gvtaCenter);
+      if (AReadout.Width = 0) OR (LabelRect.Left + LabelRect.Width <= AReadout.Left) OR
+        (LabelRect.Left >= AReadout.Left + AReadout.Width) then
+        DrawControlText(ACanvas, FormatFloat('0.#', Value), LabelRect, LabelInk, Align, gvtaCenter);
       ACanvas.FillRect(GuiRect(Floor(Position), ARect.Top + ARect.Height + 1, 1, 3), TickInk);
       if (I > 0) AND (Length / Count >= 32) then
         ACanvas.FillRect(GuiRect(Floor(Position - (Length - 2) / Count / 2), ARect.Top + ARect.Height + 1, 1, 1), TickInk);
@@ -789,14 +994,139 @@ begin
   ACanvas.DrawRoundedBorder(ALamp, Radius, Width, Outline);
 end;
 
+{ Return the space reserved for the limit on the dB scale. }
+function TGuiVUMeter.PaintLimiter(ACanvas: TGuiCanvas; const ARect, AScale: TGuiRect; AClipSpace: TGuiFloat): TGuiRect;
+var
+  Shade, Badge: TGuiRect;
+  Ink, Back, Tint: TGuiColor;
+  P, H, W, Gap, Mid, TextHeight: TGuiFloat;
+  Value, Title: String;
+  Hot, Vertical, Stacked: Boolean;
+begin
+  Result:=Default(TGuiRect);
+  if NOT FShowLimiter OR (ARect.Width < 2) OR (ARect.Height < 2) then Exit;
+  Vertical:=FOrientation = goVertical;
+  Hot:=Enabled AND (Hovered OR FLimiterDragging OR (Focused AND FocusVisible));
+  Ink:=FLimiterColor;
+  if NOT Enabled then Ink:=Style.DisabledTextColor;
+  if Vertical then Mid:=ARect.Left + ARect.Width / 2
+  else Mid:=ARect.Top + ARect.Height / 2;
+
+  { When bypassed, hint at the drag target only in empty space outside the bars. }
+  if NOT LimiterActive then
+  begin
+    if NOT Hot then Exit;
+    if AClipSpace > 0 then Gap:=FClipGap
+    else if Vertical then Gap:=Padding.Top
+    else Gap:=Padding.Right;
+    if Gap < 2 then Exit;
+    if Vertical then
+    begin
+      W:=Min(14, ARect.Width);
+      ACanvas.FillRect(GuiRect(Floor(Mid - W / 2), Floor(ARect.Top - Gap / 2), W, 1), Ink);
+    end else
+    begin
+      H:=Min(14, ARect.Height);
+      ACanvas.FillRect(GuiRect(Ceil(ARect.Left + ARect.Width + Gap / 2) - 1, Floor(Mid - H / 2), 1, H), Ink);
+    end;
+    Exit;
+  end;
+
+  P:=Floor(LimiterPosition(ARect) + 0.5);
+  Back:=GuiColor(12, 14, 17);
+  Tint:=GuiMixColor(Back, Ink, 0.19);
+  Tint.A:=218;
+  Shade:=ARect;
+  if Vertical then Shade.Height:=Max(0, P - ARect.Top)
+  else
+  begin
+    Shade.Left:=P + 1;
+    Shade.Width:=Max(0, ARect.Left + ARect.Width - Shade.Left);
+  end;
+  if (Shade.Width > 0) AND (Shade.Height > 0) then ACanvas.FillRect(Shade, Tint);
+  if Vertical then
+  begin
+    W:=Min(14, ARect.Width);
+    if Hot AND (P > ARect.Top) then ACanvas.FillRect(GuiRect(Floor(Mid - W / 2), P - 1, W, 1), Ink);
+    ACanvas.FillRect(GuiRect(ARect.Left, P, ARect.Width, 1), Ink);
+  end else
+  begin
+    H:=Min(14, ARect.Height);
+    if Hot AND (P + 1 < ARect.Left + ARect.Width) then ACanvas.FillRect(GuiRect(P + 1, Floor(Mid - H / 2), 1, H), Ink);
+    ACanvas.FillRect(GuiRect(P, ARect.Top, 1, ARect.Height), Ink);
+  end;
+
+  Value:=FormatFloat('0.#', FLimiterDecibels);
+  Title:='LIM ' + Value;
+  if NOT Vertical then Title:=Title + ' dB';
+  TextHeight:=Max(10, Ceil(ACanvas.MeasureText(Value).Height));
+  W:=Ceil(ACanvas.MeasureText(Title).Width) + 10;
+  H:=TextHeight + 4;
+  Stacked:=Vertical AND (W > Shade.Width) AND (Shade.Height >= 2 * TextHeight + 8);
+  if Stacked then
+  begin
+    W:=Ceil(Max(ACanvas.MeasureText(Value).Width, ACanvas.MeasureText('LIM').Width)) + 4;
+    H:=2 * TextHeight + 4;
+  end
+  else if (W > Shade.Width) OR (NOT Vertical AND (W + 4 > Shade.Width)) then
+  begin
+    Title:=Value;
+    W:=Ceil(ACanvas.MeasureText(Value).Width) + 4;
+  end;
+  if Vertical then Badge:=GuiRect(Floor(Mid - W / 2), P - H - 2, W, H)
+  else Badge:=GuiRect(P + 4, Floor(Mid - H / 2), W, H);
+  if (Badge.Left >= Shade.Left) AND (Badge.Top >= Shade.Top) AND
+    (Badge.Left + W <= Shade.Left + Shade.Width) AND (Badge.Top + H <= Shade.Top + Shade.Height) then
+  begin
+    ACanvas.FillRoundedRect(Badge, 2, GuiMixColor(Back, Ink, 0.06));
+    if Stacked then
+    begin
+      Badge.Top:=Badge.Top + 2;
+      Badge.Height:=TextHeight;
+      DrawControlText(ACanvas, 'LIM', Badge, Ink, ghtaCenter, gvtaCenter);
+      Badge.Top:=Badge.Top + TextHeight;
+      DrawControlText(ACanvas, Value, Badge, Ink, ghtaCenter, gvtaCenter);
+    end else
+      DrawControlText(ACanvas, Title, Badge, Ink, ghtaCenter, gvtaCenter);
+    Exit;
+  end;
+
+  { A shallow cap cannot fit the badge. Use the scale instead of covering live bars. }
+  H:=TextHeight + 2;
+  if (AScale.Width > 0) AND (AScale.Height > 0) then
+  begin
+    { Keep bright line colors readable as text on a light scale. }
+    if Enabled AND (Style.BackgroundColor.R + 2 * Style.BackgroundColor.G + Style.BackgroundColor.B > 720) AND
+      (Ink.R + 2 * Ink.G + Ink.B > 620) then Ink:=GuiMixColor(Ink, GuiColor(0, 0, 0, Ink.A), 0.52);
+    if Vertical then
+    begin
+      W:=AScale.Width - 5;
+      if (H > AScale.Height) OR (ACanvas.MeasureText(Value).Width > W) then Exit;
+      Result:=GuiRect(AScale.Left, EnsureRange(Floor(P - H / 2), AScale.Top, AScale.Top + AScale.Height - H), W, H);
+      DrawControlText(ACanvas, Value, Result, Ink, ghtaRight, gvtaCenter);
+    end else
+    begin
+      Title:='LIM ' + Value + ' dB';
+      W:=Ceil(ACanvas.MeasureText(Title).Width) + 6;
+      if W > AScale.Width then
+      begin
+        Title:=Value;
+        W:=Ceil(ACanvas.MeasureText(Title).Width);
+      end;
+      if W > AScale.Width then Exit;
+      Result:=GuiRect(EnsureRange(Floor(P - W / 2), AScale.Left, AScale.Left + AScale.Width - W), AScale.Top + 3, W, AScale.Height - 3);
+      DrawControlText(ACanvas, Title, Result, Ink, ghtaCenter, gvtaCenter);
+    end;
+  end;
+end;
+
 procedure TGuiVUMeter.PaintSelf(ACanvas: TGuiCanvas);
 var
-  Rect, Scale, Channel, Lamp: TGuiRect;
-  ScaleSize, Breadth, Length, ClipSpace, Gap, Start, Stop: TGuiFloat;
+  Rect, Scale, Channel, Lamp, Bars, Readout: TGuiRect;
+  ScaleSize, Breadth, ClipSpace, Gap, Start, Stop: TGuiFloat;
   Widths: array[0..31] of Double;
   Available, Requested, AutoWidth, Factor, Offset: Double;
   AutoCount: Integer;
-  DrawClip: Boolean;
   I: Integer;
 begin
   if (Bounds.Width <= 0) OR (Bounds.Height <= 0) then Exit;
@@ -829,22 +1159,8 @@ begin
         end;
       end;
     end;
-    if FOrientation = goVertical then Length:=Rect.Height else Length:=Rect.Width;
-    DrawClip:=FShowClip AND (FClipSize > 0) AND (FClipSize <= Length - 3 - FClipGap);
-    ClipSpace:=0;
-    if DrawClip then
-    begin
-      ClipSpace:=FClipSize + FClipGap;
-      if FOrientation = goVertical then
-      begin
-        Rect.Top:=Rect.Top + ClipSpace;
-        Rect.Height:=Rect.Height - ClipSpace;
-      end else
-      begin
-        Rect.Width:=Rect.Width - ClipSpace;
-        Scale.Width:=Min(Scale.Width, Rect.Width);
-      end;
-    end;
+    Rect:=LevelRect(Rect, ClipSpace);
+    if FOrientation = goHorizontal then Scale.Width:=Min(Scale.Width, Rect.Width);
     if FOrientation = goVertical then Breadth:=Rect.Width else Breadth:=Rect.Height;
     Gap:=Min(FChannelGap, Breadth / ChannelCount / 2);
     Available:=Breadth - Gap * (ChannelCount - 1);
@@ -862,6 +1178,7 @@ begin
     Factor:=1;
     if Requested > 0 then Factor:=Min(1, (Available - AutoCount * AutoWidth) / Requested);
     Offset:=Max(0, (Available - AutoCount * AutoWidth - Requested * Factor) / 2);
+    Bars:=Rect;
     for I:=0 to High(FChannels) do
     begin
       Start:=Floor(Offset + 0.5);
@@ -872,16 +1189,23 @@ begin
       if FOrientation = goVertical then
         Channel:=GuiRect(Rect.Left + Start, Rect.Top, Max(0, Min(Rect.Width, Stop) - Start), Rect.Height)
       else Channel:=GuiRect(Rect.Left, Rect.Top + Start, Rect.Width, Max(0, Min(Rect.Height, Stop) - Start));
+      if I = 0 then Bars:=Channel;
+      if I = High(FChannels) then
+      begin
+        Bars.Width:=Channel.Left + Channel.Width - Bars.Left;
+        Bars.Height:=Channel.Top + Channel.Height - Bars.Top;
+      end;
       if (Channel.Width <= 0) OR (Channel.Height <= 0) then Continue;
       PaintChannel(ACanvas, Channel, I);
-      if DrawClip then
+      if ClipSpace > 0 then
       begin
         if FOrientation = goVertical then Lamp:=GuiRect(Channel.Left, Rect.Top - ClipSpace, Channel.Width, FClipSize)
         else Lamp:=GuiRect(Rect.Left + Rect.Width + FClipGap, Channel.Top, FClipSize, Channel.Height);
         PaintClip(ACanvas, Lamp, I);
       end;
     end;
-    PaintScale(ACanvas, Rect, Scale);
+    Readout:=PaintLimiter(ACanvas, Bars, Scale, ClipSpace);
+    PaintScale(ACanvas, Rect, Scale, Readout);
   finally
     ACanvas.PopClipRect;
   end;

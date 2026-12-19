@@ -472,9 +472,8 @@ explicit tick and threshold colors remain caller-controlled.
 ## Audio level meters
 
 `TGuiVUMeter` (owned by `Controls.Charts`, also exported by `PasSDL3.GUI` and
-`Controls`) is a passive mixer-style level display. It does not acquire audio
-or calculate RMS/peaks from samples; supply your chosen measurements on the GUI
-thread. It is a digital dB meter, not a calibrated analogue VU instrument.
+`Controls`) displays digital levels in dB. Supply your measurements on the GUI
+thread. The meter is passive by default and can expose a draggable limiter.
 
 ```pascal
 Meter:=TGuiVUMeter.Create;
@@ -506,8 +505,38 @@ displayed/peak getters advance it; `UpdateLevels` is available for custom loops.
 Input at or above `MaxDecibels` latches `Clipped[Channel]`. `ResetPeaks` clears all
 clip lights and sets each peak marker to its current displayed level. Changing
 the range preserves clip latches. A channel-count change preserves surviving
-channels and initializes new channels to silence. The meter does not accept focus
-or intercept pointer input; use a separate reset button as in the gallery.
+channels and initializes new channels to silence.
+
+### Draggable limiter
+
+Set `ShowLimiter` to let users pull a shared threshold down from the top of
+a vertical meter or left from the right edge of a horizontal meter. When
+bypassed, the meter shows a thin guide on hover or keyboard focus if there
+is room outside the bars. The active limiter shades the region above the
+threshold and displays its value inside that region. If the badge cannot
+fit, the value moves to the dB scale when available. Drag the line or the
+shaded area to adjust the threshold. Return it to `MaxDecibels` to
+switch it off. **Escape** cancels a drag. When the meter has focus, use
+the arrow keys for 1 dB steps, **Home** to bypass and **End** to set the floor.
+
+```pascal
+Meter.ShowLimiter:=True;
+Meter.LimiterColor:=GuiColor(255, 213, 78);
+Meter.OnLimiterChange:=LimiterChanged;
+Meter.LimiterDecibels:=-12;
+```
+
+`OnLimiterChange(Sender: TGuiControl)` reports threshold changes during a
+drag, keyboard edits, assignments and changes to the active state. Read
+`LimiterActive` and `LimiterDecibels` to update your audio engine. The
+threshold clamps to the meter range. Hiding the limiter bypasses it and
+remembers its setting. The meter always displays the readings you supply,
+including peaks and clip latches. The [mixer demo](../Examples/01_test_lab/TestLab.Mixer.pas)
+applies the ceiling to simulated levels before passing them to the meter.
+
+Delphi XML supports `<vumeter showLimiter="true" limiterDecibels="-12" limiterColor="#FFD54E"/>`.
+
+### Meter appearance
 
 `Orientation` defaults to vertical, growing upward; horizontal bars grow rightward
 and stack channels vertically. `ShowScale`, `ShowPeak`, and `ShowClip` independently

@@ -531,6 +531,9 @@ begin
     Meter.ChannelGap:=StrToFloat(Attr(ANode, 'channelGap', '2'));
     Meter.ShowScale:=AttrBool(ANode, 'showScale', True);
     Meter.ShowPeak:=AttrBool(ANode, 'showPeak', True);
+    Meter.ShowLimiter:=AttrBool(ANode, 'showLimiter', False);
+    if ANode.HasAttribute('limiterDecibels') then Meter.LimiterDecibels:=StrToFloat(Attr(ANode, 'limiterDecibels', ''));
+    Meter.LimiterColor:=AttrColor(ANode, 'limiterColor', Meter.LimiterColor);
     Meter.ShowClip:=AttrBool(ANode, 'showClip', True);
     Meter.ShowClipBorder:=AttrBool(ANode, 'showClipBorder', False);
     if ANode.HasAttribute('clipBorderStyle') then

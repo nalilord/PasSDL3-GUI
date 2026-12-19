@@ -511,7 +511,7 @@ begin
   Inspector.Parent.Add(FAxes);
   FMixer:=TTestLabMixer.Create;
   MakePage(11, 'VU meters / Mixer',
-    'Segmented dB levels, peak hold, clip lights, and gain faders. Generated demo signal; no audio device required.', 610).Add(FMixer);
+    'Drag the limiter from the top of a meter to set a ceiling for the simulated signal. No audio device required.', 610).Add(FMixer);
   FTimelineDemo:=TTestLabTimeline.CreateWithResources(FResources);
   MakePage(12, 'Timeline / Track editor',
     'SDL track editing inspired by AVDesigner. Move, trim, snap, scrub, zoom, and undo.', 610).Add(FTimelineDemo);
@@ -2663,8 +2663,11 @@ begin
           C.Free;
         end;
         C:=Loader.LoadFromString('<vumeter clipBorderStyle="rectangle" showClipBorder="false" ' +
+          'showLimiter="true" limiterDecibels="-18" limiterColor="#FFCF39" ' +
           'clipBorderColor="#000000" segmentSize="5" channelWidth0="11" lowColor1="#40B7DB" peakThickness="3"/>');
         try
+          Check(TGuiVUMeter(C).LimiterActive AND (TGuiVUMeter(C).LimiterDecibels = -18) AND
+            (GuiColorToHex(TGuiVUMeter(C).LimiterColor) = '#FFCF39FF'), 'XML configures the VU limiter');
           Check((TGuiVUMeter(C).ClipBorderStyle = vcbsRectangle) AND TGuiVUMeter(C).ShowClipBorder AND
             (GuiColorToHex(TGuiVUMeter(C).ClipBorderColor) = '#000000FF') AND (TGuiVUMeter(C).SegmentSize = 5) AND
             (TGuiVUMeter(C).ChannelWidths[0] = 11) AND (TGuiVUMeter(C).ChannelColors[1].LowColor.G = 183) AND
@@ -2769,6 +2772,7 @@ begin
         RejectTabXml('<timeline><track><clip duration="-1"/></track></timeline>', 'XML rejects invalid clip duration');
         RejectTabXml('<timeline duration="500"><track><clip duration="1000"/></track></timeline>', 'XML rejects clips beyond timeline');
         RejectTabXml('<timeline><button/></timeline>', 'XML rejects unsupported timeline child');
+        RejectTabXml('<vumeter limiterDecibels="bad"/>', 'XML rejects a malformed limiter threshold');
         RejectTabXml('<vumeter channelCount="0"/>', 'XML rejects empty VU channels');
         RejectTabXml('<vumeter level0="bad"/>', 'XML rejects malformed VU level');
         RejectTabXml('<vumeter releaseRate="-1"/>', 'XML rejects negative VU release rate');
@@ -3702,6 +3706,8 @@ var
     N: Integer;
     Meter: TGuiVUMeter;
     Choice: TGuiComboBox;
+    R: TGuiRect;
+    E: TGuiEvent;
   begin
     Meter:=nil;
     for N:=0 to FMixer.ChildCount - 1 do
@@ -3717,6 +3723,23 @@ var
         (Meter.ClipBorderColor.R = 0) AND (Meter.ChannelWidths[0] <> Meter.ChannelWidths[1]) AND
         (Meter.ChannelColors[0].LowColor.G <> Meter.ChannelColors[1].LowColor.G),
         'Mixer choices apply black rectangular clip lights and individual bar widths and colors');
+      R:=Meter.AbsoluteBounds;
+      E:=Default(TGuiEvent);
+      E.Kind:=gekMouseDown;
+      E.Button:=gmbLeft;
+      E.Position:=GuiPoint(R.Left + R.Width * 0.65, R.Top + 48);
+      FHost.Context.ProcessEvent(E);
+      E.Handled:=False;
+      E.Kind:=gekMouseMove;
+      E.Position:=GuiPoint(E.Position.X, E.Position.Y + 50);
+      FHost.Context.ProcessEvent(E);
+      Check(Meter.Focused AND (Meter.LimiterDecibels < -30), 'Drag a shared limiter over the four meters');
+      E.Handled:=False;
+      E.Kind:=gekKeyDown;
+      E.KeyCode:=27;
+      FHost.Context.ProcessEvent(E);
+      Check((Meter.LimiterDecibels = -24) AND (FHost.Context.CapturedControl = nil), 'Escape restores the limiter');
+      FHost.Context.CancelInput;
       if CaptureDir <> '' then CaptureFrame(Format('custom-meters-theme-%d', [J]));
     finally
       for N:=0 to FMixer.ChildCount - 1 do
