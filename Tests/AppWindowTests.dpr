@@ -11,12 +11,19 @@ uses
   SysUtils, IniFiles, SDL3, PasSDL3.GUI, PasSDL3.GUI.Window, PasSDL3.GUI.Controls.TitleBar, PasSDL3.GUI.Host.SDL3;
 
 type
-  TCloseProbe = class
+  TWindowProbe = class
     FCalls: Integer;
+    FClicks: Integer;
+    procedure Clicked(Sender: TGuiControl);
     procedure Query(var ACanClose: Boolean);
   end;
 
-procedure TCloseProbe.Query(var ACanClose: Boolean);
+procedure TWindowProbe.Clicked(Sender: TGuiControl);
+begin
+  Inc(FClicks);
+end;
+
+procedure TWindowProbe.Query(var ACanClose: Boolean);
 begin
   Inc(FCalls);
   ACanClose:=FCalls > 1;
@@ -70,10 +77,78 @@ begin
 end;
 
 {$IFDEF MSWINDOWS}
+procedure WatchClickHint(AData: Pointer; AName, AOld, ANew: PAnsiChar); cdecl;
+begin
+  if Assigned(ANew) AND (ANew^ = '1') then PBoolean(AData)^:=True;
+end;
+
+procedure CheckActivationPolicy(Wnd: HWND);
+var
+  Enabled: Boolean;
+begin
+  if Assigned(SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH)) then Exit;
+  Enabled:=False;
+  Check(SDL_AddHintCallback(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, WatchClickHint, @Enabled), 'watch activation click policy');
+  try
+    SendMessage(Wnd, WM_NCACTIVATE, 1, 0);
+    Check(Enabled, 'SDL receives activation clicks during non-client activation');
+    Check(SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH) = nil, 'activation leaves other windows unchanged');
+    Enabled:=False;
+    SendMessage(Wnd, WM_ACTIVATE, WA_CLICKACTIVE, 0);
+    Check(Enabled, 'SDL receives activation clicks during client activation');
+    Enabled:=False;
+    SendMessage(Wnd, WM_SETFOCUS, 0, 0);
+    Check(Enabled, 'SDL receives activation clicks during a focus transfer');
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, '0');
+    try
+      Enabled:=False;
+      SendMessage(Wnd, WM_NCACTIVATE, 1, 0);
+      Check(NOT Enabled AND NOT SDL_GetHintBoolean(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, True), 'explicit SDL opt-out is preserved');
+    finally
+      SDL_ResetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH);
+    end;
+  finally
+    SDL_RemoveHintCallback(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, WatchClickHint, @Enabled);
+  end;
+end;
+
+procedure CheckActivationClick(App: TGuiAppWindow; Wnd: HWND);
+var
+  Button: TGuiButton;
+  Probe: TWindowProbe;
+  Event: TSDL_Event;
+  procedure Pump;
+  begin
+    while SDL_PollEvent(@Event) do App.ProcessEvent(Event);
+  end;
+begin
+  Button:=TGuiButton.Create;
+  Probe:=TWindowProbe.Create;
+  try
+    Button.Bounds:=GuiRect(20, 90, 160, 40);
+    Button.OnClick:=Probe.Clicked;
+    App.Root.Add(Button);
+    App.Host.Context.UpdateLayout;
+    Pump;
+    { SDL uses the last motion coordinates for button events on Windows. }
+    SendMessage(Wnd, WM_MOUSEMOVE, 0, MakeLParam(60, 110));
+    SendMessage(Wnd, WM_ACTIVATE, WA_CLICKACTIVE, 0);
+    SendMessage(Wnd, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(60, 110));
+    SendMessage(Wnd, WM_LBUTTONUP, 0, MakeLParam(60, 110));
+    Pump;
+    Check(Probe.FClicks = 1, 'one native client click after activation invokes the button once');
+  finally
+    Button.Free;
+    Probe.Free;
+  end;
+end;
+
 procedure CheckMaximizeGesture(App: TGuiAppWindow; Wnd: HWND);
 var
   Original, Current: TRect;
   Combo: TGuiComboBox;
+  Dialog: TGuiDialog;
+  Peer: PSDL_Window;
   procedure Pump;
   var
     E: TSDL_Event;
@@ -121,6 +196,19 @@ begin
   Check(NOT IsZoomed(Wnd) AND NOT App.TitleBar.Maximized AND GetWindowRect(Wnd, Current) AND
     EqualRect(Original, Current), 'second click restores original bounds');
   Combo.Free;
+  Dialog:=TGuiDialog.Create;
+  App.Root.Add(Dialog);
+  try
+    Dialog.WindowMode:=gdwmResizable;
+    Dialog.FloatScope:=gtfsDesktop;
+    Dialog.Bounds:=GuiRect(10, 10, 300, 180);
+    Check(App.Host.FloatOnDesktop(Dialog, GuiPoint(100, 100)), 'detach a skinned dialog');
+    Peer:=App.Host.DesktopWindowFor(Dialog);
+    CheckActivationPolicy(HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(Peer), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nil)));
+    Dialog.ReturnToWorkspace;
+  finally
+    Dialog.Free;
+  end;
   SDL_HideWindow(App.Window);
   Pump;
 end;
@@ -147,6 +235,8 @@ begin
   if (String(SDL_GetCurrentVideoDriver) <> 'windows') OR (AStyle = gfsNative) then Exit;
   Wnd:=HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(App.Window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nil));
   Check((Wnd <> 0) AND (App.FrameStyle = AStyle), 'Windows adapter mounted');
+  CheckActivationPolicy(Wnd);
+  CheckActivationClick(App, Wnd);
   Limits:=Default(TMinMaxInfo);
   SendMessage(Wnd, WM_GETMINMAXINFO, 0, LPARAM(@Limits));
   Check((Limits.ptMinTrackSize.X = 320) AND (Limits.ptMinTrackSize.Y = 240),
@@ -200,13 +290,13 @@ end;
 procedure CheckWindow(AStyle: TGuiFrameStyle);
 var
   App, Borrowed: TGuiAppWindow;
-  Probe: TCloseProbe;
+  Probe: TWindowProbe;
   Event: TSDL_Event;
   ID: TSDL_WindowID;
   Ini: TMemIniFile;
 begin
   App:=TGuiAppWindow.Create('Owned', 680, 420, AStyle, SDL_WINDOW_RESIZABLE OR SDL_WINDOW_HIDDEN);
-  Probe:=TCloseProbe.Create;
+  Probe:=TWindowProbe.Create;
   try
     ID:=SDL_GetWindowID(App.Window);
     WriteLn('Video driver ', String(SDL_GetCurrentVideoDriver));

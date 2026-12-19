@@ -1159,6 +1159,12 @@ Include `PasSDL3.GUI.Window`. Initialize SDL video first. `TGuiAppWindow.Create`
 | `gfsIntegrated` | DWM caption controls with a client title strip | OS frame with strip inside |
 | `gfsCustom` | Drawn buttons and Win32 hit tests | SDL hit tests on supported owned windows, otherwise OS frame with strip inside |
 
+On Windows, clicking a control in an inactive custom or integrated window
+activates the window and delivers the same click to the control. This also
+applies to detached dialogs and tool windows. PSG respects an explicit
+[`SDL_MOUSE_FOCUS_CLICKTHROUGH`](https://wiki.libsdl.org/SDL3/SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH)
+setting. Set it to `0` if the first click should only activate the window.
+
 Folio requests `gfsCustom` and starts with its ribbon visible. For a standard OS caption, launch it with `-native`. Use `App.SetMinimumSize` to set window constraints while preserving a custom frame's client dimensions. Set `App.TitleBar.AppInitial` to one letter for an optional app badge.
 
 Use `App.SetBounds(X, Y, Width, Height)` for a saved client size and position.

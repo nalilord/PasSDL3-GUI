@@ -32,6 +32,8 @@ type
     procedure Sync(ARenderer: PSDL_Renderer);
     destructor Destroy; override;
   end;
+
+procedure GuiEnableDesktopActivationClicks(AWindow: PSDL_Window);
 {$ENDIF}
 
 implementation
@@ -102,6 +104,39 @@ begin
   FMaxPressed:=False;
   FBar.NativeHot:=gtpClient;
   if GetCapture = FHandle then ReleaseCapture;
+end;
+
+function DispatchFrameMessage(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): LRESULT;
+begin
+  { SDL decides whether to suppress the activating press during focus gain.
+    Scope its process-wide hint to this frame's native dispatch. }
+  if ((Msg = WM_SETFOCUS) OR ((Msg = WM_NCACTIVATE) AND (WParam <> 0)) OR
+    ((Msg = WM_ACTIVATE) AND (LoWord(WParam) <> WA_INACTIVE))) AND
+    (SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH) = nil) AND
+    SDL_SetHintWithPriority(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, '1', SDL_HINT_DEFAULT) then
+  begin
+    try
+      Result:=NextProc(Wnd, Msg, WParam, LParam);
+    finally
+      SDL_SetHintWithPriority(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, nil, SDL_HINT_DEFAULT);
+    end;
+    Exit;
+  end;
+  Result:=NextProc(Wnd, Msg, WParam, LParam);
+end;
+
+function DesktopProc(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM; ID: UINT_PTR; Data: DWORD_PTR): LRESULT; stdcall;
+begin
+  if Msg = WM_NCDESTROY then RemoveSubclass(Wnd, DesktopProc, ID);
+  Result:=DispatchFrameMessage(Wnd, Msg, WParam, LParam);
+end;
+
+procedure GuiEnableDesktopActivationClicks(AWindow: PSDL_Window);
+var
+  Wnd: HWND;
+begin
+  Wnd:=HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(AWindow), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nil));
+  if Wnd <> 0 then InstallSubclass(Wnd, DesktopProc, 0, 0);
 end;
 
 function FrameProc(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM; ID: UINT_PTR; Data: DWORD_PTR): LRESULT; stdcall;
@@ -195,7 +230,7 @@ begin
     else if (Msg = WM_NCMOUSEMOVE) OR (Msg = WM_MOUSEMOVE) OR (Msg = WM_NCMOUSELEAVE) OR
       (Msg = WM_ACTIVATE) then Frame.FBar.NativeHot:=gtpClient;
   end;
-  Result:=NextProc(Wnd, Msg, WParam, LParam);
+  Result:=DispatchFrameMessage(Wnd, Msg, WParam, LParam);
 end;
 
 procedure TGuiWin32Frame.UpdateFrame;

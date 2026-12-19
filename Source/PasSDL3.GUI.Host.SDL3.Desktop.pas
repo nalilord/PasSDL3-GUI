@@ -84,7 +84,9 @@ function GuiRecoverSDLBounds(const ABounds: TGuiRect; AScale: TGuiFloat; out R: 
 
 implementation
 
-uses PasSDL3.GUI.Docking.Workspaces, PasSDL3.GUI.Diagnostics, PasSDL3.GUI.Input.SDL3, PasSDL3.GUI.Controls.Text, PasSDL3.GUI.Controls.Lists;
+uses
+  {$IFDEF MSWINDOWS}PasSDL3.GUI.Window.Win32,{$ENDIF}
+  PasSDL3.GUI.Docking.Workspaces, PasSDL3.GUI.Diagnostics, PasSDL3.GUI.Input.SDL3, PasSDL3.GUI.Controls.Text, PasSDL3.GUI.Controls.Lists;
 
 destructor TGuiDockAnchor.Destroy;
 begin
@@ -171,6 +173,7 @@ begin
   FWindow:=SDL_CreateWindow(PAnsiChar(Title), W, H, Flags);
   if NOT Assigned(FWindow) then Exit;
   Backend:=String(SDL_GetCurrentVideoDriver);
+  {$IFDEF MSWINDOWS}if Backend = 'windows' then GuiEnableDesktopActivationClicks(FWindow);{$ENDIF}
   FNativeTitle:=Backend = 'wayland';
   if FNativeTitle OR NOT Assigned(FTool) then
     FNativeDrag:=SDL_SetWindowHitTest(FWindow, DesktopHitTest, Self);
