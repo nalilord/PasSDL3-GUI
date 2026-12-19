@@ -34,10 +34,11 @@ var
   Ctx: TGuiContext;
   Host: TGuiPanel;
   Client: TGuiPanel;
-  Window: TGuiToolWindow;
+  Window, Chat: TGuiToolWindow;
   Bar: TGuiIconToolBar;
   MoveTool, CropTool, DisabledTool: TGuiToolButton;
   More: TGuiControl;
+  HeaderButton: TGuiButton;
   Menu: TGuiPopupMenu;
   Clicks: TClicks;
   R, Original: TGuiRect;
@@ -209,6 +210,15 @@ begin
     Window.FloatAt(GuiPoint(40, 35));
     Ctx.UpdateLayout;
     R:=Window.AbsoluteBounds;
+    HeaderButton:=TGuiButton.Create;
+    Window.Add(HeaderButton);
+    HeaderButton.Bounds:=GuiRect(40, 2, 28, 20);
+    HeaderButton.OnClick:=Clicks.Click;
+    Check(Window.IsTitleDragPoint(GuiPoint(R.Left + 20, R.Top + 12)) AND
+      NOT Window.IsTitleDragPoint(GuiPoint(R.Left + 54, R.Top + 12)), 'Only caption background drags');
+    ClickAt(R.Left + 54, R.Top + 12);
+    Check(Clicks.FLast = HeaderButton, 'Floating caption button receives click');
+    HeaderButton.Visible:=False;
     ClickAt(R.Left + R.Width - 12, R.Top + 12);
     Check(NOT Window.Visible, 'Skinned close button hides floating palette');
     Window.Visible:=True;
@@ -231,6 +241,44 @@ begin
     R:=Window.AbsoluteBounds;
     ClickAt(R.Left + R.Width - 12, R.Top + 4);
     Check(NOT Window.Visible, 'Close button wins over dock divider');
+
+    Chat:=TGuiToolWindow.Create;
+    Host.Add(Chat);
+    Chat.DockedTitleBar:=True;
+    Chat.DockThickness:=140;
+    Chat.DockTo(gaLeft);
+    Window.Visible:=True;
+    Window.FloatAt(GuiPoint(162, 85));
+    Ctx.UpdateLayout;
+    Check(Window.DockEdgeAt(Host, GuiPoint(90, 50)) = gaNone, 'Split docking is opt-in');
+    Window.AllowSplitDock:=True;
+    StartDrag;
+    PointerEvent(gekMouseUp, 90, 50);
+    Check((Window.SplitHost = Chat) AND (Window.Bounds.Top = 0) AND (Chat.Bounds.Top = 60) AND
+      (Chat.Bounds.Height = 160) AND (Client.Bounds.Left = 140), 'Share the top of a side column');
+    StartDrag;
+    PointerEvent(gekMouseMove, 188, 120);
+    Key(27);
+    PointerEvent(gekMouseUp, 188, 120);
+    Check((Window.SplitHost = Chat) AND (Chat.Bounds.Top = 60), 'Escape restores a split');
+    StartDrag;
+    PointerEvent(gekMouseUp, 95, 220);
+    Check((Window.SplitHost = Chat) AND (Window.Bounds.Top = 160) AND (Chat.Bounds.Top = 0),
+      'Move to the bottom of the same column');
+    Chat.Visible:=False;
+    Ctx.UpdateLayout;
+    Check(Window.Bounds.Width = 150, 'A hidden split host releases the smaller tool');
+    Chat.Visible:=True;
+    Chat.DockThickness:=128;
+    Ctx.UpdateLayout;
+    Check(Window.Bounds.Width = 128, 'Split follows column resize');
+    Window.FloatAt(GuiPoint(155, 30));
+    Chat.DockTo(gaRight);
+    Ctx.UpdateLayout;
+    Check(Chat.Bounds.Height = 220, 'Undock returns full column');
+    StartDrag;
+    PointerEvent(gekMouseUp, 262, 50);
+    Check((Window.SplitHost = Chat) AND (Window.Bounds.Left = 192), 'Right column split');
   finally
     Ctx.Free;
     Clicks.Free;

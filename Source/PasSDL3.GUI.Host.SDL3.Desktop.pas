@@ -569,8 +569,7 @@ begin
     Palette:=FTool;
     ReturnToWorkspace;
     if NOT Assigned(Palette) then Exit;
-    if FOriginalAlign IN Palette.AllowedEdges then Palette.DockTo(FOriginalAlign)
-    else Palette.FloatAt(GuiPoint(FOriginalBounds.Left, FOriginalBounds.Top));
+    Palette.RestoreWorkspaceDrag(FOriginalAlign, FOriginalBounds);
   end else
     SDL_SetWindowPosition(FWindow, FStartX, FStartY);
 end;
@@ -646,7 +645,7 @@ begin
     FDragging:=False;
     if FHoverEdge <> gaNone then
     begin
-      FTool.DockTo(FHoverEdge);
+      FTool.DropDockTarget(FHoverEdge);
       Exit;
     end;
     if FitsWorkspace then

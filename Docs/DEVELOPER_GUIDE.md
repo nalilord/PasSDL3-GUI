@@ -1306,6 +1306,16 @@ of the panels or the floating size. Escape restores the original thickness.
 Set `MinDockThickness` and `MaxDockThickness` to limit the drag. The default
 minimum is 32 and a maximum of zero uses the workspace extent.
 
+Set `Palette.AllowSplitDock:=True` to let a small tool share a left or right
+column with a sibling that has a docked title bar. Drop the tool in the top
+or bottom band of the panel, or call `Palette.DockSplit(Panel, gaBottom)`.
+One tool can share a column. The panel reserves the width, and the tool takes
+its floating height. Hiding the tool releases its space. Both controls keep
+the workspace as their parent. Save the sibling identity and `SplitEdge`
+when `SplitHost` is assigned, since the secondary tool has `Align = gaNone`.
+Restore it after docking the host. A custom desktop peer should pass the
+result of `DockEdgeAt` to `DropDockTarget` on release.
+
 ### Desktop floating
 
 Each dialog and tool palette starts with `FloatScope = gtfsWorkspace`. Set
@@ -3661,6 +3671,8 @@ names fall back to the collection's default font, then the canvas font renderer.
 Each font looks up textures by exact text, RGBA and SDL renderer. A hit moves the entry to the front of the reuse queue. The cache evicts the least recently used entries above 512 textures or `CacheLimit` (8 MiB per font by default). Lowering the limit takes effect immediately. Set zero for transient text, for example a stream of unique values. A negative limit raises `EArgumentOutOfRangeException`.
 
 The estimate in `CacheBytes` covers four bytes per pixel, the string payload and each entry object. `TextureBytes` counts only the pixels. Allocation overhead, the fixed lookup table and driver overhead are excluded. Surfaces are released after upload. Text larger than 65,536 pixels or the current budget renders transiently. `CacheCount` reports live entries. `PeakCacheBytes`, `CacheHits`, `CacheMisses`, `CacheEvictions` and `TextureUploads` are lifetime figures. `ClearCache` drops textures and advances `MetricsRevision`. Clear every affected font before replacing or destroying its SDL renderer.
+
+On Windows, missing mathematical letters, symbols, fullwidth text and East Asian characters can use installed system fonts. The renderer opens these faces on demand and uses the same text runs for measurement and drawing. Coverage depends on the installed language fonts. The underlying text stays unchanged.
 
 ### Emoji font fallback
 
