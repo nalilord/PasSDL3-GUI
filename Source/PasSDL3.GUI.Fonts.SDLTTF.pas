@@ -67,6 +67,8 @@ type
   private
     FFont, FEmojiFont: PTTF_Font;
     FBitmapEmoji: Boolean;
+    FTextFaces: array[0..6] of PTTF_Font;
+    FFaceTried: array[0..6] of Boolean;
     FRasterFont: TGuiSDLTTFFontRenderer;
     FRasterScale: Single;
     FAcquiredTTF: Boolean;
@@ -89,7 +91,8 @@ type
     procedure SetCacheLimit(AValue: Int64);
     procedure SetRasterScale(AValue: Single);
     procedure OpenEmojiFont;
-    function LayoutEmojiRuns(const AText: String; out ARuns: TFontRuns; out ASize: TGuiSize): Boolean;
+    function TextFallback(ABase: Cardinal): PTTF_Font;
+    function LayoutFontRuns(const AText: String; out ARuns: TFontRuns; out ASize: TGuiSize): Boolean;
     function RenderTextSurface(const AText: String; const AColor: TSDL_Color): PSDL_Surface;
     class procedure AcquireTTF;
     class procedure ReleaseTTF;
@@ -272,6 +275,8 @@ begin
 end;
 
 destructor TGuiSDLTTFFontRenderer.Destroy;
+var
+  I: Integer;
 begin
   ClearCache;
   FRasterFont.Free;
@@ -282,6 +287,8 @@ begin
   end;
 
   if Assigned(FEmojiFont) then TTF_CloseFont(FEmojiFont);
+  for I:=Low(FTextFaces) to High(FTextFaces) do
+    if Assigned(FTextFaces[I]) then TTF_CloseFont(FTextFaces[I]);
   if FAcquiredTTF then
     ReleaseTTF;
 
@@ -472,7 +479,48 @@ begin
   FBitmapEmoji:=NOT TTF_FontIsScalable(FEmojiFont);
 end;
 
-function TGuiSDLTTFFontRenderer.LayoutEmojiRuns(const AText: String; out ARuns: TFontRuns; out ASize: TGuiSize): Boolean;
+function TGuiSDLTTFFontRenderer.TextFallback(ABase: Cardinal): PTTF_Font;
+{$IFDEF MSWINDOWS}
+const
+  Files: array[0..6] of String = ('seguisym.ttf', 'cambria.ttc', 'msyh.ttc',
+    'YuGothM.ttc', 'meiryo.ttc', 'malgun.ttf', 'NotoSansJP-VF.ttf');
+var
+  I, First, Last: Integer;
+  Path: UTF8String;
+{$ENDIF}
+begin
+  Result:=FFont;
+  {$IFDEF MSWINDOWS}
+  { Open large language fonts only for relevant missing characters. Each
+    size, including a scaled raster renderer, owns its own font handles. }
+  case ABase of
+    $1100..$11FF, $2E80..$A4CF, $A960..$A97F, $AC00..$D7FF, $F900..$FAFF,
+    $FE10..$FE1F, $FE30..$FE4F, $FF01..$FFEF, $20000..$323AF:
+      begin
+        First:=2;
+        Last:=High(FTextFaces);
+      end;
+    $2000..$2BFF, $1D000..$1D7FF, $1F000..$1FAFF:
+      begin
+        First:=0;
+        Last:=1;
+      end;
+    else Exit;
+  end;
+  for I:=First to Last do
+  begin
+    if NOT FFaceTried[I] then
+    begin
+      FFaceTried[I]:=True;
+      Path:=UTF8String(GetEnvironmentVariable('WINDIR') + '\Fonts\' + Files[I]);
+      if FileExists(String(Path)) then FTextFaces[I]:=TTF_OpenFont(PAnsiChar(Path), FSpec.PointSize);
+    end;
+    if Assigned(FTextFaces[I]) AND TTF_FontHasGlyph(FTextFaces[I], ABase) then Exit(FTextFaces[I]);
+  end;
+  {$ENDIF}
+end;
+
+function TGuiSDLTTFFontRenderer.LayoutFontRuns(const AText: String; out ARuns: TFontRuns; out ASize: TGuiSize): Boolean;
 var
   Stops: TGuiTextOffsets;
   I, Offset, Used, W, H: Integer;
@@ -494,7 +542,11 @@ var
     PreferEmoji:=Presentation = gepEmoji;
     Missing:=NOT TTF_FontHasGlyph(FFont, Base);
     if NOT PreferEmoji AND NOT Missing AND (AStart = AEnd) then Exit;
-    if NOT TTF_FontHasGlyph(FEmojiFont, Base) then Exit;
+    if NOT Assigned(FEmojiFont) OR NOT TTF_FontHasGlyph(FEmojiFont, Base) then
+    begin
+      if Missing then Result:=TextFallback(Base);
+      Exit;
+    end;
     while AStart < AEnd do
     begin
       C:=GuiReadScalar(AText, AStart);
@@ -514,7 +566,6 @@ var
 begin
   Result:=False;
   ARuns:=nil;
-  if NOT Assigned(FEmojiFont) then Exit;
   Offset:=0;
   { Most labels need only the primary face. Avoid building a grapheme map for them. }
   while Offset < Length(AText) do
@@ -527,7 +578,7 @@ begin
     Scalar:=GuiReadScalar(AText, Offset);
     if (Scalar = $FE0F) OR (Scalar = $200D) OR (Scalar = $20E3) OR
       (GuiEmojiPresentation(Scalar) = gepEmoji) OR
-      (NOT TTF_FontHasGlyph(FFont, Scalar) AND TTF_FontHasGlyph(FEmojiFont, Scalar)) then
+      NOT TTF_FontHasGlyph(FFont, Scalar) then
     begin
       Result:=True;
       Break;
@@ -536,15 +587,15 @@ begin
   if NOT Result then Exit;
   Result:=False;
 
-  { Keep primary text together for kerning. Each fallback grapheme is shaped
-    as a unit so joined emoji stay intact and adjacent icons can align independently. }
+  { Keep adjacent text of the same face together for shaping and kerning.
+    Each complete emoji aligns independently. }
   Stops:=GuiGraphemeBoundaries(AText);
   SetLength(ARuns, Length(Stops) - 1);
   Used:=0;
   for I:=0 to High(Stops) - 1 do
   begin
     Face:=GraphemeFont(Stops[I], Stops[I + 1]);
-    if Face = FEmojiFont then Result:=True;
+    if Face <> FFont then Result:=True;
     if (Used = 0) OR (Face = FEmojiFont) OR (ARuns[Used - 1].FFont <> Face) then
     begin
       ARuns[Used].FFont:=Face;
@@ -555,7 +606,8 @@ begin
   end;
   if NOT Result then Exit;
   SetLength(ARuns, Used);
-  Scale:=FSpec.PointSize / Max(1, TTF_GetFontHeight(FEmojiFont));
+  Scale:=1;
+  if FBitmapEmoji then Scale:=FSpec.PointSize / Max(1, TTF_GetFontHeight(FEmojiFont));
   ASize:=GuiSize(0, TTF_GetFontHeight(FFont));
   for I:=0 to High(ARuns) do
   begin
@@ -586,7 +638,7 @@ var
   Glyphs, Composite: PSDL_Surface;
   Dest: TSDL_Rect;
 begin
-  if NOT LayoutEmojiRuns(AText, Runs, Size) then
+  if NOT LayoutFontRuns(AText, Runs, Size) then
   begin
     Bytes:=UTF8String(AText);
     Exit(TTF_RenderText_Blended(FFont, PAnsiChar(Bytes), Length(Bytes), AColor));
@@ -605,7 +657,10 @@ begin
       if NOT Assigned(Glyphs) then Exit;
       try
         Dest.y:=0;
-        if Runs[I].FFont = FEmojiFont then Dest.y:=EmojiTop(Glyphs, Runs[I].FHeight, Composite.h, AColor.a);
+        if Runs[I].FFont = FEmojiFont then
+          Dest.y:=EmojiTop(Glyphs, Runs[I].FHeight, Composite.h, AColor.a)
+        else if Runs[I].FFont <> FFont then
+          Dest.y:=EnsureRange(TTF_GetFontAscent(FFont) - TTF_GetFontAscent(Runs[I].FFont), 0, Composite.h - Runs[I].FHeight);
         Dest.w:=Runs[I].FWidth;
         Dest.h:=Runs[I].FHeight;
         SDL_SetSurfaceBlendMode(Glyphs, SDL_BLENDMODE_NONE);
@@ -634,7 +689,7 @@ begin
   if (AText = '') OR (NOT Assigned(FFont)) then
     Exit;
 
-  if LayoutEmojiRuns(AText, Runs, Result) then Exit;
+  if LayoutFontRuns(AText, Runs, Result) then Exit;
   Text:=UTF8String(AText);
   Width:=0;
   Height:=0;

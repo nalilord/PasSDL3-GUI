@@ -5203,6 +5203,35 @@ begin
   end;
 end;
 
+{$IFDEF MSWINDOWS}
+procedure TestTextFallback(AFont, AMemoryFont: TGuiSDLTTFFontRenderer);
+  procedure CompareFace(const AFile, AText: String; AScalar: Cardinal);
+  var
+    Path, Bytes: UTF8String;
+    Face: PTTF_Font;
+    W, H: Integer;
+  begin
+    if TTF_FontHasGlyph(AFont.Font, AScalar) then Exit;
+    Path:=UTF8String(GetEnvironmentVariable('WINDIR') + '\Fonts\' + AFile);
+    Face:=TTF_OpenFont(PAnsiChar(Path), AFont.Spec.PointSize);
+    if NOT Assigned(Face) then Exit;
+    try
+      if NOT TTF_FontHasGlyph(Face, AScalar) then Exit;
+      Bytes:=UTF8String(AText);
+      Check(TTF_GetStringSize(Face, PAnsiChar(Bytes), Length(Bytes), @W, @H), 'Measure fallback ' + AFile);
+      Check((AFont.MeasureText(AText).Width = W) AND (AMemoryFont.MeasureText(AText).Width = W),
+        'File and memory fonts measure the resolved text run from ' + AFile);
+    finally
+      TTF_CloseFont(Face);
+    end;
+  end;
+
+begin
+  CompareFace('seguisym.ttf', #$D835#$DDD4#$D835#$DDD5#$D835#$DDD6, $1D5D4);
+  CompareFace('msyh.ttc', #$FF21#$FF22#$FF23#$65E5, $FF21);
+end;
+{$ENDIF}
+
 procedure TestFontCache(ARenderer: PSDL_Renderer; AFont: TGuiSDLTTFFontRenderer);
 var
   Surface: PSDL_Surface;
@@ -5637,6 +5666,7 @@ begin
     FontBytes:=nil;
     Check(MemoryFont.MeasureText('embedded').Width>0,'Copied memory font survives source release');
     TestEmojiFallback(Renderer, Font, MemoryFont);
+    {$IFDEF MSWINDOWS}TestTextFallback(Font, MemoryFont);{$ENDIF}
     MemoryFont.Free;
     MemoryFont:=nil;
     FillChar(InvalidFontData,SizeOf(InvalidFontData),0);
