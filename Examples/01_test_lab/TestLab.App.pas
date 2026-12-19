@@ -782,9 +782,10 @@ var
   I: Integer;
 begin
   P:=MakePage(2, 'Lists, trees, headers, and popups',
-    'Drag rows in the first list to reorder. Scroll with wheel / keyboard. Open a popup across another control.', 1600);
+    'Press F2 to rename a selected item. Enter saves, Escape cancels. Drag rows in the first list to reorder.', 1600);
   L:=TGuiListBox(Place(TGuiListBox, P, 'ListBox / 20 items', 20, 102, 270, 194));
   FReorderList:=L;
+  L.Editable:=True;
   L.ReorderEnabled:=True;
   Connector:=TGuiCheckBox(Place(TGuiCheckBox, P, 'Show drag connector', 20, 299, 270, 30));
   Connector.OnChange:=ReorderConnectorChanged;
@@ -811,6 +812,7 @@ begin
   C.AddItem(String(UTF8Encode(UnicodeString(#$D83C#$DFAE + ' Gamepad'))));
   LabelAt(P, 'Headers: click to sort, drag dividers to resize. Ctrl/Shift selects rows.', 330, 228, 600);
   T:=TGuiTreeView(Place(TGuiTreeView, P, 'Tree', 20, 334, 300, 300));
+  T.Editable:=True;
   T.OnSelect:=Changed;
   for I:=0 to 7 do
   begin
@@ -845,11 +847,13 @@ begin
   Item.SwatchColor:=GuiColor(220, 160, 80);
   Item.Icon:=FResources.ImageDrawable('atlas');
   Radio:=TGuiRadioGroup(Place(TGuiRadioGroup,P,'Radio options',650,668,284,142));
+  Radio.Editable:=True;
   for I:=0 to 11 do Radio.AddItem('Delivery option '+IntToStr(I+1));
   Radio.ItemIndex:=1;
   Radio.OnChange:=Changed;
   Radio.Hint:='Full-row exclusive options; arrows, Home/End, PageUp/PageDown, and wheel.';
   Checks:=TGuiCheckListBox(Place(TGuiCheckListBox,P,'Checklist / mixed and disabled rows',20,866,440,190));
+  Checks.Editable:=True;
   for I:=0 to 19 do Checks.AddItem('Feature '+IntToStr(I+1));
   Checks.Items[0]:='Enabled feature';
   Checks.Items[1]:='Partially enabled feature';
@@ -864,6 +868,7 @@ begin
   Checks.OnCheck:=ItemChecked;
   Checks.Hint:='Click a row or press Space/Enter to cycle its check state; arrows only select. Scroll to check more rows.';
   Switches:=TGuiSwitchListBox(Place(TGuiSwitchListBox,P,'Switch list / click or drag indicators',500,866,434,190));
+  Switches.Editable:=True;
   for I:=0 to 19 do Switches.AddItem('Setting '+IntToStr(I+1));
   Switches.Items[0]:='Notifications';
   Switches.Items[1]:='Background updates';
@@ -1059,7 +1064,7 @@ begin
   Spin.Value:=50;
   Spin.OnChange:=Changed;
   Spin.OnValueModified:=SpinValueModified;
-  Spin.Hint:='Noneditable and AutoRepeat=False: one step per click, with ordinary keyboard/wheel stepping.';
+  Spin.Hint:='One step per click. Focus this field to step with the arrow keys or mouse wheel.';
   LabelAt(P,'Wrapping 0..9',760,1160,180);
   Spin:=TGuiSpinEdit(Place(TGuiSpinEdit,P,'Wrapping digits',760,1200,180,38));
   Spin.MaxValue:=9;
@@ -2691,12 +2696,12 @@ begin
         finally
           C.Free;
         end;
-        C:=Loader.LoadFromString('<imagelistbox items="Logo|Camera" itemHeight="34" selectedIndex="1">' +
+        C:=Loader.LoadFromString('<imagelistbox editable="true" items="Logo|Camera" itemHeight="34" selectedIndex="1">' +
           '<column kind="visibility" width="22"/><column kind="image" width="50"/><column kind="text"/><column kind="badge" width="38"/></imagelistbox>');
         try
           Check((C IS TGuiImageListBox) AND (TGuiImageListBox(C).Columns.Count = 4) AND (TGuiImageListBox(C).Columns[0].Clickable) AND
             (TGuiImageListBox(C).Columns[1].Kind = gicImage) AND (TGuiImageListBox(C).Columns[2].Width = 0) AND
-            (TGuiImageListBox(C).SelectedIndex = 1), 'XML creates an image list with ordered columns and rows');
+            (TGuiImageListBox(C).SelectedIndex = 1) AND TGuiImageListBox(C).Editable, 'XML creates an editable image list with ordered columns and rows');
         finally
           C.Free;
         end;
@@ -3568,7 +3573,7 @@ var
     TitleIndex: Integer;
     R: TGuiRect;
     E: TGuiEvent;
-    OldCaption: String;
+    OldCaption, OldName: String;
     OldColor: TGuiColor;
     StartX: TGuiFloat;
 
@@ -3607,6 +3612,25 @@ var
     FHost.Context.UpdateLayout;
     Check(Inspector.Visible AND (X.Value = StartX) AND (CaptionEdit.Text = OldCaption) AND NOT Fit.Parent.Visible,
       'The title inspector shows the selected layer and hides image properties');
+    OldName:=Layers.Items[TitleIndex];
+    FHost.Context.SetFocus(Layers);
+    E:=Default(TGuiEvent);
+    E.Kind:=gekKeyDown;
+    E.KeyCode:=$4000003B;
+    FHost.Context.ProcessEvent(E);
+    if CaptureDir <> '' then CaptureFrame(Format('rename-layer-theme-%d', [J]));
+    Check(Layers.Editing AND Layers.Editor.Focused AND (Layers.Editor.SelectedText = OldName), 'F2 selects the layer name');
+    if Layers.Editing then
+    begin
+      Layers.Editor.Text:='Renamed title';
+      E.Handled:=False;
+      E.KeyCode:=13;
+      FHost.Context.ProcessEvent(E);
+      Check((Designer.Model.FindElement(TitleID).Name = 'Renamed title') AND (Layers.Items[TitleIndex] = 'Renamed title') AND
+        (Designer.Model.FindElement(TitleID).Caption = OldCaption), 'Renaming changes only the layer name');
+      Designer.Undo;
+      Check((Layers.Items[TitleIndex] = OldName) AND (CaptionEdit.Text = OldCaption), 'Undo restores the layer name');
+    end;
     R:=X.AbsoluteBounds;
     DragField(R);
     Check((Designer.Model.FindElement(TitleID).Bounds.Left = StartX + 16) AND Designer.CanUndo, 'Numeric drag updates the designer layer live');
@@ -3772,6 +3796,22 @@ var
     List:=FGallery.Thumbnails;
     Delay:=Search.SearchDelay;
     Search.SearchDelay:=60000;
+    Check(List.BeginEdit(5), 'A gallery caption opens for editing');
+    if List.Editing then
+    begin
+      if CaptureDir <> '' then CaptureFrame(Format('rename-still-theme-%d', [J]));
+      List.Editor.Text:='Sea light';
+      List.CommitEdit;
+      FGallery.Collections.SelectedIndex:=2;
+      Check((List[1].Caption = 'Sea light') AND (Search.Suggestions[1] = 'Sea light'), 'Renamed still follows its collection');
+      if List.BeginEdit(1) then
+      begin
+        List.Editor.Text:='Lighthouse';
+        List.CommitEdit;
+      end;
+      FGallery.Collections.SelectedIndex:=0;
+      List.SelectedIndex:=5;
+    end;
     R:=Search.AbsoluteBounds;
     ClickAt(R.Left + 42, R.Top + 12);
     E:=Default(TGuiEvent);

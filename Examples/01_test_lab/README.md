@@ -221,6 +221,13 @@ now enforces the same exclusivity as clicking, and `OnChange` logs transitions.
 
 ### Lists and scene selection
 
+Select a row in **Lists & selection** and press **F2**. Type a name and press
+**Enter** to save or **Escape** to cancel. Try a switch or check list and
+verify that the toggle keeps its state. In **Composition designer**, rename
+the unlocked **Title** layer and try **Undo**. The text on the canvas stays
+the same. In **Thumbnail gallery**, rename a still and switch collections.
+Only the display name changes, and the original image file stays untouched.
+
 On **Lists & selection**, drag a row in the first list. Release at the marker
 to insert it, or hold near an edge to scroll. Toggle **Show drag connector** below
 the list to compare the two marker styles. **Composition designer** uses the
@@ -552,6 +559,8 @@ and the scrolled alignment samples.
 `scroll-area-theme-N.bmp` additionally captures the lower nested-scroll-area samples.
 `scrollbar-comparison-theme-N.bmp` captures the equal-height comparison row.
 `timeline-bottom-theme-N.bmp` shows the last track with both scrollbars visible.
+`rename-layer-theme-N.bmp` and `rename-still-theme-N.bmp` show the in-place
+caption editor in the layer list and thumbnail gallery.
 `devtools-theme-N.bmp` captures the selected label and live theme preview.
 `docking-theme-N.bmp` captures the audio workspace after a preset switch.
 `menus-theme-N.bmp` captures an open menu and submenu. On Tabs & menus, open

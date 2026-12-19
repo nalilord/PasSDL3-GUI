@@ -2815,6 +2815,48 @@ dragged row and link its centre to the marker. Allow 16 logical pixels to the
 right of the list for the connector. Delphi XML supports `reorderEnabled="true"`
 and `showReorderConnector="true"`.
 
+### Renaming list items
+
+Set `Editable` to enable **F2** on a selected item. Editing is off by default.
+The same option is available as `editable="true"` in Delphi XML.
+
+On a list box, check list, switch list or radio group, the editor changes
+only `Items[Index]`. An image list box places it over the first `gicText`
+column, or over the row name if there are no columns. A tree edits the
+visible node's `Text`. A thumbnail list edits the item's `Caption` in either
+layout. Objects, check states, images, badges and subtitles stay intact.
+
+![Renaming Title in the Studio layer list](images/rename-layer-studio.png)
+
+The editor selects the whole caption. **Enter** or moving focus away saves
+the draft. **Escape** discards it. A Rename command can use the same editor
+as F2.
+
+```pascal
+Layers.Editable:=True;
+Layers.OnRename:=LayerRenamed;
+
+// In the Rename command handler
+Layers.BeginEdit;
+```
+
+`BeginEdit(Index)` selects and reveals a specific item. Both overloads return
+whether the editor opened. Use `Editing`, `EditingIndex`, `CommitEdit` and
+`CancelEdit` to manage the session. The list creates its child `Editor` on
+demand. Removing the row or scrolling its caption out of view cancels the draft.
+Virtual rows and sorted string lists are read-only.
+
+* Return false from `OnCanRename(Sender, Index)` to protect individual rows.
+* Return false from `OnValidateRename(Sender, Index, Caption)` to reject a
+  draft. Enter keeps it selected for correction. Leaving the field discards it.
+* `OnRename(Sender, Index, OldCaption, NewCaption)` runs once after a change.
+  Use it to update the backing model. The [designer example](../Examples/01_test_lab/TestLab.Designer.pas)
+  calls `RenameElement` so Undo restores the previous layer name while the
+  canvas caption stays unchanged.
+
+When selection uses captions as keys, the selected key and anchor follow the
+rename. Use `OnItemKey` to supply stable IDs if captions can repeat.
+
 ### Image list boxes
 
 `TGuiImageListBox` is a headerless list with configurable columns. Add any

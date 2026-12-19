@@ -33,6 +33,9 @@ type
     procedure Command(Sender: TGuiControl);
     procedure Changed(Sender: TGuiControl);
     procedure LayerCell(Sender: TGuiControl; ARow: Integer; AColumn: TGuiImageListColumn; var ACell: TGuiImageListCell);
+    function CanRenameLayer(Sender: TGuiControl; AIndex: Integer): Boolean;
+    function ValidateLayerName(Sender: TGuiControl; AIndex: Integer; const ACaption: String): Boolean;
+    procedure RenameLayer(Sender: TGuiControl; AIndex: Integer; const AOldCaption, ANewCaption: String);
     procedure LayerAction(Sender: TGuiControl; ARow: Integer; AColumn: TGuiImageListColumn);
     procedure AddScene(const AName: String; APreset: Integer);
     procedure SelectScene(Sender: TGuiControl);
@@ -141,6 +144,10 @@ begin
   FLayers:=TGuiImageListBox.Create;
   FLayers.FontName:='inspector';
   FLayers.Name:='Layer list';
+  FLayers.Editable:=True;
+  FLayers.OnCanRename:=CanRenameLayer;
+  FLayers.OnValidateRename:=ValidateLayerName;
+  FLayers.OnRename:=RenameLayer;
   FLayers.Bounds:=GuiRect(672, 100, 300, 132);
   FLayers.ItemHeight:=32;
   FLayers.AddColumn(gicVisibility, 22);
@@ -166,7 +173,7 @@ begin
   FStatus.FontName:='inspector';
   Add(FStatus);
   LabelControl:=TGuiLabel.Create;
-  LabelControl.Caption:='Drag guides from rulers. Drag layer rows to reorder. Select one layer to edit its properties.';
+  LabelControl.Caption:='Drag guides from rulers. Drag layers to reorder. Press F2 to rename an unlocked layer.';
   LabelControl.FontName:='inspector';
   LabelControl.StyleClass:='Muted';
   LabelControl.Bounds:=GuiRect(4, 469, 650, 22);
@@ -510,13 +517,16 @@ begin
   for I:=0 to ASurface.Model.Count - 1 do
   begin
     Element:=ASurface.Model[I];
-    if Element.Name = 'Camera / wide' then
+    { The demo saves hints with the scene, so preview identity survives a layer rename. }
+    if (Element.Hint = 'Alpenglow') OR ((Element.Hint = '') AND (Element.Name = 'Camera / wide')) then
     begin
+      Element.Hint:='Alpenglow';
       Element.Drawable:=FResources.ImageDrawable('Alpenglow');
       if Element.Drawable.Kind = gdkNone then Element.Drawable:=FResources.ImageDrawable('scene-0');
     end
-    else if Element.Name = 'Camera / detail' then
+    else if (Element.Hint = 'Window seat') OR ((Element.Hint = '') AND (Element.Name = 'Camera / detail')) then
     begin
+      Element.Hint:='Window seat';
       Element.Drawable:=FResources.ImageDrawable('Window seat');
       if Element.Drawable.Kind = gdkNone then Element.Drawable:=FResources.ImageDrawable('scene-1');
     end;
@@ -541,6 +551,21 @@ begin
     gicBadge: ACell.Text:='#' + IntToStr(Element.ZIndex + 1);
   end;
   if AColumn.Clickable then ACell.Enabled:=NOT FDesigner.ReadOnly;
+end;
+
+function TTestLabDesigner.CanRenameLayer(Sender: TGuiControl; AIndex: Integer): Boolean;
+begin
+  Result:=NOT FDesigner.ReadOnly AND NOT FDesigner.Model[FDesigner.Model.Count - 1 - AIndex].Locked;
+end;
+
+function TTestLabDesigner.ValidateLayerName(Sender: TGuiControl; AIndex: Integer; const ACaption: String): Boolean;
+begin
+  Result:=(Trim(ACaption) <> '') AND CanRenameLayer(Sender, AIndex);
+end;
+
+procedure TTestLabDesigner.RenameLayer(Sender: TGuiControl; AIndex: Integer; const AOldCaption, ANewCaption: String);
+begin
+  FDesigner.RenameElement(FDesigner.Model[FDesigner.Model.Count - 1 - AIndex], ANewCaption);
 end;
 
 procedure TTestLabDesigner.LayerAction(Sender: TGuiControl; ARow: Integer; AColumn: TGuiImageListColumn);
@@ -620,6 +645,7 @@ begin
       begin
         FDesigner.ReadOnly:=FReadOnly.Checked;
         FLayers.ReorderEnabled:=NOT FReadOnly.Checked;
+        FLayers.Editable:=NOT FReadOnly.Checked;
       end;
     end;
     Changed(FDesigner);

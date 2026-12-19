@@ -62,6 +62,7 @@ build_and_run Tests/MediaEditorTests.dpr MediaEditorTests
 build_and_run Tests/CreativeTests.dpr CreativeTests
 build_and_run Tests/DragDropTests.dpr DragDropTests
 build_and_run Tests/ThumbnailTests.dpr ThumbnailTests
+build_and_run Tests/CaptionEditTests.dpr CaptionEditTests
 build_and_run Tests/ImagesTests.dpr ImagesTests
 build_and_run Tests/ImageCompatibilityTests.dpr ImageCompatibilityTests
 build_and_run Tests/ProgressCompatibilityTests.dpr ProgressCompatibilityTests

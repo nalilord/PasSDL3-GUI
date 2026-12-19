@@ -18,10 +18,14 @@ type
     FRevision: UInt64;
     FSearch: TGuiSearchEdit;
     FPreferred: String;
+    FNames: array of String;
+    FFirstStill: Integer;
     FEmpty: TGuiLabel;
     FSize: TGuiSlider;
     FHeading, FStatus: TGuiLabel;
     FResources: TGuiResourceCatalog;
+    function ValidateName(Sender: TGuiControl; AIndex: Integer; const ACaption: String): Boolean;
+    procedure RenameStill(Sender: TGuiControl; AIndex: Integer; const AOldCaption, ANewCaption: String);
     procedure SelectBin(Sender: TGuiControl);
     procedure FilterStills(Sender: TGuiControl);
     procedure ResizeTiles(Sender: TGuiControl);
@@ -87,8 +91,11 @@ end;
 
 constructor TTestLabGallery.CreateGallery(AResources: TGuiResourceCatalog);
 var LabelControl: TGuiLabel;
+    I: Integer;
 begin
   inherited Create;
+  SetLength(FNames, Length(STILL_NAMES));
+  for I:=0 to High(STILL_NAMES) do FNames[I]:=STILL_NAMES[I];
   FResources:=AResources;
   Bounds:=GuiRect(18, 82, 970, 506);
   LabelControl:=TGuiLabel.Create;
@@ -131,6 +138,9 @@ begin
   Add(FBins);
   FList:=TGuiThumbnailList.Create;
   FList.FontName:='inspector';
+  FList.Editable:=True;
+  FList.OnValidateRename:=ValidateName;
+  FList.OnRename:=RenameStill;
   FList.Bounds:=GuiRect(168, 34, 802, 432);
   FSelection:=TGuiSelection.Create;
   FList.Selection:=FSelection;
@@ -165,6 +175,26 @@ begin
   if FRevision <> FSelection.Revision then UpdateStatus(nil);
 end;
 
+function TTestLabGallery.ValidateName(Sender: TGuiControl; AIndex: Integer; const ACaption: String): Boolean;
+var I: Integer;
+begin
+  if Trim(ACaption) = '' then Exit(False);
+  for I:=0 to High(FNames) do
+    if SameText(FNames[I], ACaption) AND (FNames[I] <> FList[AIndex].Caption) then Exit(False);
+  Result:=True;
+end;
+
+procedure TTestLabGallery.RenameStill(Sender: TGuiControl; AIndex: Integer; const AOldCaption, ANewCaption: String);
+var I: Integer;
+begin
+  I:=FSearch.Suggestions.IndexOf(AOldCaption);
+  if I < 0 then Exit;
+  FNames[FFirstStill + I]:=ANewCaption;
+  FSearch.Suggestions[I]:=ANewCaption;
+  FPreferred:=ANewCaption;
+  FilterStills(nil);
+end;
+
 procedure TTestLabGallery.SelectBin(Sender: TGuiControl);
 var
   I, First, Last: Integer;
@@ -176,13 +206,14 @@ begin
     First:=(FBins.SelectedIndex - 1) * 4;
     Last:=First + 3;
   end;
+  FFirstStill:=First;
   FPreferred:='';
   FSelection.Clear;
   FSearch.Suggestions.BeginUpdate;
   try
     FSearch.Suggestions.Clear;
     if FBins.SelectedIndex >= 0 then
-      for I:=First to Last do FSearch.Suggestions.Add(STILL_NAMES[I]);
+      for I:=First to Last do FSearch.Suggestions.Add(FNames[I]);
   finally
     FSearch.Suggestions.EndUpdate;
   end;
@@ -203,7 +234,7 @@ begin
     begin
       Caption:=FSearch.Suggestions[I];
       if (FSearch.Text <> '') AND NOT ContainsText(Caption, FSearch.Text) then Continue;
-      Image:=FResources.ImageDrawable(Caption);
+      Image:=FResources.ImageDrawable(STILL_NAMES[FFirstStill + I]);
       if Image.Kind = gdkNone then Image:=FResources.ImageDrawable('scene-' + IntToStr(I MOD 4));
       if Caption = FPreferred then Selected:=FList.Count;
       FList.AddItem(Caption, Image);
@@ -234,7 +265,7 @@ begin
     FStatus.Caption:=Format('%s    /    %d of %d', [FList[FList.SelectedIndex].Caption, FList.SelectedIndex + 1, FList.Count])
   else FStatus.Caption:=IntToStr(FList.Count) + ' stills';
   FRevision:=FSelection.Revision;
-  FStatus.Caption:=FStatus.Caption + Format('       %d selected      Ctrl / Shift or drag to select', [FSelection.Count]);
+  FStatus.Caption:=FStatus.Caption + Format('       %d selected      Ctrl / Shift or drag to select     F2 to rename', [FSelection.Count]);
 end;
 
 end.

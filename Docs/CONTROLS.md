@@ -63,6 +63,8 @@ Choose a task to open the developer guide, a class to open its implementation or
 
 ## Lists and data
 
+See [Renaming list items](DEVELOPER_GUIDE.md#renaming-list-items) to enable F2 editing in list boxes, trees and thumbnail lists.
+
 | Task | Class and source | Test Lab |
 | --- | --- | --- |
 | [Select by key or browse virtual rows](DEVELOPER_GUIDE.md#shared-selection-and-virtual-rows) | [`TGuiListBox`](../Source/PasSDL3.GUI.Controls.Lists.pas) | [Lists & selection](../Examples/01_test_lab/TestLab.App.pas) |
