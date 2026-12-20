@@ -152,6 +152,9 @@ type
     procedure SelectAll;
     procedure LoadText(const AValue: String); virtual;
     procedure ClearUndoHistory;
+    function CanUndo: Boolean;
+    function CanRedo: Boolean;
+    function CaretAtPoint(const APoint: TGuiPoint): Integer;
     procedure CopySelectionToClipboard;
     procedure CutSelectionToClipboard;
     function InsertText(const AText: String): Boolean;
@@ -1119,10 +1122,25 @@ begin
   end;
 end;
 
+function TGuiEdit.CaretAtPoint(const APoint: TGuiPoint): Integer;
+begin
+  Result:=PointToCaretIndex(APoint);
+end;
+
+function TGuiEdit.CanUndo: Boolean;
+begin
+  Result:=NOT FReadOnly AND (FHistoryIndex > 0);
+end;
+
+function TGuiEdit.CanRedo: Boolean;
+begin
+  Result:=NOT FReadOnly AND (FHistoryIndex < High(FHistory));
+end;
+
 procedure TGuiEdit.Undo;
 begin
   CancelComposition;
-  if FReadOnly OR (FHistoryIndex <= 0) then Exit;
+  if NOT CanUndo then Exit;
   Dec(FHistoryIndex);
   FRestoringHistory:=True;
   try
@@ -1141,7 +1159,7 @@ end;
 procedure TGuiEdit.Redo;
 begin
   CancelComposition;
-  if FReadOnly OR (FHistoryIndex >= High(FHistory)) then Exit;
+  if NOT CanRedo then Exit;
   Inc(FHistoryIndex);
   FRestoringHistory:=True;
   try

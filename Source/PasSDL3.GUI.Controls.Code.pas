@@ -18,14 +18,15 @@ type
       FStart, FStop, FEndLine: Integer;
       FFolded, FOpens: Boolean;
     end;
+    TLineArray = array of TLine;
   private
     FSource: String;
     FTokens: array of TGuiCodeToken;
-    FLines: array of TLine;
+    FLines: TLineArray;
+    FKeepFolds: Boolean;
     FIndent: Integer;
     FColors: array[TGuiCodeToken] of TGuiColor;
     procedure Parse;
-    function LineAt(AOffset: Integer): Integer;
     function GetLineCount: Integer;
     procedure SetIndent(AValue: Integer);
     function GetColor(AKind: TGuiCodeToken): TGuiColor;
@@ -34,6 +35,13 @@ type
     procedure EnsureGutter;
     procedure RevealOffset(AOffset: Integer);
   protected
+    // Language-specific editors can replace the default Pascal ranges after
+    // parsing. All lines are zero based, including the last hidden line.
+    procedure UpdateFolds; virtual;
+    procedure SetFoldRange(ALine, AEndLine: Integer);
+    function FoldEndLine(ALine: Integer): Integer;
+    function LineAt(AOffset: Integer): Integer;
+    function SourceLineForRow(ARow: Integer): Integer;
     procedure FilterRows(var ARows: TGuiTextRows); override;
     procedure PaintRowText(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; const AColor: TGuiColor); override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
@@ -48,6 +56,7 @@ type
     function HandleFocusNavigation(AReverse: Boolean): Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     property LineCount: Integer read GetLineCount;
+    property KeepFoldsOnEdit: Boolean read FKeepFolds write FKeepFolds;
     property IndentSize: Integer read FIndent write SetIndent;
     property TokenColors[AKind: TGuiCodeToken]: TGuiColor read GetColor write SetColor;
   end;
@@ -110,12 +119,21 @@ end;
 
 procedure TGuiCodeEditor.Parse;
 var I, J, N, Start, L, Depth, OpenLine, Mode: Integer;
-    WordText: String;
+    WordText, Previous: String;
+    OldLines: TLineArray;
     Stack: array of Integer;
     Kind: TGuiCodeToken;
     C: Char;
 begin
   if (Length(FLines) > 0) AND (FSource = Text) then Exit;
+  if FKeepFolds then
+    for L:=0 to High(FLines) do
+      if FLines[L].FFolded then
+      begin
+        OldLines:=FLines;
+        Previous:=FSource;
+        Break;
+      end;
   FSource:=Text;
   N:=Length(FSource);
   FTokens:=nil;
@@ -213,6 +231,58 @@ begin
     for J:=Start to I - 1 do FTokens[J - 1]:=Kind;
   end;
   FLines[L].FStop:=N;
+  UpdateFolds;
+  if Length(OldLines)>0 then
+  begin
+    // Keep only ranges fully inside the unchanged prefix or suffix.
+    I:=0;
+    while (I<N) AND (I<Length(Previous)) AND (Previous[I+1]=FSource[I+1]) do Inc(I);
+    J:=0;
+    while (J<N-I) AND (J<Length(Previous)-I) AND
+      (Previous[Length(Previous)-J]=FSource[N-J]) do Inc(J);
+    for L:=0 to High(OldLines) do
+      if OldLines[L].FFolded then
+      begin
+        if OldLines[OldLines[L].FEndLine].FStop<=I then OpenLine:=L
+        else if OldLines[L].FStart>=Length(Previous)-J then
+          OpenLine:=L+Length(FLines)-Length(OldLines)
+        else Continue;
+        if (OpenLine>=0) AND (OpenLine<Length(FLines)) AND
+          (FLines[OpenLine].FEndLine-OpenLine=OldLines[L].FEndLine-L) then
+          FLines[OpenLine].FFolded:=True;
+      end;
+  end;
+end;
+
+procedure TGuiCodeEditor.UpdateFolds;
+begin
+end;
+
+procedure TGuiCodeEditor.SetFoldRange(ALine, AEndLine: Integer);
+begin
+  if (ALine < 0) OR (ALine >= Length(FLines)) then Exit;
+  FLines[ALine].FEndLine:=Min(High(FLines),Max(ALine,AEndLine));
+  FLines[ALine].FOpens:=FLines[ALine].FEndLine>ALine;
+end;
+
+function TGuiCodeEditor.FoldEndLine(ALine: Integer): Integer;
+begin
+  Result:=ALine;
+  if CanFold(ALine) then Result:=FLines[ALine].FEndLine;
+end;
+
+function TGuiCodeEditor.SourceLineForRow(ARow: Integer): Integer;
+begin
+  Parse;
+  if ARow<0 then Exit(-1);
+  Result:=0;
+  while (ARow>0) AND (Result<Length(FLines)) do
+  begin
+    if FLines[Result].FFolded then Result:=FLines[Result].FEndLine;
+    Inc(Result);
+    Dec(ARow);
+  end;
+  if Result>=Length(FLines) then Result:=-1;
 end;
 
 function TGuiCodeEditor.LineAt(AOffset: Integer): Integer;
@@ -426,14 +496,8 @@ begin
     AEvent.Handled:=True;
     Parse;
     Row:=Floor((AEvent.Position.Y - AbsoluteBounds.Top - Padding.Top + ScrollY) / Max(1, LineHeight));
-    I:=0;
-    while (Row > 0) AND (I < LineCount) do
-    begin
-      if FLines[I].FFolded then I:=FLines[I].FEndLine;
-      Inc(I);
-      Dec(Row);
-    end;
-    if (I >= LineCount) OR (Row < 0) then Exit;
+    I:=SourceLineForRow(Row);
+    if I < 0 then Exit;
     if AEvent.Position.X >= AbsoluteBounds.Left + GUTTER - 22 then ToggleFold(I)
     else SetSelection(FLines[I].FStart, FLines[I].FStop);
     Exit;

@@ -60,6 +60,13 @@ begin
     Check(Editor.VisualLineCount = 1, 'Collapse outer block');
     Editor.ToggleFold(0);
     Check(Editor.VisualLineCount = 3, 'Retain nested fold state');
+    Editor.KeepFoldsOnEdit:=True;
+    Editor.SetSelection(0,0);
+    Editor.InsertText('// heading'#10);
+    Check(Editor.IsFolded(2) AND Editor.CanUndo, 'Folds follow an unchanged block after insertion');
+    Editor.Undo;
+    Check(Editor.IsFolded(1) AND Editor.CanRedo, 'Undo restores the original fold location');
+    Editor.KeepFoldsOnEdit:=False;
     Editor.ExpandAll;
     Check(Editor.VisualLineCount = 5, 'Expand all');
     Editor.Text:='begin';
