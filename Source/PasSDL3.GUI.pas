@@ -60,6 +60,7 @@ uses
   PasSDL3.GUI.Controls.Thumbnails,
   PasSDL3.GUI.Controls.Range,
   PasSDL3.GUI.Controls.Progress,
+  PasSDL3.GUI.Controls.Animation,
   PasSDL3.GUI.Controls.Charts,
   PasSDL3.GUI.Controls.Displays,
   PasSDL3.GUI.Controls.Timeline,
@@ -295,6 +296,8 @@ type
   TGuiKnobWrapEvent = PasSDL3.GUI.Controls.Range.TGuiKnobWrapEvent;
   TGuiKnob = PasSDL3.GUI.Controls.Range.TGuiKnob;
   TGuiScrollBar = PasSDL3.GUI.Controls.Range.TGuiScrollBar;
+  TGuiVectorAnimation = PasSDL3.GUI.Controls.Animation.TGuiVectorAnimation;
+  TGuiVectorLayer = PasSDL3.GUI.Controls.Animation.TGuiVectorLayer;
   TGuiActivityIndicator = PasSDL3.GUI.Controls.Progress.TGuiActivityIndicator;
   TGuiProgressBar = PasSDL3.GUI.Controls.Progress.TGuiProgressBar;
   TGuiDialGauge = PasSDL3.GUI.Controls.Charts.TGuiDialGauge;

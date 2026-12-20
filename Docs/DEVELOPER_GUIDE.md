@@ -12,7 +12,7 @@
 | Input | [Buttons](#buttons-and-switches) · [Sliders](#sliders-and-knobs) · [Text](#text-fields) · [Numbers](#numeric-editor) · [Dates](#calendar-and-date-picker) · [Colours](#colour-picker) |
 | Content | [Selection](#shared-selection-and-virtual-rows) · [Lists](#list-boxes) · [Drag and drop](#drag-and-drop-between-controls) · [Combos](#combo-box-selection-and-navigation) · [Grid](#data-grid) · [Files](#file-browser) · [Code](#code-editor) · [Chat](#chat-box) |
 | Creative tools | [Inspector](#property-inspector) · [Designer](#composition-designer) · [Timeline](#timeline-and-track-editor) · [Keyframes](#keyframe-editor) · [Curves](#curve-editor) · [Nodes](#node-editor) · [Waveform](#waveform) |
-| Instruments | [Indicators](#indicators) · [Meters](#audio-level-meters) · [Segment displays](#segment-displays) · [LED matrix](#led-matrix) |
+| Instruments | [Indicators](#indicators) · [Vector animation](#vector-animation) · [Meters](#audio-level-meters) · [Segment displays](#segment-displays) · [LED matrix](#led-matrix) |
 
 ## Build and run
 
@@ -22,7 +22,7 @@ Linux64 use SDL3 and SDL3_ttf. The optional [XML loader](#xml-layouts) requires 
 
 `uses PasSDL3.GUI;` exposes the visual classes, context, public control enums
 and geometry, colour and style factories. The [public API test](../Tests/AllPublicApiTests.dpr)
-constructs all 121 visual classes through the facade. Import individual units
+constructs all 122 visual classes through the facade. Import individual units
 for services such as themes and font rendering.
 
 ### Basic Window
@@ -53,7 +53,7 @@ Set `PASSDL3_GUI_EMOJI_FONT` separately to choose an [emoji face](#emoji-font-fa
 
 For a comprehensive interactive gallery, build
 [`Examples/01_test_lab/TestLab.dpr`](../Examples/01_test_lab/TestLab.dpr).
-The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 29 sections, manual checklists, automated scenarios, screenshots, and reports.
+The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 30 sections, manual checklists, automated scenarios, screenshots, and reports.
 
 ```sh
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
@@ -429,6 +429,59 @@ List-based controls (`TGuiListBox`, `TGuiRadioGroup`, `TGuiCheckListBox`, and
 `TGuiSwitchListBox`) reject nonfinite `ItemHeight` values and clamp finite values
 below one to one GUI unit. Changing row height immediately reconciles scrolling
 and reveals the selection without emitting a selection-change notification.
+
+## Vector animation
+
+Try [Vector animation in Test Lab](../Examples/01_test_lab/TestLab.VectorAnimation.pas).
+The sample builds three tiles from nine polygons. Pause on a frame and
+adjust the size to inspect the edges, then play the repeating light sweep.
+
+`TGuiVectorAnimation` paints a transparent, non-interactive illustration.
+Add it to a control tree or draw it directly on a canvas during startup.
+Use `ViewBox` to define the artwork coordinates. The control fits and
+centers that box inside its padded bounds. Include room for motion in the
+view box. The illustration clips at its edges.
+
+```pascal
+Mark:=TGuiVectorAnimation.Create;
+Context.Root.Add(Mark);
+Mark.Bounds:=GuiRect(16, 16, 160, 160);
+Mark.ViewBox:=GuiRect(0, 0, 100, 100);
+Layer:=Mark.AddPolygon([GuiPoint(22, 72), GuiPoint(54, 28),
+  GuiPoint(78, 28), GuiPoint(46, 72)], GuiColor(102, 229, 206));
+Layer.EndColor:=GuiColor(85, 130, 255);
+Layer.EnterFrom(GuiPoint(-18, 22), 0, 420, 0, 0.03);
+Mark.LoopStart:=500;
+Mark.LoopDuration:=1800;
+Mark.AddLightPass(0, 900, GuiPoint(15, 85), GuiPoint(85, 15),
+  GuiPoint(1, -1), 10, 28, 0.8, GuiColor(92, 178, 255, 64), True);
+```
+
+Declare `Mark` as `TGuiVectorAnimation` and `Layer` as `TGuiVectorLayer`.
+The control owns its layers and draws them in insertion order. Each polygon
+takes 3–64 convex vertices in perimeter order. Use the same `Color` and
+`EndColor` for a solid fill. Different colors give a diagonal gradient.
+`EnterFrom` takes the initial offset, delay and duration in milliseconds,
+then the initial opacity and overshoot fraction. Both fractions use 0–1.
+
+`AddLightPass` takes a start time and duration in milliseconds, two positions
+for the moving center, a nonzero vector perpendicular to the highlight band,
+the band's half-width, glow radius, strength, glow color and a repeat flag.
+The band brightens the polygons. The glow uses the supplied alpha behind them.
+Repeating passes start relative to `LoopStart` and wrap every `LoopDuration`
+milliseconds. A zero period disables repeating passes. The entrance plays once.
+
+Playback starts on the first paint. Set `Playing` to pause or resume,
+assign `Position` to seek in milliseconds, or call `Restart` to replay.
+Keep rendering frames while the animation is visible. `PaintAt(Canvas, Bounds, TimeMS)`
+renders an explicit time independently of playback, useful when synchronizing
+to an existing startup clock. `ClearLayers` removes the polygons and light passes.
+
+The control rasterizes at the canvas output scale using eight subpixel rows
+per pixel. A reusable SDL texture holds the current frame. The working image
+is limited to 4,096 pixels per side and roughly four megapixels. For simple
+SVG artwork, translate the polygon coordinates into `GuiPoint` calls and
+use the original view box. The control does not parse SVG files at runtime.
 
 ## Indicators
 

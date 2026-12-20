@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Control index](CONTROLS.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Run Test Lab](../Examples/01_test_lab/README.md#start-it)
 
-Explore all 29 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
+Explore all 30 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
 The captions suggest an interaction to try in the running example.
 
 [Design](#design-and-animation) · [Audio](#audio-and-displays) · [Editing](#browsing-and-editing) · [Controls](#application-controls) · [Diagnostics](#diagnostics) · [Standalone examples](#standalone-examples)
@@ -140,6 +140,12 @@ same SDL renderer and controls as the interactive application.
 [![Test Lab light theme with title bar, style previews and preview width slider](images/test-lab-ribbon-light.png)](images/test-lab-ribbon-light.png)
 
 Drag the width slider and try selecting a style in a collapsed group. Caption buttons report their commands in the preview.
+
+### [Vector animation](../Examples/01_test_lab/TestLab.VectorAnimation.pas)
+
+[![Three stacked tiles with a diagonal highlight and playback controls](images/test-lab-vector-animation.png)](images/test-lab-vector-animation.png)
+
+Scrub the entrance, resize a paused frame or switch between three palettes.
 
 ## Standalone examples
 

@@ -14,10 +14,10 @@ uses
   PasSDL3.GUI.Theme, PasSDL3.GUI.Theme.Files, PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Clipboard.SDL3, TestLab.Mixer, TestLab.Timeline, TestLab.Designer, TestLab.Displays, TestLab.Gallery, TestLab.Curves,
   TestLab.Nodes, TestLab.Desktop, TestLab.Editors, TestLab.Creative, TestLab.Chat, TestLab.Transform, TestLab.Docking, TestLab.DevTools, TestLab.Plots,
-  TestLab.Console, TestLab.Textures, TestLab.Prompts, TestLab.Feedback, TestLab.Ribbon;
+  TestLab.Console, TestLab.Textures, TestLab.Prompts, TestLab.Feedback, TestLab.Ribbon, TestLab.VectorAnimation;
 
 const
-  LAB_PAGE_COUNT = 29;
+  LAB_PAGE_COUNT = 30;
 
 type
   TLabControlClass = class of TGuiControl;
@@ -36,6 +36,7 @@ type
     FTextureDemo: TTextureDemo;
     FConsoleDemo: TConsoleDemo;
     FPlots: TPlotDemo;
+    FVectorDemo: TVectorDemo;
     FAxes: TAxisDemo;
     FWorkspace: TWorkspaceDemo;
     FInspectorDemo: TInspectorDemo;
@@ -225,7 +226,8 @@ const
     'Layout & scrolling', 'Tabs & menus', 'Dialogs & layers', 'Rendering & themes',
     'Lifetime & stress', 'Checks & reports', 'Studio inspector', 'VU meters & mixer', 'Timeline editor', 'Composition designer',
     'Segment displays', 'Thumbnail gallery', 'Curve editor', 'Node editor', 'Data grid', 'Commands & tags', 'File browser',
-    'Date, time & fonts', 'Text & code', 'Keyframes', 'Waveform & pan', 'Colour & position', 'Chat & emoji', 'LED matrix', 'Desktop ribbon');
+    'Date, time & fonts', 'Text & code', 'Keyframes', 'Waveform & pan', 'Colour & position', 'Chat & emoji', 'LED matrix', 'Desktop ribbon',
+    'Vector animation');
   EXPECTED_CLASSES = 'TGuiControl,TGuiContainer,TGuiLayerControl,TGuiPanel,TGuiFrame,TGuiStackPanel,TGuiGridPanel,' +
     'TGuiScrollBox,TGuiLabel,TGuiLinkLabel,TGuiImage,TGuiIcon,TGuiValueLabel,TGuiEdit,TGuiMemo,TGuiListBox,TGuiImageListBox,TGuiThumbnailList,' +
     'TGuiTreeView,TGuiHeaderControl,TGuiListView,TGuiItemTemplate,TGuiButton,TGuiToggleButton,TGuiCheckBox,' +
@@ -236,7 +238,7 @@ const
     'TGuiMenuBar,TGuiPopupMenu,TGuiActivityIndicator,TGuiToggleSwitch,TGuiPageIndicator,TGuiSpeedButton,TGuiSegmentedButton,' +
     'TGuiTabButton,TGuiRadioGroup,TGuiRoundButton,TGuiKnob,TGuiCheckListBox,TGuiSwitchListBox,TGuiDelayButton,' +
     'TGuiColorPicker,TGuiPropertyInspector,TGuiRangeSlider,TGuiWheelPicker,TGuiTimeline,TGuiDesignerSurface,' +
-    'TGuiVectorEdit,TGuiTransformEdit,TGuiAngleEdit,' +
+    'TGuiVectorEdit,TGuiTransformEdit,TGuiAngleEdit,TGuiVectorAnimation,' +
     'TGuiPlot,TGuiHistogram,TGuiSparkline,' +
     'TGuiConsole,TGuiLogView,' +
     'TGuiTextureViewer,' +
@@ -566,6 +568,9 @@ begin
   MakePage(28, 'Desktop ribbon',
     'Change the preview width, try Alt and H or switch modes. Caption buttons report their commands without changing the window.',
     610).Add(TTestLabRibbon.Create);
+  FVectorDemo:=TVectorDemo.Create;
+  MakePage(29, 'Vector animation',
+    'Replay the entrance, switch palettes or jump to a frame. Only the light sweep repeats after the tiles settle.', 610).Add(FVectorDemo);
 end;
 
 procedure TTestLab.BuildButtons;
@@ -1746,6 +1751,7 @@ begin
   FCurrentPage:=AIndex;
   if AIndex <> 8 then FInspectorDemo.Activate(False);
   if AIndex = 27 then FMatrixDemo.RestartTicker;
+  if AIndex = 29 then FVectorDemo.Restart;
   FNavigation.SelectedIndex:=AIndex;
   Lines:=PAGE_NAMES[AIndex] + '     /     ' + FManual[AIndex] + #10;
   case AIndex of
@@ -1790,6 +1796,7 @@ begin
     22: Lines:=Lines + 'Select spans' + #10 + 'Follow link' + #10 + 'Fold a block' + #10 + 'Indent lines';
     23: Lines:=Lines + 'Drag diamonds' + #10 + 'Scrub timeline' + #10 + 'Change interpolation' + #10 + 'Move curve point';
     24: Lines:=Lines + 'Seek / select' + #10 + 'Add markers' + #10 + 'Zoom / pan' + #10 + 'Centre balance';
+    29: Lines:=Lines + 'Replay / pause' + #10 + 'Scrub and resume' + #10 + 'Change palette and size' + #10 + 'Toggle light sweep';
     28: Lines:=Lines + 'Drag width slider' + #10 + 'Try all three modes' + #10 + 'Save and revert' + #10 + 'Alt, H, 1, Enter';
     27: Lines:=Lines + 'Edit the sign' + #10 + 'Change shape and glow' + #10 + 'Scroll a long message' + #10 + 'Test every LED';
     26: Lines:=Lines + 'Send / Enter' + #10 + 'Insert emoji' + #10 + 'Select / copy' + #10 + 'Scroll up / simulate reply';
@@ -3130,6 +3137,7 @@ procedure TTestLab.Render;
 var Started: UInt64;
 begin
   if FCurrentPage = 10 then FTransform.UpdateCommands;
+  if FCurrentPage = 29 then FVectorDemo.Sync;
   FHost.Profiling:=FCurrentPage = 8;
   if FHost.Profiling then FInspectorDemo.Activate(FPages[8].ScrollY + FPages[8].Bounds.Height > FInspectorDemo.Bounds.Top);
   Started:=SDL_GetPerformanceCounter;
@@ -3217,6 +3225,55 @@ var
     FHost.ProcessEvent(ClickEvent);
     ClickEvent.type_:=SDL_EVENT_MOUSE_BUTTON_UP;
     FHost.ProcessEvent(ClickEvent);
+  end;
+  procedure CheckVectorAnimation;
+  var
+    R: TGuiRect;
+    V: TGuiVectorAnimation;
+    Input: TGuiEvent;
+    procedure Press(C: TGuiControl; Fraction: Single = 0.5);
+    begin
+      R:=C.AbsoluteBounds;
+      ClickAt(R.Left + R.Width * Fraction, R.Top + R.Height / 2);
+    end;
+  begin
+    V:=FVectorDemo.Mark;
+    Press(FVectorDemo.PlayButton);
+    Check(NOT V.Playing, 'Pause the vector entrance');
+    R:=FVectorDemo.Timeline.AbsoluteBounds;
+    Input:=Default(TGuiEvent);
+    Input.Kind:=gekMouseDown;
+    Input.Button:=gmbLeft;
+    Input.Position:=GuiPoint(R.Left + R.Width * 0.2, R.Top + R.Height / 2);
+    FHost.Context.ProcessEvent(Input);
+    Render;
+    Input.Handled:=False;
+    Input.Kind:=gekMouseMove;
+    Input.Position:=GuiPoint(R.Left + R.Width * 0.55, R.Top + R.Height / 2);
+    FHost.Context.ProcessEvent(Input);
+    Render;
+    Check((FHost.Context.CapturedControl = FVectorDemo.Timeline) AND (V.Position > 1500), 'Scrub continuously across repaint');
+    Input.Handled:=False;
+    Input.Kind:=gekMouseUp;
+    FHost.Context.ProcessEvent(Input);
+    Check(NOT V.Playing AND (V.Position > 1500) AND (V.Position < 1800), 'Seek into the vector light sweep');
+    Press(FVectorDemo.SizeSlider, 0.3);
+    Check(V.Bounds.Width < 200, 'Resize the paused vector artwork');
+    Press(FVectorDemo.Palette, 0.86);
+    Check((FVectorDemo.Palette.SelectedIndex = 2) AND NOT V.Playing AND (V.Position > 1500), 'Recolour without resetting playback');
+    Press(FVectorDemo.RepeatLight, 0.06);
+    Check((V.LoopDuration = 0) AND NOT FVectorDemo.SweepButton.Enabled, 'Disable the repeating light pass');
+    Press(FVectorDemo.RepeatLight, 0.06);
+    Press(FVectorDemo.Palette, 0.14);
+    FVectorDemo.SizeSlider.Value:=78;
+    Press(FVectorDemo.PlayButton);
+    Check(V.Playing AND (V.Position > 1500) AND (V.LoopDuration > 0), 'Resume from the scrubbed frame');
+    Press(FVectorDemo.ReplayButton);
+    Check(V.Playing AND (V.Position = 0), 'Restart the entrance from the first frame');
+    Press(FVectorDemo.SweepButton);
+    Check(NOT V.Playing AND (V.Position = 1650), 'Jump to the light sweep bookmark');
+    FHost.Context.CancelInput;
+    Render;
   end;
   procedure CheckChat;
   var
@@ -4188,6 +4245,7 @@ begin
         if I = 24 then CheckAudio;
         if I = 25 then CheckGrading;
         if I = 26 then CheckChat;
+        if I = 29 then CheckVectorAnimation;
         if I = 3 then
         begin
           FPages[3].ScrollY:=FPages[3].MaxScrollY;

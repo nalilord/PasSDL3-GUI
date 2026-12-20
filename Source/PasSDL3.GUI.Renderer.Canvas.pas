@@ -49,6 +49,7 @@ type
     constructor Create(ACanvas: TGuiCanvas);
     destructor Destroy; override;
     procedure Draw(const ADest: TGuiRect); virtual; abstract;
+    function UpdatePixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): Boolean; virtual;
     property Canvas: TGuiCanvas read FCanvas;
   end;
 
@@ -67,6 +68,7 @@ type
     procedure DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); virtual;
   public
     destructor Destroy; override;
+    function OutputScale: TGuiSize; virtual;
     function ReadTexture(ATexture: TGuiTexture; out AWidth, AHeight: Integer; out APixels: TGuiPixels): Boolean; virtual;
     function UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage; virtual;
     property FrameStats: TGuiFrameStats read FFrameStats write FFrameStats;
@@ -116,6 +118,16 @@ begin
   FNext:=ACanvas.FUploads;
   if Assigned(FNext) then FNext.FPrevious:=Self;
   ACanvas.FUploads:=Self;
+end;
+
+function TGuiPixelImage.UpdatePixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): Boolean;
+begin
+  Result:=False;
+end;
+
+function TGuiCanvas.OutputScale: TGuiSize;
+begin
+  Result:=GuiSize(1, 1);
 end;
 
 destructor TGuiPixelImage.Destroy;

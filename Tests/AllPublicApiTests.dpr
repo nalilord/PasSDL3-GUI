@@ -18,7 +18,7 @@ type
   end;
 
 const
-  CONTROL_CLASSES: array[0..120] of TGuiControlClass = (
+  CONTROL_CLASSES: array[0..121] of TGuiControlClass = (
     TGuiControl,
     TGuiContainer,
     TGuiPanel,
@@ -104,6 +104,7 @@ const
     TGuiKnob,
     TGuiScrollBar,
     TGuiActivityIndicator,
+    TGuiVectorAnimation,
     TGuiProgressBar,
     TGuiDialGauge,
     TGuiVUMeter,

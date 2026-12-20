@@ -31,6 +31,7 @@ type
     procedure DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); override;
   public
     constructor Create(ARenderer: PSDL_Renderer);
+    function OutputScale: TGuiSize; override;
     function ReadTexture(ATexture: TGuiTexture; out AWidth, AHeight: Integer; out APixels: TGuiPixels): Boolean; override;
     function UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage; override;
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); override;
@@ -72,6 +73,7 @@ type
     procedure ReleaseTexture; override;
   public
     procedure Draw(const ADest: TGuiRect); override;
+    function UpdatePixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): Boolean; override;
   end;
 
 procedure TSDLPixelImage.ReleaseTexture;
@@ -83,6 +85,14 @@ end;
 procedure TSDLPixelImage.Draw(const ADest: TGuiRect);
 begin
   if Assigned(Canvas) then Canvas.DrawImage(FTexture, ADest);
+end;
+
+function TSDLPixelImage.UpdatePixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): Boolean;
+var W, H: Single;
+begin
+  Result:=Assigned(FTexture) AND (AWidth > 0) AND (AHeight > 0) AND (AWidth <= High(Integer) DIV 4) AND
+    (Int64(AWidth) * AHeight = Length(APixels)) AND SDL_GetTextureSize(FTexture, @W, @H) AND
+    (W = AWidth) AND (H = AHeight) AND SDL_UpdateTexture(FTexture, nil, @APixels[0], AWidth * 4);
 end;
 
 function TGuiSDL3Canvas.UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage;
@@ -489,30 +499,13 @@ begin
   else if Assigned(FrameStats) then FrameStats.Submit(Started);
 end;
 
-procedure TGuiSDL3Canvas.FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor);
-const
-  FRINGE = 1.0;
+function TGuiSDL3Canvas.OutputScale: TGuiSize;
 var
-  Started: UInt64;
-  Vertices: array[0..127] of TSDL_Vertex;
-    Indices: array[0..569] of Integer;
-    Normals: array[0..63] of TGuiPoint;
-    Points: array[0..63] of TGuiPoint;
-    I, J, Previous, Count, IndexCount, LogicalWidth, LogicalHeight: Integer;
-    ScaleX, ScaleY: Single;
-    Area, DX, DY, EdgeLength, Denominator, OffsetX, OffsetY, OffsetLength: Double;
-    OriginX, OriginY: Double;
-    Presentation: TSDL_RendererLogicalPresentation;
-    PresentationRect: TSDL_FRect;
+  ScaleX, ScaleY: Single;
+  LogicalWidth, LogicalHeight: Integer;
+  Presentation: TSDL_RendererLogicalPresentation;
+  PresentationRect: TSDL_FRect;
 begin
-  if (Length(APoints) < 3) OR (AColor.A = 0) then Exit;
-  Count:=Length(APoints);
-  if Count > Length(Normals) then raise EArgumentException.Create('Convex polygon supports up to 64 points');
-  for I:=0 to High(APoints) do
-  begin
-    if IsNan(APoints[I].X) OR IsNan(APoints[I].Y) OR IsInfinite(APoints[I].X) OR IsInfinite(APoints[I].Y) then
-      raise EArgumentException.Create('Polygon coordinates must be finite');
-  end;
   ScaleX:=1;
   ScaleY:=1;
   SDL_GetRenderScale(FRenderer, @ScaleX, @ScaleY);
@@ -523,6 +516,35 @@ begin
     ScaleX:=ScaleX * PresentationRect.w / LogicalWidth;
     ScaleY:=ScaleY * PresentationRect.h / LogicalHeight;
   end;
+  Result:=GuiSize(ScaleX, ScaleY);
+end;
+
+procedure TGuiSDL3Canvas.FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor);
+const
+  FRINGE = 1.0;
+var
+  Started: UInt64;
+  Vertices: array[0..127] of TSDL_Vertex;
+    Indices: array[0..569] of Integer;
+    Normals: array[0..63] of TGuiPoint;
+    Points: array[0..63] of TGuiPoint;
+    I, J, Previous, Count, IndexCount: Integer;
+    ScaleX, ScaleY: Single;
+    Area, DX, DY, EdgeLength, Denominator, OffsetX, OffsetY, OffsetLength: Double;
+    OriginX, OriginY: Double;
+    Scale: TGuiSize;
+begin
+  if (Length(APoints) < 3) OR (AColor.A = 0) then Exit;
+  Count:=Length(APoints);
+  if Count > Length(Normals) then raise EArgumentException.Create('Convex polygon supports up to 64 points');
+  for I:=0 to High(APoints) do
+  begin
+    if IsNan(APoints[I].X) OR IsNan(APoints[I].Y) OR IsInfinite(APoints[I].X) OR IsInfinite(APoints[I].Y) then
+      raise EArgumentException.Create('Polygon coordinates must be finite');
+  end;
+  Scale:=OutputScale;
+  ScaleX:=Scale.Width;
+  ScaleY:=Scale.Height;
   if (ScaleX <= 0) OR (ScaleY <= 0) then Exit;
   Area:=0;
   OriginX:=APoints[0].X;

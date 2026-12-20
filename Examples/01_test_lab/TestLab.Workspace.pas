@@ -189,6 +189,16 @@ begin
       Line(13, 7, 7, 13);
       Line(7, 13, 1, 7);
     end;
+    29:
+    begin
+      Line(1, 4, 8, 1);
+      Line(8, 1, 15, 4);
+      for I:=0 to 2 do
+      begin
+        Line(1, 4 + 4 * I, 8, 7 + 4 * I);
+        Line(8, 7 + 4 * I, 15, 4 + 4 * I);
+      end;
+    end;
     27:
       for I:=0 to 8 do
         ACanvas.FillRoundedRect(GuiRect(X + (I MOD 3) * 5, Y + 1 + (I DIV 3) * 5, 3, 3), 1.5, Ink);

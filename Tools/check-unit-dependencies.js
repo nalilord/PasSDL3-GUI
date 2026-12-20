@@ -64,6 +64,7 @@ const EXTRACTED_CATEGORIES = new Set([
   'pasSDL3.gui.controls.inspector',
   'pasSDL3.gui.controls.images',
   'pasSDL3.gui.controls.progress',
+  'pasSDL3.gui.controls.animation',
   'pasSDL3.gui.controls.charts',
   'pasSDL3.gui.controls.displays',
   'pasSDL3.gui.controls.timeline',

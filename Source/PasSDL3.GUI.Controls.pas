@@ -49,6 +49,7 @@ uses
   PasSDL3.GUI.Controls.Thumbnails,
   PasSDL3.GUI.Controls.Range,
   PasSDL3.GUI.Controls.Progress,
+  PasSDL3.GUI.Controls.Animation,
   PasSDL3.GUI.Controls.Charts,
   PasSDL3.GUI.Controls.Displays,
   PasSDL3.GUI.Controls.Timeline,
@@ -274,6 +275,8 @@ type
   TGuiSnapMode = PasSDL3.GUI.Controls.Range.TGuiSnapMode;
   TGuiScrollBar = PasSDL3.GUI.Controls.Range.TGuiScrollBar;
   TGuiProgressBar = PasSDL3.GUI.Controls.Progress.TGuiProgressBar;
+  TGuiVectorAnimation = PasSDL3.GUI.Controls.Animation.TGuiVectorAnimation;
+  TGuiVectorLayer = PasSDL3.GUI.Controls.Animation.TGuiVectorLayer;
   TGuiActivityIndicator = PasSDL3.GUI.Controls.Progress.TGuiActivityIndicator;
   TGuiDialGauge = PasSDL3.GUI.Controls.Charts.TGuiDialGauge;
   TGuiVUClipBorderStyle = PasSDL3.GUI.Controls.Charts.TGuiVUClipBorderStyle;

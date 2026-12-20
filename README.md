@@ -23,7 +23,7 @@ PasSDL3-GUI draws a retained control tree into your SDL renderer. Create control
 connect their events and let parents manage their children. Your application keeps its
 event loop and decides where the UI fits into each frame.
 
-[Explore **121 public visual classes**](Docs/CONTROLS.md) across [**29 interactive
+[Explore **122 public visual classes**](Docs/CONTROLS.md) across [**30 interactive
 Test Lab sections**](Examples/01_test_lab/README.md#section-map). Choose Dark, Reactor,
 Studio, Win11 Light, Win11 Dark or [Windows 95](Docs/images/folio-win95.png).
 You can also follow the system appearance.

@@ -1,6 +1,6 @@
 # Control index
 
-Browse the **121 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
+Browse the **122 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
 
 Choose a task to open the developer guide, a class to open its implementation or a Test Lab section to see the example code. Some examples combine several controls. For instance, the chat page adds a composer and emoji picker to the message history.
 
@@ -86,6 +86,7 @@ See [Renaming list items](DEVELOPER_GUIDE.md#renaming-list-items) to enable F2 e
 | --- | --- | --- |
 | [Set a value or interval](DEVELOPER_GUIDE.md#sliders-and-knobs) | [`TGuiSlider`](../Source/PasSDL3.GUI.Controls.Range.pas), [`TGuiRangeSlider`](../Source/PasSDL3.GUI.Controls.Range.pas), [`TGuiKnob`](../Source/PasSDL3.GUI.Controls.Range.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
 | [Control a viewport](DEVELOPER_GUIDE.md#scrolling) | [`TGuiScrollBar`](../Source/PasSDL3.GUI.Controls.Range.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
+| [Animate a vector logo](DEVELOPER_GUIDE.md#vector-animation) | [`TGuiVectorAnimation`](../Source/PasSDL3.GUI.Controls.Animation.pas) | [Vector animation](../Examples/01_test_lab/TestLab.VectorAnimation.pas) |
 | [Show progress or activity](DEVELOPER_GUIDE.md#indicators) | [`TGuiProgressBar`](../Source/PasSDL3.GUI.Controls.Progress.pas), [`TGuiActivityIndicator`](../Source/PasSDL3.GUI.Controls.Progress.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
 | [Show illustrated help and labelled states](DEVELOPER_GUIDE.md#rich-tooltips-and-status) | [`TGuiRichToolTip`](../Source/PasSDL3.GUI.Controls.Feedback.pas), [`TGuiStatusIndicator`](../Source/PasSDL3.GUI.Controls.Feedback.pas) | [Buttons & states](../Examples/01_test_lab/TestLab.Feedback.pas) |
 | [Show a dial or radar sweep](DEVELOPER_GUIDE.md#indicators) | [`TGuiDialGauge`](../Source/PasSDL3.GUI.Controls.Charts.pas), [`TGuiScope`](../Source/PasSDL3.GUI.Controls.Charts.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |

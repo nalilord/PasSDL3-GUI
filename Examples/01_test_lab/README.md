@@ -2,8 +2,8 @@
 
 [Overview](../../README.md) · [Screenshots](../../Docs/GALLERY.md) · [Control index](../../Docs/CONTROLS.md) · [Source](TestLab.dpr)
 
-Test Lab runs the framework inside an SDL window. Its **29 sections** exercise
-**121 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark**, **System** and **Windows 95**.
+Test Lab runs the framework inside an SDL window. Its **30 sections** exercise
+**122 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark**, **System** and **Windows 95**.
 Use the sidebar to switch examples and the event log to see how controls respond.
 
 [Start it](#start-it) · [Section map](#section-map) · [Interaction checks](#interaction-checks) · [Editor checks](#interactive-editor-and-notification-checks) · [Capture and test](#unattended-runs) · [Limitations](#interpreting-failures-and-limitations)
@@ -80,6 +80,7 @@ For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 | Chat & emoji | Bubble history, delivery states, unread count, emoji picker and message composer |
 | LED matrix | Text, clipping, alignment, colour, shape, column count, brightness, glow, size, speed, inactive LEDs, lamp test and scrolling |
 | Desktop ribbon | Title regions, shared actions, gallery previews, three ribbon modes, collapsed groups and keyboard navigation |
+| Vector animation | [Nine animated polygons](TestLab.VectorAnimation.pas), palette and size controls, light sweep, frame presets, scrubbing and replay |
 
 Select a section in the left sidebar. The manual checklist stays below
 the sidebar, beside the event log. The log shows activation, value changes
@@ -100,6 +101,17 @@ Dynamic control creation/removal is also deferred to avoid freeing the current
 event sender from its callback.
 
 ## Interaction checks
+
+### Vector animation
+
+Select **Vector animation** at the bottom of the sidebar. **Replay** brings
+three tiles into place. Drag the timeline to pause or use the arrow keys
+on the focused slider to step by 10 ms. **Play** resumes from the chosen
+frame. Once the tiles settle, only the final two seconds repeat.
+
+Jump to **Entrance** to see how the nine layers move together. Try **Light
+sweep**, change the palette and drag **Preview size** while paused. Turn
+off **Repeat light sweep** to compare the gradients without the highlight.
 
 ### Desktop ribbon
 
@@ -536,17 +548,18 @@ a subshell so the dummy driver stays local to the test.
 )
 ```
 
-A complete capture produces **450 BMP files**. Each theme choice has 29 section
-images and 46 interaction states. For example, `page-27-theme-2.bmp` shows
-the Studio LED matrix. Look for `list-insert`, `scene-picker`, `gallery-search`,
+A complete Win64 capture produces **555 BMP files**. Each of seven theme
+choices has 30 section images and 49 interaction states. Two additional
+images show the Windows 95 combo box. For example, `page-27-theme-2.bmp`
+shows the Studio LED matrix and `page-29-theme-2.bmp` shows vector animation. Look for `list-insert`, `scene-picker`, `gallery-search`,
 `custom-meters`, `chat-incoming` and `chat-outgoing` to inspect specific states.
 Keep a separate output directory for each run you want to compare.
 
 `-self-test` (also accepted as `-smoke-test`) runs:
 
-1. Gallery coverage checks against an explicit catalog of 121 visual classes.
+1. Gallery coverage checks against an explicit catalog of 122 visual classes.
 2. Isolated input/ownership/layout/editing/selection/range/data/modal scenarios.
-3. Host-routed mouse navigation through all 29 sections under all seven theme choices.
+3. Host-routed mouse navigation through all 30 sections under all seven theme choices.
 4. Frame submission for each section; optional BMP captures for inspection.
 5. Creation/rendering/removal of 1,000 controls and nested modal operations.
 6. XML tree loading on Delphi, or an explicit SKIP on FPC.

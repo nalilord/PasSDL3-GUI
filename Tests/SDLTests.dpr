@@ -2048,6 +2048,58 @@ begin
   end;
 end;
 
+procedure TestVectorAnimationPixels(ARenderer: PSDL_Renderer);
+var
+  Canvas: TGuiSDL3Canvas;
+  Mark: TGuiVectorAnimation;
+  Layer: TGuiVectorLayer;
+  Surface: PSDL_Surface;
+  Mode: Integer;
+  function Red(X, Y: Integer): Byte;
+  var C: TGuiColor;
+  begin
+    if NOT SDL_ReadSurfacePixel(Surface, X, Y, @C.R, @C.G, @C.B, @C.A) then raise Exception.Create('Cannot read vector animation pixel');
+    Result:=C.R;
+  end;
+begin
+  Canvas:=TGuiSDL3Canvas.Create(ARenderer);
+  Mark:=TGuiVectorAnimation.Create;
+  try
+    Mark.ViewBox:=GuiRect(0, 0, 10, 10);
+    Layer:=Mark.AddPolygon([GuiPoint(0, 0), GuiPoint(10, 0), GuiPoint(0, 10)], GuiColor(255, 0, 0));
+    Layer.EnterFrom(GuiPoint(-10, 0), 0, 100);
+    for Mode:=0 to 2 do
+    begin
+      SDL_SetRenderScale(ARenderer, 1, 1);
+      case Mode of
+        0: SDL_SetRenderScale(ARenderer, 2, 2);
+        1: SDL_SetRenderLogicalPresentation(ARenderer, 200, 100, SDL_LOGICAL_PRESENTATION_STRETCH);
+        2: SDL_SetRenderLogicalPresentation(ARenderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+      end;
+      SDL_SetRenderDrawColor(ARenderer, 0, 0, 0, 255);
+      SDL_RenderClear(ARenderer);
+      Mark.PaintAt(Canvas, GuiRect(0, 0, 20, 20), 0);
+      Mark.PaintAt(Canvas, GuiRect(24, 0, 20, 20), 100);
+      Surface:=SDL_RenderReadPixels(ARenderer, nil);
+      Check(Assigned(Surface), 'Read vector animation frame');
+      try
+        Check(Red(1, 1) = 0, 'Updating the texture leaves earlier draws intact');
+        if Mode = 2 then
+          Check((Red(25, 1) = 255) AND (Red(33, 10) IN [126..129]) AND (Red(34, 10) = 0), 'Resize restores native vector edge coverage')
+        else
+          Check((Red(66, 20) = 255) AND (Red(67, 20) IN [126..129]) AND (Red(68, 20) = 0), 'One physical pixel of vector edge coverage at 2x');
+      finally
+        SDL_DestroySurface(Surface);
+      end;
+    end;
+  finally
+    SDL_SetRenderLogicalPresentation(ARenderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    SDL_SetRenderScale(ARenderer, 1, 1);
+    Mark.Free;
+    Canvas.Free;
+  end;
+end;
+
 procedure TestPolygonAntialiasing(ARenderer: PSDL_Renderer);
 var Canvas: TGuiSDL3Canvas;
     Surface: PSDL_Surface;
@@ -5581,6 +5633,7 @@ begin
     TestLEDMatrixPixels(Renderer);
     TestSegmentDisplayPixels(Renderer);
     TestPolygonAntialiasing(Renderer);
+    TestVectorAnimationPixels(Renderer);
     TestActivityAndSwitchPixels(Renderer);
     TestPageIndicatorPixels(Renderer);
     TestOptionButtonBounds(Renderer);

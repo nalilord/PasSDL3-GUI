@@ -70,6 +70,7 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Controls.Images` | Image/icon controls and image-fit behavior |
 | `PasSDL3.GUI.Controls.Buttons` | Button, delay/round/speed/segmented/toggle buttons, checkbox, radio button, and toggle switch |
 | `PasSDL3.GUI.Controls.Range` | Slider, range slider, knob, scrollbar, and their interaction types |
+| `PasSDL3.GUI.Controls.Animation` | Animated vector layers, light passes and deterministic playback |
 | `PasSDL3.GUI.Controls.Progress` | Progress bar and activity indicator |
 | `PasSDL3.GUI.Controls.Lists` | List boxes and row reordering, wheel picker, tree, header, list view, item template, combo box, and image combo box |
 | `PasSDL3.GUI.Controls.ImageList` | Headerless image list box, column definitions, and cell action events |
