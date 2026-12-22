@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gui name="SettingsForm" class="Window" width="640" height="440">
+  <label name="TitleLabel" x="24" y="16" width="360" height="36" caption="Project settings" font="heading"/>
+  <groupbox name="GeneralGroup" x="24" y="64" width="288" height="216" caption="General">
+    <label name="NameLabel" x="16" y="36" width="80" height="32" caption="Name"/>
+    <edit name="NameEdit" x="104" y="36" width="168" height="32" text="Reactor HUD"/>
+    <label name="QualityLabel" x="16" y="80" width="80" height="32" caption="Quality"/>
+    <combobox name="QualityCombo" x="104" y="80" width="168" height="32" items="Draft|Standard|High" selectedIndex="1"/>
+    <checkbox name="AutoSaveCheck" x="16" y="128" width="256" height="28" caption="Save automatically" checked="true"/>
+    <slider name="VolumeSlider" x="16" y="168" width="256" height="28" maxValue="1" value="0.6" stepSize="0.05"/>
+  </groupbox>
+  <pagecontrol name="Pages" x="328" y="64" width="288" height="216">
+    <page name="MeterPage" caption="Levels">
+      <vumeter name="Meter" x="16" y="16" width="56" height="152" level="-9"/>
+      <progressbar name="LoadProgress" x="96" y="24" width="168" height="20" value="65" showText="true"/>
+      <segmentdisplay name="Counter" x="96" y="64" width="168" height="56" text="0428" digitCount="4"/>
+    </page>
+    <page name="NotesPage" caption="Notes">
+      <memo name="NotesMemo" x="16" y="16" width="256" height="152" placeholder="Notes"/>
+    </page>
+  </pagecontrol>
+  <listview name="FileList" x="24" y="296" width="592" height="80">
+    <column caption="File" width="280"/>
+    <column caption="Size" width="120" type="integer"/>
+    <row c0="Main.xml" c1="1420"/>
+  </listview>
+  <button name="CancelButton" x="384" y="392" width="112" height="32" caption="Cancel"/>
+  <button name="SaveButton" class="Primary" x="504" y="392" width="112" height="32" caption="Save"/>
+</gui>

@@ -67,7 +67,7 @@ uses
   PasSDL3.GUI.Controls.Designer,
   PasSDL3.GUI.Controls.Pages,
   PasSDL3.GUI.Controls.Menus,
-  PasSDL3.GUI.Controls.TitleBar, PasSDL3.GUI.Controls.Ribbon,
+  PasSDL3.GUI.Controls.Forms, PasSDL3.GUI.Controls.TitleBar, PasSDL3.GUI.Controls.Ribbon,
   PasSDL3.GUI.Controls.Bars,
   PasSDL3.GUI.Controls.Dialogs,
   PasSDL3.GUI.Data.Pages, PasSDL3.GUI.Data, PasSDL3.GUI.Selection, PasSDL3.GUI.Columns,
@@ -122,6 +122,8 @@ type
   TGuiDialogButton = PasSDL3.GUI.Controls.Dialogs.TGuiDialogButton;
   TGuiDialogButtons = PasSDL3.GUI.Controls.Dialogs.TGuiDialogButtons;
   TGuiDialogState = PasSDL3.GUI.Controls.Dialogs.TGuiDialogState;
+  TGuiStandardButton = PasSDL3.GUI.Controls.Dialogs.TGuiStandardButton;
+  TGuiStandardButtons = PasSDL3.GUI.Controls.Dialogs.TGuiStandardButtons;
   TGuiDialog = PasSDL3.GUI.Controls.Dialogs.TGuiDialog;
   TGuiToggleSwitch = PasSDL3.GUI.Controls.Buttons.TGuiToggleSwitch;
   TGuiSeparator = PasSDL3.GUI.Controls.Bars.TGuiSeparator;
@@ -148,6 +150,7 @@ type
   TGuiControlVisualState = PasSDL3.GUI.Types.TGuiControlVisualState;
   TGuiControlVisualStates = PasSDL3.GUI.Types.TGuiControlVisualStates;
   TGuiStyle = PasSDL3.GUI.Types.TGuiStyle;
+  TGuiBevel = PasSDL3.GUI.Types.TGuiBevel;
   TGuiEventKind = PasSDL3.GUI.Types.TGuiEventKind;
   TGuiMouseButton = PasSDL3.GUI.Types.TGuiMouseButton;
   TGuiEventModifier = PasSDL3.GUI.Types.TGuiEventModifier;
@@ -155,6 +158,7 @@ type
   TGuiEvent = PasSDL3.GUI.Types.TGuiEvent;
   TGuiControl = PasSDL3.GUI.Core.TGuiControl;
   TGuiControlRef = PasSDL3.GUI.Core.TGuiControlRef;
+  TGuiControlOverrides = PasSDL3.GUI.Core.TGuiControlOverrides;
   TGuiPropertyKind = PasSDL3.GUI.Bindings.TGuiPropertyKind;
   TGuiPropertyValue = PasSDL3.GUI.Bindings.TGuiPropertyValue;
   TGuiProperty = PasSDL3.GUI.Bindings.TGuiProperty;
@@ -262,6 +266,7 @@ type
   TGuiExpandItemEvent = PasSDL3.GUI.Data.TGuiExpandItemEvent;
   TGuiSelection = PasSDL3.GUI.Selection.TGuiSelection;
   TGuiItemKeyEvent = PasSDL3.GUI.Selection.TGuiItemKeyEvent;
+  TGuiDockDrop = PasSDL3.GUI.Controls.Docking.TGuiDockDrop;
   TGuiDocumentTabs = PasSDL3.GUI.Controls.Docking.TGuiDocumentTabs;
   TGuiDockSpace = PasSDL3.GUI.Controls.Docking.TGuiDockSpace;
   TGuiDocumentEvent = PasSDL3.GUI.Controls.Docking.TGuiDocumentEvent;
@@ -277,6 +282,10 @@ type
   TGuiToolWindow = PasSDL3.GUI.Controls.Dialogs.TGuiToolWindow;
   TGuiDockEdges = PasSDL3.GUI.Controls.Dialogs.TGuiDockEdges;
   TGuiTitleBar = PasSDL3.GUI.Controls.TitleBar.TGuiTitleBar;
+  TGuiForm = PasSDL3.GUI.Controls.Forms.TGuiForm;
+  TGuiFormBorderStyle = PasSDL3.GUI.Controls.Forms.TGuiFormBorderStyle;
+  TGuiFormPosition = PasSDL3.GUI.Controls.Forms.TGuiFormPosition;
+  TGuiFormFrame = PasSDL3.GUI.Controls.Forms.TGuiFormFrame;
   TGuiRibbonMode = PasSDL3.GUI.Controls.Ribbon.TGuiRibbonMode;
   TGuiGroupPresentation = PasSDL3.GUI.Controls.Ribbon.TGuiGroupPresentation;
   TGuiRibbon = PasSDL3.GUI.Controls.Ribbon.TGuiRibbon;
@@ -615,6 +624,22 @@ const
   gdbMinimize = PasSDL3.GUI.Controls.Dialogs.gdbMinimize;
   gdbMaximize = PasSDL3.GUI.Controls.Dialogs.gdbMaximize;
   gdbClose = PasSDL3.GUI.Controls.Dialogs.gdbClose;
+  gfbSizeable = PasSDL3.GUI.Controls.Forms.gfbSizeable;
+  gfbSingle = PasSDL3.GUI.Controls.Forms.gfbSingle;
+  gfbDialog = PasSDL3.GUI.Controls.Forms.gfbDialog;
+  gfbToolWindow = PasSDL3.GUI.Controls.Forms.gfbToolWindow;
+  gfbNone = PasSDL3.GUI.Controls.Forms.gfbNone;
+  gfpCenter = PasSDL3.GUI.Controls.Forms.gfpCenter;
+  gfpDefault = PasSDL3.GUI.Controls.Forms.gfpDefault;
+  gffApplication = PasSDL3.GUI.Controls.Forms.gffApplication;
+  gffNative = PasSDL3.GUI.Controls.Forms.gffNative;
+  gffIntegrated = PasSDL3.GUI.Controls.Forms.gffIntegrated;
+  gffCustom = PasSDL3.GUI.Controls.Forms.gffCustom;
+  gsbOk = PasSDL3.GUI.Controls.Dialogs.gsbOk;
+  gsbCancel = PasSDL3.GUI.Controls.Dialogs.gsbCancel;
+  gsbYes = PasSDL3.GUI.Controls.Dialogs.gsbYes;
+  gsbNo = PasSDL3.GUI.Controls.Dialogs.gsbNo;
+  gsbClose = PasSDL3.GUI.Controls.Dialogs.gsbClose;
   gdsNormal = PasSDL3.GUI.Controls.Dialogs.gdsNormal;
   gdsMinimized = PasSDL3.GUI.Controls.Dialogs.gdsMinimized;
   gdsMaximized = PasSDL3.GUI.Controls.Dialogs.gdsMaximized;
@@ -641,6 +666,11 @@ const
   gaLeft = PasSDL3.GUI.Types.gaLeft;
   gaRight = PasSDL3.GUI.Types.gaRight;
   gaClient = PasSDL3.GUI.Types.gaClient;
+  gbvNone = PasSDL3.GUI.Types.gbvNone;
+  gbvRaised = PasSDL3.GUI.Types.gbvRaised;
+  gbvLowered = PasSDL3.GUI.Types.gbvLowered;
+  gbvEtched = PasSDL3.GUI.Types.gbvEtched;
+  gbvRidge = PasSDL3.GUI.Types.gbvRidge;
   ganLeft = PasSDL3.GUI.Types.ganLeft;
   ganTop = PasSDL3.GUI.Types.ganTop;
   ganRight = PasSDL3.GUI.Types.ganRight;

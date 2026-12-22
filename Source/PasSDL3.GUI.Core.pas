@@ -68,6 +68,7 @@ type
     function FocusIndicatorsEnabled: Boolean; virtual;
     procedure RestoreFocus; virtual; abstract;
     function RestoreFocusWithin(ARoot, AExcept: TGuiControl): Boolean; virtual; abstract;
+    procedure ShowModal(AControl: TGuiControl); virtual; abstract;
     procedure CloseModal(AControl: TGuiControl = nil); virtual; abstract;
     procedure CancelInput; virtual; abstract;
     procedure ReleaseCapture(AControl: TGuiControl); virtual;
@@ -140,6 +141,12 @@ type
     gisSecondaryRepeat
   );
 
+  { Values that outrank a theme. The theme calls Apply after styling the control. }
+  TGuiControlOverrides = class
+  public
+    procedure Apply(AControl: TGuiControl); virtual; abstract;
+  end;
+
   TGuiControl = class
   protected type
     PControlGuard = ^TControlGuard;
@@ -153,6 +160,7 @@ type
   private
     FControlGuard: PControlGuard;
     FReferences: TGuiControlRef;
+    FOverrides: TGuiControlOverrides;
     FValueLink: TGuiValueLink;
     FParent: TGuiControl;
     FContext: TGuiContextServices;
@@ -206,12 +214,14 @@ type
     FTextHorizontalAlign: TGuiHorizontalTextAlign;
     FTextVerticalAlign: TGuiVerticalTextAlign;
     FTextOffset: TGuiPoint;
-    FBorderWidth: TGuiFloat;
+    FBorderWidth, FBevelWidth: TGuiFloat;
+    FBevel: TGuiBevel;
     FCaption: String;
     FTag: NativeInt;
     FData: TObject;
     FAutoSize: Boolean;
     FCursor: TGuiMouseCursor;
+    procedure SetOverrides(AValue: TGuiControlOverrides);
     function CurrentLayoutState: TGuiLayoutState;
     function GetChildCount: Integer;
     function GetChildren(AIndex: Integer): TGuiControl;
@@ -236,6 +246,7 @@ type
     procedure DoMouseMove(const AEvent: TGuiEvent); virtual;
     procedure DrawControlText(ACanvas: TGuiCanvas; const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
       AHorizontalAlign: TGuiHorizontalTextAlign = ghtaLeft; AVerticalAlign: TGuiVerticalTextAlign = gvtaCenter); virtual;
+    procedure DrawBevel(ACanvas: TGuiCanvas; const ARect: TGuiRect);
     procedure DrawControlBorder(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AColor: TGuiColor;
       AWidth: TGuiFloat = -1); virtual;
     procedure PaintButtonFace(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
@@ -249,6 +260,8 @@ type
     function ScrollContentRect(AScrolls: Boolean; AReserveText: Boolean = False): TGuiRect;
     procedure CompleteArrange;
   public
+    { Owned by the control. }
+    property Overrides: TGuiControlOverrides read FOverrides write SetOverrides;
     property Name: String read FName write FName;
     property StyleClass: String read FStyleClass write FStyleClass;
     property FontName: String read FFontName write FFontName;
@@ -281,6 +294,10 @@ type
     property TextVerticalAlign: TGuiVerticalTextAlign read FTextVerticalAlign write FTextVerticalAlign;
     property TextOffset: TGuiPoint read FTextOffset write FTextOffset;
     property BorderWidth: TGuiFloat read FBorderWidth write FBorderWidth;
+    { Shaded edges instead of the border of the theme, in shades of the background.
+      They are square, so use them with a corner radius of 0. }
+    property Bevel: TGuiBevel read FBevel write FBevel;
+    property BevelWidth: TGuiFloat read FBevelWidth write FBevelWidth;
     property Caption: String read FCaption write FCaption;
     property Tag: NativeInt read FTag write FTag;
     property Data: TObject read FData write FData;
@@ -876,6 +893,7 @@ begin
   TextVerticalAlign:=gvtaCenter;
   TextOffset:=GuiPoint(0, 0);
   BorderWidth:=-1;
+  FBevelWidth:=1;
 end;
 
 destructor TGuiControl.Destroy;
@@ -896,7 +914,16 @@ begin
     AttachContext(nil);
   Clear;
   FChildren.Free;
+  FOverrides.Free;
   inherited Destroy;
+end;
+
+procedure TGuiControl.SetOverrides(AValue: TGuiControlOverrides);
+begin
+  if AValue = FOverrides then
+    Exit;
+  FOverrides.Free;
+  FOverrides:=AValue;
 end;
 
 function TGuiControl.GetChildCount: Integer;
@@ -1209,9 +1236,9 @@ end;
 
 procedure TGuiControl.PaintSelf(ACanvas: TGuiCanvas);
 begin
-ACanvas.DrawSurface(GuiColorDrawable(BackgroundColor), AbsoluteBounds, Style.CornerRadius);
+  ACanvas.DrawSurface(GuiColorDrawable(BackgroundColor), AbsoluteBounds, Style.CornerRadius);
 
-  if BorderColor.A > 0 then
+  if (BorderColor.A > 0) OR (FBevel <> gbvNone) then
     DrawControlBorder(ACanvas, AbsoluteBounds, BorderColor);
 end;
 
@@ -1358,10 +1385,64 @@ begin
   end;
 end;
 
+procedure TGuiControl.DrawBevel(ACanvas: TGuiCanvas; const ARect: TGuiRect);
+var
+  Base, Light, Dark: TGuiColor;
+  Lines, I: Integer;
+
+  function Mix(ATo: Byte; AAmount: Single): TGuiColor;
+  begin
+    Result:=GuiColor(Round(Base.R + (ATo - Base.R) * AAmount), Round(Base.G + (ATo - Base.G) * AAmount),
+      Round(Base.B + (ATo - Base.B) * AAmount));
+  end;
+
+  procedure Edge(AInset: Integer; const ATop, ABottom: TGuiColor);
+  var
+    R: TGuiRect;
+  begin
+    R:=GuiInflateRect(ARect, GuiBox(AInset));
+    if (R.Width < 2) OR (R.Height < 2) then
+      Exit;
+    ACanvas.FillRect(GuiRect(R.Left, R.Top, R.Width, 1), ATop);
+    ACanvas.FillRect(GuiRect(R.Left, R.Top + 1, 1, R.Height - 1), ATop);
+    ACanvas.FillRect(GuiRect(R.Left + R.Width - 1, R.Top + 1, 1, R.Height - 1), ABottom);
+    ACanvas.FillRect(GuiRect(R.Left + 1, R.Top + R.Height - 1, R.Width - 2, 1), ABottom);
+  end;
+
+begin
+  Base:=BackgroundColor;
+  if Base.A = 0 then
+    Base:=GuiColor(128, 128, 128);
+  Light:=Mix(255, 0.32);
+  Dark:=Mix(0, 0.5);
+  Lines:=Max(1, Round(FBevelWidth));
+  for I:=0 to Lines - 1 do
+    case FBevel of
+      gbvRaised: Edge(I, Light, Dark);
+      gbvLowered: Edge(I, Dark, Light);
+      { A groove and a ridge need a second set of lines inside the first. }
+      gbvEtched:
+      begin
+        Edge(I, Dark, Light);
+        Edge(Lines + I, Light, Dark);
+      end;
+      gbvRidge:
+      begin
+        Edge(I, Light, Dark);
+        Edge(Lines + I, Dark, Light);
+      end;
+    end;
+end;
+
 procedure TGuiControl.DrawControlBorder(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AColor: TGuiColor; AWidth: TGuiFloat);
 var
   Width: TGuiFloat;
 begin
+  if FBevel <> gbvNone then
+  begin
+    DrawBevel(ACanvas, ARect);
+    Exit;
+  end;
   if AColor.A <= 0 then
     Exit;
 

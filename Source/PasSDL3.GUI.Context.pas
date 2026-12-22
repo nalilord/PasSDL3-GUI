@@ -143,7 +143,7 @@ type
     procedure RecordControls(AStats: TGuiFrameStats);
     procedure Paint(ACanvas: TGuiCanvas);
     procedure ProcessEvent(var AEvent: TGuiEvent);
-    procedure ShowModal(AControl: TGuiControl);
+    procedure ShowModal(AControl: TGuiControl); override;
     function AllowsModalInput(AControl: TGuiControl): Boolean;
     procedure ReplaceModal(AOld, ANew: TGuiControl; AAlias: TGuiControl = nil);
     procedure DetachControl(AControl: TGuiControl); override;

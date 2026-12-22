@@ -10,6 +10,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#desktop-applications">Folio</a> ·
   <a href="#inside-test-lab">Test Lab</a> ·
+  <a href="#form-designer">Form Designer</a> ·
   <a href="Docs/GALLERY.md">Screenshot gallery</a> ·
   <a href="Docs/CONTROLS.md">Control index</a> ·
   <a href="Docs/DEVELOPER_GUIDE.md">Developer guide</a>
@@ -59,6 +60,20 @@ After [setup](#quick-start), launch Folio with no arguments for the custom frame
 
 The window, ribbon and themes work independently. See the [Pascal and Delphi XML examples](Docs/DEVELOPER_GUIDE.md#desktop-windows-and-ribbons)
 and [platform fallbacks](Examples/04_folio/README.md#application-window).
+
+## Form Designer
+
+[![Form Designer with a settings form, its structure and properties](Docs/images/form-designer.png)](Tools/FormDesigner/README.md)
+
+Draw forms with the mouse instead of writing their layout in code. The [**Form Designer**](Tools/FormDesigner/README.md)
+edits every property the XML loader knows, including title bars, dialogs, menus and docking. It writes a Pascal unit with
+your event methods beside each form and previews it in a real window.
+
+```bash
+bash build-wsl-generic.sh Tools/FormDesigner/FormDesigner.dpr Win64
+```
+
+The designer and the XML loader require Delphi and run on Windows.
 
 ## Quick start
 

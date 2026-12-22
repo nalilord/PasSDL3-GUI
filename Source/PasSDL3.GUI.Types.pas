@@ -159,6 +159,9 @@ type
 
   TGuiControlVisualStates = set of TGuiControlVisualState;
 
+  { Edges that make a control look raised or sunken. }
+  TGuiBevel = (gbvNone, gbvRaised, gbvLowered, gbvEtched, gbvRidge);
+
   TGuiStyle = record
   private
     FBackground: TGuiDrawable;

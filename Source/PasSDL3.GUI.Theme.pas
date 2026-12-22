@@ -1098,6 +1098,8 @@ begin
 
   for I:=0 to Control.ChildCount - 1 do
     GuiApplyTheme(Control.Children[I], ATheme);
+  if Assigned(Control.Overrides) then
+    Control.Overrides.Apply(Control);
 end;
 
 end.

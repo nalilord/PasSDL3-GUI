@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gui name="StudioForm" class="Window" caption="Studio" width="760" height="420">
+  <titlebar name="TitleBar" align="top" height="46" caption="Studio" icon="logo.png" captionFontName="heading">
+    <menubar name="MainMenu" align="left" autoSize="true" height="30">
+      <menu caption="File">
+        <menuitem caption="Open..." shortcut="Ctrl+O"/>
+        <menuitem caption="Save" shortcut="Ctrl+S"/>
+      </menu>
+      <menu caption="Studio">
+        <menuitem caption="Start output"/>
+      </menu>
+      <menu caption="View">
+        <menuitem caption="Workspace">
+          <menuitem caption="Scenes"/>
+          <menuitem caption="Mixer"/>
+        </menuitem>
+        <menuitem separator="true"/>
+        <menuitem caption="Studio toolbar" checked="true" autoCheck="true"/>
+      </menu>
+      <menu caption="Output">
+        <menuitem caption="Record"/>
+      </menu>
+      <menu caption="Automation">
+        <menuitem caption="Rules..."/>
+      </menu>
+    </menubar>
+    <button name="LiveButton" align="right" width="90" height="28" caption="Go live" class="Primary"/>
+  </titlebar>
+  <icontoolbar name="Tools" align="top" height="40">
+    <tool name="SceneTool" caption="Scene editor" glyph="timeline"/>
+    <tool name="GridTool" caption="Grid" glyph="grid"/>
+  </icontoolbar>
+  <panel name="PreviewPanel" x="16" y="102" width="480" height="300" anchors="left,top,right,bottom" class="Card"/>
+  <listbox name="Scenes" x="512" y="102" width="232" height="300" anchors="top,right,bottom" items="Main|Interview|Break" selectedIndex="0"/>
+</gui>

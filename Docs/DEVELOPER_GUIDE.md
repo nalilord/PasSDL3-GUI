@@ -415,6 +415,58 @@ yourself. Use `OnControlCreated` to wire handlers after attributes and parent
 assignment, before the loader descends into child nodes. A load failure frees
 the partially built tree. Apply your theme after loading.
 
+Draw layouts in the [Form Designer](../Tools/FormDesigner/README.md)
+instead of writing them by hand. It saves files for `LoadFromFile`.
+
+Every public property that can be written is an attribute, spelled like the property. Members of
+`Style` take a prefix, as in `style.cornerRadius="9"`. Values set this way outlast `GuiApplyTheme`.
+
+`bevel="raised"` gives any control with a border shaded edges instead. `lowered`, `etched` and `ridge` work too,
+and `bevelWidth` sets their thickness. The edges are square: combine them with `style.cornerRadius="0"`.
+
+| Value | Write |
+| --- | --- |
+| Number | `10.5`, with a decimal point under every regional setting |
+| Choice | The name without its prefix: `texthorizontalalign="center"` |
+| Set | Names with commas: `anchors="left,top,right"`, or `none` |
+| Margin, padding | `8` for all sides, or `left,top,right,bottom` |
+| Point, size | `x,y` |
+| Color | `#RRGGBB`, `#RRGGBBAA`, or `auto` to keep the theme color |
+| List | `items="One|Two|Three"`. Write `\|` for a bar inside an entry. |
+| Date | `2026-03-04` |
+| Image | A name for `OnResolveImage`, `#RRGGBB`, two colors for a gradient, or `frame.png; 8` to stretch around 8 pixel edges |
+| Another control | Its `name`. It may come later in the file. |
+| Action | An ID for `OnResolveAction` |
+| Event | `onClick="SaveClicked"`, a public method of the loader's `EventTarget` |
+
+Fields of the `EventTarget` receive the control with the same name: `FSaveButton: TGuiButton` or `SaveButton`
+gets the button called `SaveButton`. `TGuiXmlForm` in `PasSDL3.GUI.Loader.Form` sets this up. Derive your form
+class from it and call `Load`, which takes the form from the program's resources or from the XML file with the unit's name. The [Form Designer](../Tools/FormDesigner/README.md#events-and-the-pascal-unit)
+writes such classes.
+
+`splitHost="Tools" splitEdge="bottom"` puts a `<toolwindow>` below the one called `Tools`. That one needs
+`align="left"` or `"right"` and `dockedTitleBar="true"`. A `<toolwindow>` with `x` or `y` floats there with its `width` and `height`. `align="left"` or another edge docks it,
+with `width` or `height` as its thickness.
+
+Content is written as child elements:
+
+| Parent | Children |
+| --- | --- |
+| `pagecontrol` | `<page caption="General">` with controls. `selectedIndex` picks the visible one. |
+| `titlebar` | Controls with `align="left"`, `right` or `client`. Set `icon` for the logo. |
+| `treeview` | `<node caption="Branch">`, nested to any depth |
+| `listview`, `datagrid` | `<column caption width>` and `<row c0="" c1="">` |
+| `menubar` | `<menu caption>` with `<menuitem caption shortcut="Ctrl+S" action>`. `popupmenu` takes the items directly. |
+| `icontoolbar` | `<tool caption glyph group>` |
+| `nodeeditor` | `<graphnode id caption x y>` with `<input>` and `<output>`, then `<link from to>` |
+| `curveeditor`, `scope`, `waveform` | `<point>`, `<marker>`, `<marker>` |
+| `tagedit`, `logview` | `<tag text color>`, `<entry level text>` |
+| `vectoranimation` | `<polygon points color>` and `<light>` |
+
+`TGuiXmlLoader.ElementNames` lists every element and `TGuiXmlProperties.List` in
+[PasSDL3.GUI.Loader.Properties](../Source/PasSDL3.GUI.Loader.Properties.pas) the properties of a class.
+[The property test](../Tests/LayoutPropertyTests.dpr) loads and checks each of them.
+
 ## List row sizing
 
 To build an expandable `TGuiTreeView`, insert the parent with
@@ -1253,6 +1305,37 @@ Use `App.SetBounds(X, Y, Width, Height)` for a saved client size and position.
 On Windows this accounts for the native margins removed by custom frames.
 Place interactive controls such as a menu inside `App.TitleBar`. Their bounds
 are excluded from the caption drag area.
+
+Set the child's `Align` to let the bar place it. `gaLeft` follows the caption,
+`gaRight` ends before the window buttons, `gaClient` fills the space between.
+`AutoSize` fits a menu bar or icon tool bar to its content. `Icon` takes a logo,
+`CaptionFontName` a font of your collection, and `CenterCaption` centers the text.
+Narrow windows drop the right side first, then the caption.
+
+```pascal
+App.TitleBar.Icon:=GuiImageDrawable(Logo, GuiRect(0, 0, 64, 64));
+Menu:=TGuiMenuBar.Create;
+App.TitleBar.Add(Menu);
+Menu.Align:=gaLeft;
+Menu.AutoSize:=True;
+Menu.Bounds:=GuiRect(0, 0, 0, 30);
+Menu.AddMenu('File').Add('Save').Action:=SaveAction;
+```
+
+`App.UseForm(Form)` fits the window to a form, usually one from an XML file: its size, minimum size, caption and title
+bar. The `<gui>` element of a file is a `TGuiForm`. Its `BorderStyle`, `BorderIcons`, `Frame`, `Position`, `WindowState` and
+`StayOnTop` describe the window. Create the window hidden, set the theme and any render scale, call `UseForm`, then show it.
+
+```xml
+<gui name="Options" caption="Options" width="420" height="300" borderStyle="dialog" frame="custom"/>
+```
+
+A title bar inside the form replaces the one of the window. It moves the window and gets the window buttons.
+Freeing the form returns the window's own bar. `App.UseTitleBar(Form)` takes over the bar alone,
+`App.SetFrameStyle` changes the frame alone.
+
+Freeing the application window hides it first. If you free a form with its own title bar before that,
+call `SDL_HideWindow(App.Window)` so that nobody sees the bar change.
 
 Inspect `App.FrameStyle` for the installed frame. The adapter can fall back to `gfsNative` while keeping title-strip controls visible. The title strip provides `QuickAccess` and `Trailing` icon toolbars, a caption and optional `Search`. Narrow layouts collapse search to a button. `FocusSearch` expands it. `OnCloseQuery` can veto closing while a prompt is pending. See the [complete event loop](../Examples/04_folio/README.md#application-window) and [interactive checklist](WINDOWS_DESKTOP_PLAN.md#physical-desktop-checklist).
 
@@ -2571,6 +2654,16 @@ GuiApplyTheme(Overlay, Theme);
 Host.Context.UpdateLayout;
 Host.Context.SetFocus(Prompt.Edit);
 ```
+
+A dialog that already belongs to a form, such as one from an XML file with `visible="false"`, needs less:
+
+```pascal
+Prompt.StandardButtons:=[gsbOk, gsbCancel];
+Prompt.ShowModal;
+```
+
+It opens centered above everything else and can be shown again after closing. It is freed with its form.
+`ShowModal` returns at once.
 
 Read `ModalResult` in `OnClose`. The overlay owns the dialog. Queue obsolete
 overlays for disposal after event dispatch or let their parent free them.

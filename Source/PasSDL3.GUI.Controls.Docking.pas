@@ -15,19 +15,33 @@ type
   TGuiDocumentEvent = procedure(Sender: TGuiControl; const AID: String) of object;
   TGuiDocumentCloseEvent = procedure(Sender: TGuiControl; const AID: String; var AAllow: Boolean) of object;
 
+  { Where a tab would land. Without a target it stays where it is. }
+  TGuiDockDrop = record
+  private
+    FTargetID: String;
+    FPosition: TGuiDockPosition;
+    FIndex: Integer;
+    FBounds: TGuiRect;
+  public
+    property TargetID: String read FTargetID;
+    property Position: TGuiDockPosition read FPosition;
+    { The place among the tabs of the target, or -1. }
+    property Index: Integer read FIndex;
+    property Bounds: TGuiRect read FBounds;
+  end;
+
   TGuiDocumentTabs = class(TGuiContainer)
   private
     FLayout: TGuiDockLayout;
     FWindows: TStringList;
     FScope: TGuiToolFloatScope;
-    FSelected, FPressedID, FPeekID, FTargetID: String;
+    FSelected, FPressedID, FPeekID: String;
     FStartPoint, FCurrentPoint: TGuiPoint;
     FSplit: TGuiDockNode;
     FStartRatio: TGuiFloat;
     FHeaderHeight, FTabWidth, FGap: TGuiFloat;
-    FPreview, FClient: TGuiRect;
-    FPosition: TGuiDockPosition;
-    FTargetIndex: Integer;
+    FClient: TGuiRect;
+    FDrop: TGuiDockDrop;
     FDragging, FClosing, FCanSplit, FDestroying: Boolean;
     FOnSelect: TGuiDocumentEvent;
     FOnCloseQuery: TGuiDocumentCloseEvent;
@@ -74,6 +88,9 @@ type
     procedure Redock(const AID: String);
     procedure MoveTab(const AID: String; AIndex: Integer);
     function TabRect(const AID: String): TGuiRect;
+    { For designers that drag tabs themselves. Points and bounds are absolute. }
+    function FindDrop(const AID: String; const APoint: TGuiPoint): TGuiDockDrop;
+    procedure ApplyDrop(const AID: String; const ADrop: TGuiDockDrop);
     procedure Arrange(const ABounds: TGuiRect); override;
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
@@ -89,8 +106,10 @@ type
     property FloatScope: TGuiToolFloatScope read FScope write SetScope;
     property HeaderHeight: TGuiFloat read FHeaderHeight write SetHeaderHeight;
     property TabWidth: TGuiFloat read FTabWidth write SetTabWidth;
+    { Call InvalidateLayout after changing it. }
+    property Layout: TGuiDockLayout read FLayout;
     property Dragging: Boolean read FDragging;
-    property PreviewBounds: TGuiRect read FPreview;
+    property PreviewBounds: TGuiRect read FDrop.FBounds;
     property OnSelect: TGuiDocumentEvent read FOnSelect write FOnSelect;
     property OnCloseQuery: TGuiDocumentCloseEvent read FOnCloseQuery write FOnCloseQuery;
     property OnClose: TGuiDocumentEvent read FOnClose write FOnClose;
@@ -192,7 +211,7 @@ begin
   FOwner.UpdateDrop(APoint);
   if AStage <> gddsDrop then Exit;
   FTearing:=False;
-  if FOwner.FTargetID <> '' then
+  if FOwner.FDrop.TargetID <> '' then
   begin
     ReturnToWorkspace;
     Result:=True;
@@ -867,15 +886,15 @@ begin
   inherited;
   if NOT Visible OR NOT FDragging then Exit;
   Ink:=Style.FocusedBorderColor;
-  if FTargetID <> '' then
+  if FDrop.TargetID <> '' then
   begin
     Ink.A:=56;
-    ACanvas.FillRect(FPreview, Ink);
-    ACanvas.DrawBorder(FPreview, 2, Style.FocusedBorderColor);
-    if FTargetIndex >= 0 then
+    ACanvas.FillRect(FDrop.Bounds, Ink);
+    ACanvas.DrawBorder(FDrop.Bounds, 2, Style.FocusedBorderColor);
+    if FDrop.Index >= 0 then
     begin
-      R:=TabRect(FTargetID);
-      if FTargetIndex > Panels[FTargetID].Group.IndexOf(Panels[FTargetID]) then R.Left:=R.Left + R.Width;
+      R:=TabRect(FDrop.TargetID);
+      if FDrop.Index > Panels[FDrop.TargetID].Group.IndexOf(Panels[FDrop.TargetID]) then R.Left:=R.Left + R.Width;
       ACanvas.FillRect(GuiRect(R.Left - 1, R.Top, 3, R.Height), Style.FocusedBorderColor);
     end;
   end;
@@ -902,12 +921,10 @@ begin
   FDragging:=False;
   FClosing:=False;
   FPressedID:='';
-  FTargetID:='';
-  FTargetIndex:=-1;
-  FPreview:=Default(TGuiRect);
+  FDrop:=Default(TGuiDockDrop);
 end;
 
-procedure TGuiDocumentTabs.UpdateDrop(const APoint: TGuiPoint);
+function TGuiDocumentTabs.FindDrop(const AID: String; const APoint: TGuiPoint): TGuiDockDrop;
 var
   P: TGuiPoint;
   Source, Target: TGuiDockPanel;
@@ -915,32 +932,29 @@ var
   R: TGuiRect;
   DX, DY: TGuiFloat;
 begin
-  FCurrentPoint:=APoint;
-  FTargetID:='';
-  FTargetIndex:=-1;
-  FPreview:=Default(TGuiRect);
+  Result:=Default(TGuiDockDrop);
+  Result.FIndex:=-1;
+  Result.FPosition:=gdpCenter;
   P:=Local(APoint);
   Group:=FLayout.Root.GroupAt(P);
-  Source:=Panels[FPressedID];
+  Source:=Panels[AID];
   if NOT Assigned(Group) then
   begin
     { Even a workspace with its last tab torn off is a valid drop target. }
     if NOT FLayout.Root.Occupied AND GuiRectContains(FClient, P) AND
       (Source.Mode IN [gdmFloating, gdmDesktop]) then
     begin
-      FPosition:=gdpCenter;
-      FTargetID:=FPressedID;
-      FPreview:=ScreenRect(FClient);
+      Result.FTargetID:=AID;
+      Result.FBounds:=ScreenRect(FClient);
     end;
     Exit;
   end;
   Target:=PanelAt(APoint);
-  FPosition:=gdpCenter;
   R:=Group.Bounds;
   if Assigned(Target) then
   begin
-    FTargetIndex:=Group.IndexOf(Target);
-    if APoint.X >= TabRect(Target.ID).Left + TabRect(Target.ID).Width / 2 then Inc(FTargetIndex);
+    Result.FIndex:=Group.IndexOf(Target);
+    if APoint.X >= TabRect(Target.ID).Left + TabRect(Target.ID).Width / 2 then Inc(Result.FIndex);
   end else
   begin
     Target:=Group.Active;
@@ -950,43 +964,57 @@ begin
       DY:=(P.Y - R.Top - FHeaderHeight) / Max(1, R.Height - FHeaderHeight);
       if Min(DX, 1 - DX) < Min(DY, 1 - DY) then
       begin
-        if DX < 0.25 then FPosition:=gdpLeft
-        else if DX > 0.75 then FPosition:=gdpRight;
+        if DX < 0.25 then Result.FPosition:=gdpLeft
+        else if DX > 0.75 then Result.FPosition:=gdpRight;
       end
-      else if DY < 0.25 then FPosition:=gdpTop
-      else if DY > 0.75 then FPosition:=gdpBottom;
+      else if DY < 0.25 then Result.FPosition:=gdpTop
+      else if DY > 0.75 then Result.FPosition:=gdpBottom;
     end;
   end;
-  if FLayout.Preview(Source, Target, FPosition, 0.5, R) then
+  if FLayout.Preview(Source, Target, Result.FPosition, 0.5, R) then
   begin
-    FTargetID:=Target.ID;
-    FPreview:=ScreenRect(R);
+    Result.FTargetID:=Target.ID;
+    Result.FBounds:=ScreenRect(R);
   end;
+end;
+
+procedure TGuiDocumentTabs.ApplyDrop(const AID: String; const ADrop: TGuiDockDrop);
+var
+  Panel: TGuiDockPanel;
+  Index: Integer;
+begin
+  if ADrop.TargetID = '' then Exit;
+  Panel:=Panels[AID];
+  Index:=ADrop.Index;
+  if (Panel.Group = Panels[ADrop.TargetID].Group) AND (Index > Panel.Group.IndexOf(Panel)) then Dec(Index);
+  FLayout.Dock(Panel, Panels[ADrop.TargetID], ADrop.Position, 0.5, Index);
+  Select(AID);
+end;
+
+procedure TGuiDocumentTabs.UpdateDrop(const APoint: TGuiPoint);
+begin
+  FCurrentPoint:=APoint;
+  FDrop:=FindDrop(FPressedID, APoint);
 end;
 
 procedure TGuiDocumentTabs.FinishDrop;
 var
-  ID, TargetID: String;
-  Index: Integer;
+  ID: String;
+  Drop: TGuiDockDrop;
   P: TGuiPoint;
   R: TGuiRect;
-  Panel: TGuiDockPanel;
 begin
   ID:=FPressedID;
-  TargetID:=FTargetID;
-  Index:=FTargetIndex;
-  Panel:=Panels[ID];
+  Drop:=FDrop;
   ResetDrag(False);
-  if TargetID <> '' then
+  if Drop.TargetID <> '' then
   begin
-    if (Panel.Group = Panels[TargetID].Group) AND (Index > Panel.Group.IndexOf(Panel)) then Dec(Index);
-    FLayout.Dock(Panel, Panels[TargetID], FPosition, 0.5, Index);
-    Select(ID);
+    ApplyDrop(ID, Drop);
     Exit;
   end;
   if GuiRectContains(AbsoluteBounds, FCurrentPoint) then Exit;
   P:=Local(FCurrentPoint);
-  R:=Panel.FloatingBounds;
+  R:=Panels[ID].FloatingBounds;
   R.Left:=P.X - 20;
   R.Top:=P.Y - 12;
   Detach(ID, R, FScope = gtfsDesktop);

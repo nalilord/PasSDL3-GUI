@@ -1165,6 +1165,8 @@ begin
   Rect:=AbsoluteBounds;
   ACanvas.FillRect(Rect, Style.BackgroundColor);
 
+  { A bar that is too narrow must not paint over its neighbours. }
+  ACanvas.PushClipRect(Rect);
   for I:=0 to FItems.Count - 1 do
   begin
     States:=[gcvsNormal];
@@ -1183,6 +1185,7 @@ begin
       GuiInflateRect(ItemRect, GuiBoxLTRB(10, 2, 10, 2)),
       GuiResolveTextColor(Style, States), TextHorizontalAlign, TextVerticalAlign);
   end;
+  ACanvas.PopClipRect;
 
   if FShowBarBorder then
   begin

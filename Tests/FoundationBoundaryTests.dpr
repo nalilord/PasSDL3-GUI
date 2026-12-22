@@ -38,6 +38,8 @@ type
     override;
     function RestoreFocusWithin(ARoot, AExcept: TGuiControl): Boolean;
     override;
+    procedure ShowModal(AControl: TGuiControl);
+    override;
     procedure CloseModal(AControl: TGuiControl);
     override;
     procedure CancelInput;
@@ -128,6 +130,10 @@ end;
 function TTestContext.RestoreFocusWithin(ARoot, AExcept: TGuiControl): Boolean;
 begin
   Result:=False;
+end;
+
+procedure TTestContext.ShowModal(AControl: TGuiControl);
+begin
 end;
 
 procedure TTestContext.CloseModal(AControl: TGuiControl);

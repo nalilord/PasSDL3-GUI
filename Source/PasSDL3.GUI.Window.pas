@@ -8,7 +8,7 @@ interface
 
 uses
   SysUtils, Math, IniFiles, SDL3, PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Host.SDL3,
-  PasSDL3.GUI.Controls.TitleBar;
+  PasSDL3.GUI.Controls.TitleBar, PasSDL3.GUI.Controls.Forms, PasSDL3.GUI.Controls.Dialogs;
 
 type
   TGuiFrameStyle = (gfsNative, gfsIntegrated, gfsCustom);
@@ -19,10 +19,11 @@ type
     FWindow: PSDL_Window;
     FRenderer: PSDL_Renderer;
     FHost: TGuiSDL3Host;
-    FTitleBar: TGuiTitleBar;
+    FTitleBar, FOwnBar: TGuiTitleBar;
     FPlatformFrame: TObject;
-    FOwnsWindow, FHitTest, FBorderChanged, FCloseRequested: Boolean;
-    FStyle: TGuiFrameStyle;
+    FOwnsWindow, FHitTest, FBorderChanged, FCloseRequested, FBorderless: Boolean;
+    FButtons: TGuiDialogButtons;
+    FStyle, FRequested: TGuiFrameStyle;
     FOnCloseQuery: TGuiCloseQuery;
     FScaleX, FScaleY, FOffsetX, FOffsetY: Single;
     FWidth, FHeight: Integer;
@@ -32,8 +33,13 @@ type
     procedure RememberPosition;
     function GetRoot: TGuiControl;
     procedure InitFrame(AStyle: TGuiFrameStyle);
+    procedure InstallFrame(AStyle: TGuiFrameStyle);
+    procedure RemoveFrame;
+    procedure ApplyBorder(AForm: TGuiForm);
     procedure SyncFrame;
     procedure Command(APart: TGuiTitlePart);
+    procedure SwitchBar(ABar: TGuiTitleBar);
+    procedure BarReleased(Sender: TObject);
   public
     constructor Create(const ATitle: String; AWidth, AHeight: Integer; AStyle: TGuiFrameStyle = gfsNative;
       AFlags: TSDL_WindowFlags = SDL_WINDOW_RESIZABLE);
@@ -41,6 +47,18 @@ type
     destructor Destroy; override;
     function SetBounds(X, Y, W, H: Integer): Boolean;
     function SetMinimumSize(AWidth, AHeight: Integer): Boolean;
+    { Lets the title bar of a form serve as the one of this window. ARoot is the
+      bar or a control that holds it, usually a form from the XML loader. The bar
+      stays where it is, so align the form to fill the window. Returns False when
+      there is no title bar. The window returns to its own once the form is freed. }
+    function UseTitleBar(ARoot: TGuiControl): Boolean;
+    { Turns the window into the one that a form asks for: its size, title, frame,
+      buttons and title bar. AForm fills the window and joins Root if it is not there
+      yet. Any control will do, but only a TGuiForm has window settings. Call it
+      before showing the window, and after setting a render scale. }
+    procedure UseForm(AForm: TGuiControl);
+    { Changes the decoration of the window. }
+    procedure SetFrameStyle(AStyle: TGuiFrameStyle);
     procedure RequestClose;
     procedure SavePlacement(AIni: TCustomIniFile; const ASection: String);
     function RestorePlacement(AIni: TCustomIniFile; const ASection: String): Boolean;
@@ -135,16 +153,26 @@ begin
 end;
 
 procedure TGuiAppWindow.InitFrame(AStyle: TGuiFrameStyle);
-var
-  Flags: TSDL_WindowFlags;
 begin
+  FButtons:=[gdbMinimize, gdbMaximize, gdbClose];
   FHost:=TGuiSDL3Host.Create(FRenderer);
   Root.StyleClass:='Window';
-  FTitleBar:=TGuiTitleBar.Create;
+  FRequested:=AStyle;
+  FOwnBar:=TGuiTitleBar.Create;
+  FTitleBar:=FOwnBar;
   Root.Add(FTitleBar);
   FTitleBar.Caption:=String(UTF8String(SDL_GetWindowTitle(FWindow)));
   FTitleBar.OnCommand:=Command;
   FTitleBar.Visible:=AStyle <> gfsNative;
+  InstallFrame(AStyle);
+  FHost.Context.UpdateLayout;
+  RememberPosition;
+end;
+
+procedure TGuiAppWindow.InstallFrame(AStyle: TGuiFrameStyle);
+var
+  Flags: TSDL_WindowFlags;
+begin
   Flags:=SDL_GetWindowFlags(FWindow);
   if (AStyle <> gfsNative) AND ((Flags AND SDL_WINDOW_FULLSCREEN) = 0) then
   begin
@@ -172,12 +200,138 @@ begin
   end;
   FTitleBar.ConfigureFrame(FStyle = gfsCustom, (Flags AND SDL_WINDOW_RESIZABLE) <> 0, 0);
   SyncFrame;
+end;
+
+procedure TGuiAppWindow.RemoveFrame;
+begin
+  FreeAndNil(FPlatformFrame);
+  if FHitTest then SDL_SetWindowHitTest(FWindow, nil, nil);
+  if FBorderChanged then SDL_SetWindowBordered(FWindow, True);
+  FHitTest:=False;
+  FBorderChanged:=False;
+  FStyle:=gfsNative;
+end;
+
+procedure TGuiAppWindow.SetFrameStyle(AStyle: TGuiFrameStyle);
+begin
+  if AStyle = FRequested then Exit;
+  RemoveFrame;
+  FRequested:=AStyle;
+  InstallFrame(AStyle);
+  FOwnBar.Visible:=(FTitleBar = FOwnBar) AND (AStyle <> gfsNative);
   FHost.Context.UpdateLayout;
-  RememberPosition;
+end;
+
+procedure TGuiAppWindow.ApplyBorder(AForm: TGuiForm);
+var
+  Sizeable, Small: Boolean;
+  Icons: TGuiDialogButtons;
+begin
+  if FBorderless AND (AForm.BorderStyle <> gfbNone) then
+  begin
+    SDL_SetWindowBordered(FWindow, True);
+    FBorderless:=False;
+  end;
+  case AForm.Frame of
+    gffNative: SetFrameStyle(gfsNative);
+    gffIntegrated: SetFrameStyle(gfsIntegrated);
+    gffCustom: SetFrameStyle(gfsCustom);
+  end;
+  if AForm.BorderStyle = gfbNone then
+  begin
+    SetFrameStyle(gfsNative);
+    FBorderless:=SDL_SetWindowBordered(FWindow, False);
+  end;
+  Sizeable:=AForm.BorderStyle = gfbSizeable;
+  Small:=AForm.BorderStyle IN [gfbDialog, gfbToolWindow];
+  SDL_SetWindowResizable(FWindow, Sizeable);
+  SDL_SetWindowAlwaysOnTop(FWindow, AForm.StayOnTop);
+  Icons:=AForm.BorderIcons;
+  if Small then Icons:=Icons * [gdbClose];
+  if NOT Sizeable then Icons:=Icons - [gdbMaximize];
+  FButtons:=Icons;
+  FTitleBar.ShowParts(gdbMinimize IN Icons, gdbMaximize IN Icons, gdbClose IN Icons);
+  {$IFDEF MSWINDOWS}
+  if NOT FBorderless then
+    GuiSetWindowButtons(FWindow, gdbMinimize IN Icons, gdbMaximize IN Icons, gdbClose IN Icons,
+      AForm.BorderStyle = gfbDialog, AForm.BorderStyle = gfbToolWindow);
+  {$ENDIF}
+  FTitleBar.ConfigureFrame(FStyle = gfsCustom, Sizeable, 0);
+  SyncFrame;
+end;
+
+procedure TGuiAppWindow.UseForm(AForm: TGuiControl);
+var
+  Size, Least: TGuiSize;
+  Title: UTF8String;
+  Bar, ScaleX, ScaleY, Density: Single;
+  Area: TSDL_Rect;
+  X, Y, W, H: Integer;
+  Settings: TGuiForm;
+begin
+  if NOT Assigned(AForm) then raise EArgumentNilException.Create('A form is required');
+  Size:=GuiSize(AForm.Bounds.Width, AForm.Bounds.Height);
+  if Size.Width < 1 then Size.Width:=640;
+  if Size.Height < 1 then Size.Height:=440;
+  if AForm.Parent <> Root then Root.Add(AForm);
+  Settings:=nil;
+  if AForm IS TGuiForm then Settings:=TGuiForm(AForm);
+  if AForm.Caption <> '' then
+  begin
+    Title:=UTF8String(AForm.Caption);
+    SDL_SetWindowTitle(FWindow, PAnsiChar(Title));
+    FOwnBar.Caption:=AForm.Caption;
+  end;
+  AForm.Align:=gaClient;
+  if Assigned(Settings) then ApplyBorder(Settings);
+  UseTitleBar(AForm);
+  FHost.Context.UpdateLayout;
+
+  { The form keeps its size below the title bar of the window. }
+  Bar:=0;
+  if FOwnBar.Visible then Bar:=FOwnBar.Bounds.Height;
+  if NOT SDL_GetRenderScale(FRenderer, @ScaleX, @ScaleY) then
+  begin
+    ScaleX:=1;
+    ScaleY:=1;
+  end;
+  Density:=SDL_GetWindowPixelDensity(FWindow);
+  if Density <= 0 then Density:=1;
+  ScaleX:=ScaleX / Density;
+  ScaleY:=ScaleY / Density;
+  Least:=GuiSize(AForm.MinWidth, AForm.MinHeight);
+  if (Least.Width > 0) OR (Least.Height > 0) then
+    SetMinimumSize(Round(Least.Width * ScaleX), Round((Least.Height + Bar) * ScaleY));
+  W:=Round(Size.Width * ScaleX);
+  H:=Round((Size.Height + Bar) * ScaleY);
+  SDL_GetWindowPosition(FWindow, @X, @Y);
+  if SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(FWindow), @Area) then
+  begin
+    W:=Min(W, Area.w);
+    H:=Min(H, Area.h);
+    if NOT Assigned(Settings) OR (Settings.Position = gfpCenter) then
+    begin
+      X:=Area.x + (Area.w - W) DIV 2;
+      Y:=Area.y + (Area.h - H) DIV 2;
+    end;
+  end;
+  SetBounds(X, Y, W, H);
+  if Assigned(Settings) then
+    case Settings.WindowState of
+      gdsMaximized: SDL_MaximizeWindow(FWindow);
+      gdsMinimized: SDL_MinimizeWindow(FWindow);
+    end;
+  { The renderer learns the new size from the events of the window. }
+  SDL_SyncWindow(FWindow);
+  SDL_PumpEvents;
+  SyncViewport;
 end;
 
 destructor TGuiAppWindow.Destroy;
 begin
+  { Without this the frame of the system shows for a moment while the own one goes away. }
+  if FOwnsWindow AND Assigned(FWindow) then SDL_HideWindow(FWindow);
+  if Assigned(FTitleBar) then FTitleBar.OnRelease:=nil;
   FPlatformFrame.Free;
   if FHitTest then SDL_SetWindowHitTest(FWindow, nil, nil);
   if FBorderChanged then SDL_SetWindowBordered(FWindow, True);
@@ -188,6 +342,62 @@ begin
     if Assigned(FWindow) then SDL_DestroyWindow(FWindow);
   end;
   inherited;
+end;
+
+procedure TGuiAppWindow.SwitchBar(ABar: TGuiTitleBar);
+begin
+  FTitleBar.OnCommand:=nil;
+  FTitleBar.OnRelease:=nil;
+  FTitleBar:=ABar;
+  FTitleBar.OnCommand:=Command;
+  if ABar <> FOwnBar then FTitleBar.OnRelease:=BarReleased;
+  FOwnBar.Visible:=(ABar = FOwnBar) AND (FRequested <> gfsNative);
+  FTitleBar.ShowParts(gdbMinimize IN FButtons, gdbMaximize IN FButtons, gdbClose IN FButtons);
+  {$IFDEF MSWINDOWS}
+  if Assigned(FPlatformFrame) then TGuiWin32Frame(FPlatformFrame).Bar:=ABar;
+  {$ENDIF}
+  FTitleBar.ConfigureFrame(FStyle = gfsCustom, (SDL_GetWindowFlags(FWindow) AND SDL_WINDOW_RESIZABLE) <> 0, 0);
+  SyncFrame;
+end;
+
+procedure TGuiAppWindow.BarReleased(Sender: TObject);
+begin
+  if Sender = FTitleBar then SwitchBar(FOwnBar);
+end;
+
+function TGuiAppWindow.UseTitleBar(ARoot: TGuiControl): Boolean;
+var
+  Bar: TGuiTitleBar;
+  Title: UTF8String;
+
+  procedure Find(AControl: TGuiControl);
+  var
+    I: Integer;
+  begin
+    if AControl IS TGuiTitleBar then Bar:=TGuiTitleBar(AControl);
+    I:=0;
+    while NOT Assigned(Bar) AND (I < AControl.ChildCount) do
+    begin
+      Find(AControl.Children[I]);
+      Inc(I);
+    end;
+  end;
+
+begin
+  Bar:=nil;
+  if Assigned(ARoot) then Find(ARoot);
+  Result:=Assigned(Bar);
+  if NOT Result OR (Bar = FTitleBar) then Exit;
+  if Bar.Caption = '' then Bar.Caption:=FTitleBar.Caption
+  else
+  begin
+    Title:=UTF8String(Bar.Caption);
+    SDL_SetWindowTitle(FWindow, PAnsiChar(Title));
+  end;
+  { The system frame shows the title already. }
+  if (FRequested = gfsNative) AND NOT FBorderless then Bar.ShowTitle:=False;
+  SwitchBar(Bar);
+  FHost.Context.UpdateLayout;
 end;
 
 procedure TGuiAppWindow.SyncFrame;

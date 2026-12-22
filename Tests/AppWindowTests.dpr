@@ -76,6 +76,91 @@ begin
   end;
 end;
 
+function FilledPanel(AParent: TGuiControl; AAlign: TGuiAlign; AWidth: Single): TGuiPanel;
+begin
+  Result:=TGuiPanel.Create;
+  AParent.Add(Result);
+  Result.Align:=AAlign;
+  Result.Bounds:=GuiRect(0, 0, AWidth, 28);
+end;
+
+procedure CheckContent;
+var
+  Bar: TGuiTitleBar;
+  Menu, First, Last, Middle: TGuiPanel;
+  Text: TGuiLabel;
+  W: Integer;
+  Drag: TGuiRect;
+begin
+  Bar:=TGuiTitleBar.Create;
+  try
+    Bar.Caption:='XDCR';
+    Bar.Icon:=GuiColorDrawable(GuiColor(90, 120, 255));
+    Bar.ConfigureFrame(True, True, 0);
+    Menu:=FilledPanel(Bar, gaLeft, 200);
+    First:=FilledPanel(Bar, gaRight, 60);
+    Last:=FilledPanel(Bar, gaRight, 90);
+    for W:=260 to 1200 do
+    begin
+      Bar.Arrange(GuiRect(0, 0, W, 46));
+      Drag:=Bar.PartBounds(gtpDrag);
+      if (Drag.Width < 28) OR (Bar.PartAt(Center(Drag)) <> gtpDrag) then raise Exception.CreateFmt('no room to drag at %d', [W]);
+      if Menu.Bounds.Left + Menu.Bounds.Width > Drag.Left then raise Exception.CreateFmt('left overlaps at %d', [W]);
+      if (Last.Bounds.Width > 0) AND (First.Bounds.Width > 0) AND (First.Bounds.Left + First.Bounds.Width > Last.Bounds.Left) then
+        raise Exception.CreateFmt('right order at %d', [W]);
+      if (Last.Bounds.Width > 0) AND ((Last.Bounds.Left < Drag.Left + Drag.Width) OR
+        (Last.Bounds.Left + Last.Bounds.Width > Bar.PartBounds(gtpMinimize).Left)) then raise Exception.CreateFmt('right overlaps at %d', [W]);
+    end;
+    Check((Menu.Bounds.Width = 200) AND (First.Bounds.Width = 60) AND (Last.Bounds.Width = 90) AND (Menu.Bounds.Top = 9),
+      'controls in the title bar get their size back and stay apart at 941 widths');
+    Check((Menu.Bounds.Left >= 42) AND (Bar.PartAt(Center(Menu.AbsoluteBounds)) = gtpClient), 'controls follow the logo and take input');
+    Middle:=FilledPanel(Bar, gaClient, 10);
+    Bar.Arrange(GuiRect(0, 0, 900, 46));
+    Check((Middle.Bounds.Width > 200) AND (Middle.Bounds.Left >= Menu.Bounds.Left + 200) AND (Bar.PartBounds(gtpDrag).Width >= 28),
+      'a client control fills the space between');
+    Middle.Free;
+    Text:=TGuiLabel.Create;
+    Bar.Add(Text);
+    Text.Align:=gaLeft;
+    Text.Bounds:=GuiRect(0, 0, 80, 20);
+    Bar.Arrange(GuiRect(0, 0, 900, 46));
+    Check(Bar.PartAt(Center(Text.AbsoluteBounds)) = gtpDrag, 'text moves the window');
+  finally
+    Bar.Free;
+  end;
+end;
+
+procedure CheckAdoption(AStyle: TGuiFrameStyle);
+var
+  App: TGuiAppWindow;
+  Form: TGuiPanel;
+  Bar, Own: TGuiTitleBar;
+begin
+  App:=TGuiAppWindow.Create('Own', 680, 420, AStyle, SDL_WINDOW_RESIZABLE OR SDL_WINDOW_HIDDEN);
+  try
+    Own:=App.TitleBar;
+    Form:=TGuiPanel.Create;
+    App.Root.Add(Form);
+    Form.Align:=gaClient;
+    Check(NOT App.UseTitleBar(Form) AND (App.TitleBar = Own), 'a form without a title bar changes nothing');
+    Bar:=TGuiTitleBar.Create;
+    Form.Add(Bar);
+    Bar.Caption:='Adopted';
+    Check(App.UseTitleBar(Form) AND (App.TitleBar = Bar) AND NOT Own.Visible AND Bar.Visible, 'the window uses the bar of a form');
+    Check(String(SDL_GetWindowTitle(App.Window)) = 'Adopted', 'the window takes its caption');
+    Check(Bar.ShowTitle = (AStyle <> gfsNative), 'the title shows once');
+    App.Render;
+    Check((Bar.PartBounds(gtpClose).Width > 0) = (App.FrameStyle = gfsCustom), 'window buttons match the frame');
+    if Assigned(Bar.OnCommand) then Bar.OnCommand(gtpClose);
+    Check(App.CloseRequested, 'its close button works');
+    Form.Free;
+    Check((App.TitleBar = Own) AND (Own.Visible = (AStyle <> gfsNative)), 'freeing the form returns the own bar');
+    App.Render;
+  finally
+    App.Free;
+  end;
+end;
+
 {$IFDEF MSWINDOWS}
 procedure WatchClickHint(AData: Pointer; AName, AOld, ANew: PAnsiChar); cdecl;
 begin
@@ -287,6 +372,40 @@ begin
 end;
 {$ENDIF}
 
+{$IFDEF MSWINDOWS}
+var
+  CloseProc: Pointer;
+  VisibleChanges: Integer;
+
+function WatchClose(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): LRESULT; stdcall;
+begin
+  if (Msg = WM_STYLECHANGED) OR ((Msg = WM_WINDOWPOSCHANGING) AND (PWindowPos(LParam)^.flags AND SWP_FRAMECHANGED <> 0)) then
+    if IsWindowVisible(Wnd) then Inc(VisibleChanges);
+  Result:=CallWindowProc(CloseProc, Wnd, Msg, WParam, LParam);
+end;
+
+{ The system frame must not flash up while a window with its own frame closes. }
+procedure CheckClose(AStyle: TGuiFrameStyle);
+var
+  App: TGuiAppWindow;
+  Wnd: HWND;
+begin
+  App:=TGuiAppWindow.Create('Close', 400, 300, AStyle);
+  try
+    Wnd:=HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(App.Window), 'SDL.window.win32.hwnd', nil));
+    if Wnd = 0 then Exit;
+    App.Render;
+    SDL_RenderPresent(App.Renderer);
+    Check(IsWindowVisible(Wnd), 'window shows before it closes');
+    VisibleChanges:=0;
+    CloseProc:=Pointer(SetWindowLongPtr(Wnd, GWLP_WNDPROC, LONG_PTR(@WatchClose)));
+  finally
+    App.Free;
+  end;
+  Check(VisibleChanges = 0, 'frame ' + IntToStr(Ord(AStyle)) + ' stays the same until the window is gone, changes: ' + IntToStr(VisibleChanges));
+end;
+{$ENDIF}
+
 procedure CheckWindow(AStyle: TGuiFrameStyle);
 var
   App, Borrowed: TGuiAppWindow;
@@ -342,13 +461,122 @@ begin
   Check(NOT Assigned(SDL_GetWindowFromID(ID)), 'owned window released');
 end;
 
+procedure CheckForm;
+var
+  App: TGuiAppWindow;
+  Form: TGuiForm;
+  W, H: Integer;
+  Real: Boolean;
+
+  function Has(AFlag: TSDL_WindowFlags): Boolean;
+  begin
+    Result:=(SDL_GetWindowFlags(App.Window) AND AFlag) <> 0;
+  end;
+
+begin
+  { The dummy driver cannot change the frame of a window. }
+  Real:=String(SDL_GetCurrentVideoDriver) <> 'dummy';
+  App:=TGuiAppWindow.Create('Form', 680, 420, gfsNative, SDL_WINDOW_RESIZABLE OR SDL_WINDOW_HIDDEN);
+  try
+    Form:=TGuiForm.Create;
+    Form.Caption:='Settings';
+    Form.Bounds:=GuiRect(0, 0, 420, 300);
+    Form.MinWidth:=200;
+    Form.MinHeight:=150;
+    App.UseForm(Form);
+    SDL_GetWindowSize(App.Window, @W, @H);
+    Check((Form.Parent = App.Root) AND (Form.Align = gaClient), 'the form fills the window');
+    Check((W = 420) AND (H = 300), 'the window takes the size of the form');
+    Check(String(SDL_GetWindowTitle(App.Window)) = 'Settings', 'the window takes the title of the form');
+    Check(Has(SDL_WINDOW_RESIZABLE) AND NOT Has(SDL_WINDOW_ALWAYS_ON_TOP), 'a sizeable form');
+    SDL_GetWindowMinimumSize(App.Window, @W, @H);
+    Check((W >= 200) AND (H >= 150), 'the window takes the smallest size');
+
+    Form.Frame:=gffCustom;
+    Form.BorderIcons:=[gdbMinimize, gdbClose];
+    App.UseForm(Form);
+    App.Render;
+    if App.FrameStyle = gfsCustom then
+    begin
+      Check((App.TitleBar.PartBounds(gtpMinimize).Width > 0) AND (App.TitleBar.PartBounds(gtpClose).Width > 0), 'the chosen buttons');
+      Check(App.TitleBar.PartBounds(gtpMaximize).Width = 0, 'no button that the form leaves out');
+      Form.BorderStyle:=gfbDialog;
+      App.UseForm(Form);
+      App.Render;
+      Check((App.TitleBar.PartBounds(gtpMinimize).Width = 0) AND (App.TitleBar.PartBounds(gtpClose).Width > 0), 'a dialog has a close button');
+    end;
+    Form.BorderStyle:=gfbDialog;
+    Form.StayOnTop:=True;
+    App.UseForm(Form);
+    Check(NOT Real OR (NOT Has(SDL_WINDOW_RESIZABLE) AND Has(SDL_WINDOW_ALWAYS_ON_TOP)), 'a dialog on top keeps its size');
+    Form.BorderStyle:=gfbNone;
+    App.UseForm(Form);
+    Check(NOT App.TitleBar.Visible AND (NOT Real OR Has(SDL_WINDOW_BORDERLESS)), 'a form without a border');
+    Form.BorderStyle:=gfbSizeable;
+    Form.Frame:=gffNative;
+    App.UseForm(Form);
+    App.Render;
+    Check(NOT Real OR (NOT Has(SDL_WINDOW_BORDERLESS) AND Has(SDL_WINDOW_RESIZABLE)), 'the border comes back');
+  finally
+    App.Free;
+  end;
+end;
+
+{ A dialog that rests hidden on a form. }
+procedure CheckFormDialog;
+var
+  App: TGuiAppWindow;
+  Form: TGuiForm;
+  Dialog: TGuiDialog;
+  Round: Integer;
+begin
+  App:=TGuiAppWindow.Create('Dialog', 680, 420, gfsNative, SDL_WINDOW_HIDDEN);
+  try
+    Form:=TGuiForm.Create;
+    Form.Bounds:=GuiRect(0, 0, 600, 400);
+    Dialog:=TGuiDialog.Create;
+    Dialog.Bounds:=GuiRect(0, 0, 300, 200);
+    Dialog.Visible:=False;
+    Dialog.StandardButtons:=[gsbOk, gsbCancel];
+    Form.Add(Dialog);
+    App.UseForm(Form);
+    for Round:=1 to 2 do
+    begin
+      Dialog.ShowModal;
+      App.Render;
+      Check(Assigned(App.Host.Context.ModalControl) AND Dialog.Visible, 'the dialog shows above the form');
+      Check(Abs(Dialog.AbsoluteBounds.Left + 150 - App.Root.Bounds.Width / 2) < 2, 'the dialog is centered');
+      if Round = 1 then Dialog.ExecuteDefault
+      else Dialog.ExecuteCancel;
+      Check(NOT Assigned(App.Host.Context.ModalControl) AND NOT Dialog.Visible, 'the dialog closes');
+    end;
+    Check(Dialog.ModalResult = gmrCancel, 'the button gives the result');
+    Dialog.ShowModal;
+    Form.Free;
+    Check(NOT Assigned(App.Host.Context.ModalControl), 'the dialog goes away with its form');
+    App.Render;
+  finally
+    App.Free;
+  end;
+end;
+
 var
   Style: TGuiFrameStyle;
 begin
   CheckBar;
+  CheckContent;
   if NOT SDL_Init(SDL_INIT_VIDEO) then raise Exception.Create(String(SDL_GetError));
   try
-    for Style:=Low(TGuiFrameStyle) to High(TGuiFrameStyle) do CheckWindow(Style);
+    for Style:=Low(TGuiFrameStyle) to High(TGuiFrameStyle) do
+    begin
+      CheckWindow(Style);
+      CheckAdoption(Style);
+      {$IFDEF MSWINDOWS}
+      CheckClose(Style);
+      {$ENDIF}
+    end;
+    CheckForm;
+    CheckFormDialog;
   finally
     SDL_Quit;
   end;

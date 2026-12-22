@@ -27,6 +27,7 @@ type
     procedure CancelMaxPress;
     procedure UpdateFrame;
   public
+    property Bar: TGuiTitleBar read FBar write FBar;
     function Install(AWindow: PSDL_Window; ABar: TGuiTitleBar; AIntegrated: Boolean): Boolean;
     function SetBounds(X, Y, W, H: Integer; AMove: Boolean): Boolean;
     procedure Sync(ARenderer: PSDL_Renderer);
@@ -34,6 +35,8 @@ type
   end;
 
 procedure GuiEnableDesktopActivationClicks(AWindow: PSDL_Window);
+{ Style bits that SDL has no function for. }
+procedure GuiSetWindowButtons(AWindow: PSDL_Window; AMinimize, AMaximize, AClose, ADialog, ATool: Boolean);
 {$ENDIF}
 
 implementation
@@ -137,6 +140,33 @@ var
 begin
   Wnd:=HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(AWindow), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nil));
   if Wnd <> 0 then InstallSubclass(Wnd, DesktopProc, 0, 0);
+end;
+
+procedure GuiSetWindowButtons(AWindow: PSDL_Window; AMinimize, AMaximize, AClose, ADialog, ATool: Boolean);
+var
+  Wnd: HWND;
+  Style, Extended: LONG_PTR;
+
+  procedure Choose(var AStyle: LONG_PTR; AMask: LONG_PTR; AOn: Boolean);
+  begin
+    if AOn then AStyle:=AStyle OR AMask
+    else AStyle:=AStyle AND NOT AMask;
+  end;
+
+begin
+  Wnd:=HWND(SDL_GetPointerProperty(SDL_GetWindowProperties(AWindow), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nil));
+  if Wnd = 0 then Exit;
+  Style:=GetWindowLongPtr(Wnd, GWL_STYLE);
+  Extended:=GetWindowLongPtr(Wnd, GWL_EXSTYLE);
+  Choose(Style, WS_MINIMIZEBOX, AMinimize);
+  Choose(Style, WS_MAXIMIZEBOX, AMaximize);
+  Choose(Extended, WS_EX_DLGMODALFRAME, ADialog);
+  Choose(Extended, WS_EX_TOOLWINDOW, ATool);
+  SetWindowLongPtr(Wnd, GWL_STYLE, Style);
+  SetWindowLongPtr(Wnd, GWL_EXSTYLE, Extended);
+  if AClose then EnableMenuItem(GetSystemMenu(Wnd, False), SC_CLOSE, MF_BYCOMMAND OR MF_ENABLED)
+  else EnableMenuItem(GetSystemMenu(Wnd, False), SC_CLOSE, MF_BYCOMMAND OR MF_GRAYED);
+  SetWindowPos(Wnd, 0, 0, 0, 0, 0, SWP_NOMOVE OR SWP_NOSIZE OR SWP_NOZORDER OR SWP_NOACTIVATE OR SWP_FRAMECHANGED);
 end;
 
 function FrameProc(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM; ID: UINT_PTR; Data: DWORD_PTR): LRESULT; stdcall;

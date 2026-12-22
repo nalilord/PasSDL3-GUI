@@ -36,6 +36,7 @@ is available on Delphi only.
 
 - Register new public visual classes in the [API test](Tests/AllPublicApiTests.dpr) and [Test Lab](Examples/01_test_lab/TestLab.App.pas).
 - Link the class, its implementation and its example in the [control index](Docs/CONTROLS.md). Describe ownership, input and defaults in the [developer guide](Docs/DEVELOPER_GUIDE.md).
+- The [Form Designer](Tools/FormDesigner/README.md) offers new controls and properties of the XML loader. Add an entry and an icon for new elements, then run `FormDesigner -self-test`.
 - Update the [unit map](Docs/ARCHITECTURE.md#unit-ownership) for new units. Keep the [Test Lab section map](Examples/01_test_lab/README.md#section-map) in capture order.
 - Use [Test Lab capture mode](Examples/01_test_lab/README.md#unattended-runs) for visual changes. Keep raw BMPs under `Bin/`. For the [gallery](Docs/GALLERY.md), export representative PNGs to `Docs/images/` at native resolution and include descriptive alt text.
 

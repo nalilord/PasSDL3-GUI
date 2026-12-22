@@ -268,6 +268,8 @@ type
     function CaptionIndex: Integer; override;
     function CanEditCaption(AIndex: Integer): Boolean; override;
     procedure RevealCaption(AIndex: Integer); override;
+    { Room to keep free before each caption, for example for an image. }
+    function CaptionIndent(AIndex: Integer): TGuiFloat; virtual;
     function CaptionBounds(AIndex: Integer): TGuiRect; override;
     function ReadCaption(AIndex: Integer): String; override;
     procedure WriteCaption(AIndex: Integer; const AValue: String); override;
@@ -1536,12 +1538,17 @@ begin
   SelectedIndex:=AIndex;
 end;
 
+function TGuiTreeView.CaptionIndent(AIndex: Integer): TGuiFloat;
+begin
+  Result:=0;
+end;
+
 function TGuiTreeView.CaptionBounds(AIndex: Integer): TGuiRect;
 var View: TGuiRect;
 begin
   View:=GetContentRect;
   Result:=RowEditorBounds(View, View.Top + ViewIndex(AIndex) * ItemHeight - ScrollY, ItemHeight);
-  Result:=GuiInflateRect(Result, GuiBoxLTRB(16 + Nodes[AIndex].Level * 16, 0, 0, 0));
+  Result:=GuiInflateRect(Result, GuiBoxLTRB(16 + Nodes[AIndex].Level * 16 + CaptionIndent(AIndex), 0, 0, 0));
 end;
 
 function TGuiTreeView.ReadCaption(AIndex: Integer): String;
@@ -1932,7 +1939,7 @@ begin
 
       if Style.ClassicEdges AND (I = FSelectedIndex) AND Focused AND FocusVisible AND (Style.FocusWidth > 0) then
         GuiClassicFocus(ACanvas, ItemRect, Ink);
-      if NOT IsEditingItem(I) then DrawControlText(ACanvas, Node.Text, GuiInflateRect(ItemRect, GuiBoxLTRB(22 + (Node.Level * 16), 2, 8, 2)),
+      if NOT IsEditingItem(I) then DrawControlText(ACanvas, Node.Text, GuiInflateRect(ItemRect, GuiBoxLTRB(22 + (Node.Level * 16) + CaptionIndent(I), 2, 8, 2)),
         Ink, ghtaLeft, gvtaCenter);
       finally
         ACanvas.PopClipRect;

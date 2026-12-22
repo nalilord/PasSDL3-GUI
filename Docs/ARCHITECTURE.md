@@ -19,6 +19,7 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Fonts` / `.Fonts.SDLTTF` | Font discovery, rendering, caches and emoji fallback |
 | `PasSDL3.GUI.Clipboard` / `.Clipboard.SDL3` | Clipboard provider and operating system adapter |
 | `PasSDL3.GUI.Input.SDL3` | Conversion of SDL input into GUI events |
+| `PasSDL3.GUI.Loader.Form` | Optional base class for the code behind an XML form |
 | `PasSDL3.GUI.Loader.XML` | Optional [Delphi layout loader](DEVELOPER_GUIDE.md#xml-layouts) |
 | `PasSDL3.GUI.Core` | `TGuiControl`, `TGuiContainer`, `TGuiPopupControl`, base events/layout state, the context-services contract, and shared scroll/focus helpers |
 | `PasSDL3.GUI.Context` | `TGuiContext`, layer controls/kinds, focus, capture, modal state, routing, tooltips, and scheduled interaction updates |
@@ -90,6 +91,7 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Controls.Dialogs` | Dialogs, modal overlay, window modes, dockable tool windows, and the desktop peer contract |
 | `PasSDL3.GUI.Theme` / `.Theme.Files` | Theme data/application and optional INI persistence |
 | `PasSDL3.GUI.Host.SDL3` / adapters | SDL event, rendering, clipboard, font, and host integration |
+| `PasSDL3.GUI.Controls.Forms` | `TGuiForm`, the root of an XML layout, with the window settings that `TGuiAppWindow.UseForm` applies |
 | `PasSDL3.GUI.Controls.TitleBar` / `.Controls.Ribbon` | Portable title strip, hit regions, tabs, responsive groups, gallery and action layout |
 | `PasSDL3.GUI.Window` / `.Window.Win32` | SDL application window creation, attachment and placement. Win32 adapter for native caption messages |
 | `PasSDL3.GUI.Host.SDL3.Desktop` | Native SDL utility windows for detached palettes, cross-window dragging and redocking |

@@ -10,11 +10,14 @@ uses
   SysUtils,
   Classes,
   Variants,
+  Generics.Collections,
   Xml.XMLDoc,
   Xml.XMLIntf,
   PasSDL3.GUI.Types,
   PasSDL3.GUI.Core,
   PasSDL3.GUI.Actions,
+  PasSDL3.GUI.Loader.Properties,
+  PasSDL3.GUI.Controls.Animation,
   PasSDL3.GUI.Controls.Ribbon,
   PasSDL3.GUI.Controls.TitleBar,
   PasSDL3.GUI.Controls.Containers,
@@ -59,6 +62,7 @@ uses
   PasSDL3.GUI.Controls.Menus,
   PasSDL3.GUI.Controls.Bars,
   PasSDL3.GUI.Controls.Dialogs,
+  PasSDL3.GUI.Controls.Forms,
   PasSDL3.GUI.Docking.Model,
   PasSDL3.GUI.Controls.Docking,
   PasSDL3.GUI.Controls.Range,
@@ -70,27 +74,72 @@ uses
   PasSDL3.GUI.Controls.Designer;
 
 type
-  TGuiXmlActionResolver = function(const AID: String): TGuiAction of object;
+  TGuiXmlActionResolver = PasSDL3.GUI.Loader.Properties.TGuiXmlActionResolver;
+  TGuiXmlImageResolver = PasSDL3.GUI.Loader.Properties.TGuiXmlImageResolver;
   TGuiXmlControlCreatedEvent = procedure(Sender: TObject; AControl: TGuiControl; const ANode: IXMLNode) of object;
 
+  TGuiControlClass = class of TGuiControl;
+
   TGuiXmlLoader = class
+  private type
+    TElement = record
+      FName: String;
+      FControl: TGuiControlClass;
+    end;
+    TToolSplit = record
+      FTool: TGuiToolWindow;
+      FHost: String;
+      FEdge: TGuiAlign;
+    end;
   private
-    FOnResolveAction: TGuiXmlActionResolver;
+    { Attributes with rules of their own. The rest go to the property writer. }
+    FHandled: TDictionary<String, Boolean>;
+    FSplits: TArray<TToolSplit>;
+    FProperties: TGuiXmlProperties;
     FOnControlCreated: TGuiXmlControlCreatedEvent;
+    function GetResolveAction: TGuiXmlActionResolver;
+    procedure SetResolveAction(AValue: TGuiXmlActionResolver);
+    function GetResolveImage: TGuiXmlImageResolver;
+    procedure SetResolveImage(AValue: TGuiXmlImageResolver);
+    function GetEventTarget: TObject;
+    procedure SetEventTarget(AValue: TObject);
+    function HandledKey(const ANode: IXMLNode; const AName: String): String;
+    procedure WriteProperties(AObject: TObject; const ANode: IXMLNode);
+    function LoadDocument(const ADocument: IXMLDocument; AParent: TGuiControl): TGuiControl;
+    function LoadParts(AParent: TGuiControl; const ANode: IXMLNode): Boolean;
+    procedure LoadTree(ATree: TGuiTreeView; const ANode: IXMLNode; ALevel: Integer);
+    procedure LoadMenu(AMenu: TGuiMenuItem; const ANode: IXMLNode);
+    procedure LoadGraph(AEditor: TGuiNodeEditor; const ANode: IXMLNode);
+    procedure LoadContent(AParent: TGuiControl; const ANode: IXMLNode);
+
     procedure LoadRibbon(ARibbon: TGuiRibbon; const ANode: IXMLNode);
     function Attr(const ANode: IXMLNode; const AName, ADefault: String): String;
     function AttrColor(const ANode: IXMLNode; const AName: String; const ADefault: TGuiColor): TGuiColor;
     function AttrFloat(const ANode: IXMLNode; const AName: String; ADefault: TGuiFloat): TGuiFloat;
     function AttrBool(const ANode: IXMLNode; const AName: String; ADefault: Boolean): Boolean;
+    procedure SplitToolWindows(ARoot: TGuiControl);
+    procedure PlaceToolWindow(ATool: TGuiToolWindow; const ANode: IXMLNode);
     procedure ApplyCommonAttributes(AControl: TGuiControl; const ANode: IXMLNode);
     procedure LoadDocuments(ATabs: TGuiDocumentTabs; const ANode: IXMLNode);
     procedure LoadChildren(AParent: TGuiControl; const ANode: IXMLNode);
   protected
     function CreateControlForNode(const ANode: IXMLNode): TGuiControl; virtual;
   public
+    constructor Create;
+    destructor Destroy; override;
+    { The elements that create a control, and the class behind each. }
+    class function ElementNames: TArray<String>; static;
+    class function ElementClass(const AName: String): TGuiControlClass; static;
     function LoadFromFile(const AFileName: String; AParent: TGuiControl = nil): TGuiControl;
     function LoadFromString(const AXml: String; AParent: TGuiControl = nil): TGuiControl;
-    property OnResolveAction: TGuiXmlActionResolver read FOnResolveAction write FOnResolveAction;
+    { Returns the action behind an ID. An action attribute without one fails. }
+    property OnResolveAction: TGuiXmlActionResolver read GetResolveAction write SetResolveAction;
+    { Returns the image behind a name, usually a file name. }
+    property OnResolveImage: TGuiXmlImageResolver read GetResolveImage write SetResolveImage;
+    { Public methods of this object answer attributes such as onClick. Fields named
+      after a control, with or without a leading F, receive it. Without a target the
+      event attributes are ignored. }
+    property EventTarget: TObject read GetEventTarget write SetEventTarget;
     property OnControlCreated: TGuiXmlControlCreatedEvent read FOnControlCreated write FOnControlCreated;
   end;
 
@@ -98,17 +147,111 @@ implementation
 
 uses Math, TypInfo, PasSDL3.GUI.Theme.Files;
 
+{ Layout files use a decimal point on every system. Values written with the
+  local separator still load. }
+function StrToFloat(const S: String): Extended;
+var
+  Settings: TFormatSettings;
+begin
+  Settings:=FormatSettings;
+  Settings.DecimalSeparator:='.';
+  Settings.ThousandSeparator:=#0;
+  if NOT TryStrToFloat(S, Result, Settings) then
+    Result:=SysUtils.StrToFloat(S);
+end;
+
 function TGuiXmlLoader.Attr(const ANode: IXMLNode; const AName, ADefault: String): String;
 begin
   Result:=ADefault;
 
   if Assigned(ANode) AND ANode.HasAttribute(AName) then
+  begin
     Result:=VarToStr(ANode.Attributes[AName]);
+    FHandled.AddOrSetValue(HandledKey(ANode, AName), True);
+  end;
+end;
+
+constructor TGuiXmlLoader.Create;
+begin
+  inherited;
+  FHandled:=TDictionary<String, Boolean>.Create;
+  FProperties:=TGuiXmlProperties.Create;
+end;
+
+destructor TGuiXmlLoader.Destroy;
+begin
+  FProperties.Free;
+  FHandled.Free;
+  inherited;
+end;
+
+function TGuiXmlLoader.GetResolveAction: TGuiXmlActionResolver;
+begin
+  Result:=FProperties.OnResolveAction;
+end;
+
+procedure TGuiXmlLoader.SetResolveAction(AValue: TGuiXmlActionResolver);
+begin
+  FProperties.OnResolveAction:=AValue;
+end;
+
+function TGuiXmlLoader.GetResolveImage: TGuiXmlImageResolver;
+begin
+  Result:=FProperties.OnResolveImage;
+end;
+
+procedure TGuiXmlLoader.SetResolveImage(AValue: TGuiXmlImageResolver);
+begin
+  FProperties.OnResolveImage:=AValue;
+end;
+
+function TGuiXmlLoader.GetEventTarget: TObject;
+begin
+  Result:=FProperties.EventTarget;
+end;
+
+procedure TGuiXmlLoader.SetEventTarget(AValue: TObject);
+begin
+  FProperties.EventTarget:=AValue;
+end;
+
+function TGuiXmlLoader.HandledKey(const ANode: IXMLNode; const AName: String): String;
+begin
+  { The document keeps its nodes alive until loading ends. }
+  Result:=IntToHex(NativeInt(Pointer(ANode.DOMNode)), 16) + LowerCase(AName);
+end;
+
+{ Sets every attribute the loader has not read itself. Selections and scroll
+  positions come last because they depend on the other values. }
+procedure TGuiXmlLoader.WriteProperties(AObject: TObject; const ANode: IXMLNode);
+const
+  LATE = '|selectedindex|itemindex|value|scrollx|scrolly|';
+var
+  I: Integer;
+  Last: Boolean;
+  Attribute: IXMLNode;
+  Name: String;
+begin
+  for Last:=False to True do
+    for I:=0 to ANode.AttributeNodes.Count - 1 do
+    begin
+      Attribute:=ANode.AttributeNodes[I];
+      Name:=Attribute.NodeName;
+      if (Pos('|' + LowerCase(Name) + '|', LATE) > 0) = Last then
+        FProperties.Write(AObject, Name, VarToStr(Attribute.NodeValue), FHandled.ContainsKey(HandledKey(ANode, Name)));
+    end;
 end;
 
 function TGuiXmlLoader.AttrFloat(const ANode: IXMLNode; const AName: String; ADefault: TGuiFloat): TGuiFloat;
 begin
-  Result:=StrToFloatDef(Attr(ANode, AName, ''), ADefault);
+  Result:=ADefault;
+
+  try
+    if Assigned(ANode) AND ANode.HasAttribute(AName) then
+      Result:=StrToFloat(Attr(ANode, AName, ''));
+  except
+    on EConvertError do Result:=ADefault;
+  end;
 end;
 
 function TGuiXmlLoader.AttrBool(const ANode: IXMLNode; const AName: String; ADefault: Boolean): Boolean;
@@ -157,6 +300,64 @@ begin
   if NOT GuiTryParseDate(S, Result) then raise EArgumentException.Create('Expected a valid yyyy-mm-dd date');
 end;
 
+{ Tool windows that share a side with another one. The other may come later in the file. }
+procedure TGuiXmlLoader.SplitToolWindows(ARoot: TGuiControl);
+var
+  Split: TToolSplit;
+  Host: TGuiControl;
+begin
+  for Split IN FSplits do
+  begin
+    Host:=GuiXmlFindControl(ARoot, Split.FHost);
+    if NOT (Host IS TGuiToolWindow) then
+      raise EArgumentException.CreateFmt('splitHost: there is no tool window called "%s"', [Split.FHost]);
+    Split.FTool.AllowSplitDock:=True;
+    { It keeps floating beside a tool window that is not docked left or right with a title bar. }
+    Split.FTool.DockSplit(TGuiToolWindow(Host), Split.FEdge);
+  end;
+  FSplits:=nil;
+end;
+
+{ A tool window with a position floats there. An edge docks it, as thick as its size
+  across that edge. Without either it keeps its usual place at the top. }
+procedure TGuiXmlLoader.PlaceToolWindow(ATool: TGuiToolWindow; const ANode: IXMLNode);
+var
+  Edge: TGuiAlign;
+  Side: String;
+  Size: TGuiSize;
+  Split: TToolSplit;
+begin
+  Edge:=ATool.Align;
+  if ANode.HasAttribute('align') then
+  begin
+    if Edge = gaClient then Exit;
+  end
+  else if ANode.HasAttribute('x') OR ANode.HasAttribute('y') OR ANode.HasAttribute('splitHost') then Edge:=gaNone
+  else Exit;
+  if ANode.HasAttribute('splitHost') then
+  begin
+    Split.FTool:=ATool;
+    Split.FHost:=Attr(ANode, 'splitHost', '');
+    Side:=LowerCase(Attr(ANode, 'splitEdge', 'bottom'));
+    if (Side <> 'top') AND (Side <> 'bottom') then raise EArgumentException.Create('splitEdge must be top or bottom');
+    Split.FEdge:=gaBottom;
+    if Side = 'top' then Split.FEdge:=gaTop;
+    FSplits:=FSplits + [Split];
+    Edge:=gaNone;
+  end;
+  if Edge = gaNone then
+  begin
+    Size:=GuiSize(AttrFloat(ANode, 'width', ATool.FloatingSize.Width), AttrFloat(ANode, 'height', ATool.FloatingSize.Height));
+    ATool.FloatAt(GuiPoint(AttrFloat(ANode, 'x', 0), AttrFloat(ANode, 'y', 0)));
+    if (Size.Width > 0) AND (Size.Height > 0) then ATool.FloatingSize:=Size;
+    Exit;
+  end;
+  Side:='height';
+  if Edge IN [gaLeft, gaRight] then Side:='width';
+  if AttrFloat(ANode, Side, 0) > 0 then ATool.DockThickness:=AttrFloat(ANode, Side, 0);
+  ATool.DockTo(Edge);
+end;
+
 procedure TGuiXmlLoader.ApplyCommonAttributes(AControl: TGuiControl; const ANode: IXMLNode);
 var
   AlignValue: String;
@@ -173,6 +374,7 @@ var
   Timeline: TGuiTimeline;
   Designer: TGuiDesignerSurface;
   Modifiers: TGuiEventModifiers;
+  Token: TGuiCodeToken;
   Cal: TGuiCalendar;
   StartDate, LastDate: TDateTime;
   Picker: TGuiFontPicker;
@@ -289,9 +491,9 @@ begin
     if AlignValue='vertical' then TGuiRangeSlider(AControl).Orientation:=goVertical
     else if AlignValue<>'horizontal' then raise EArgumentException.Create('Invalid range-slider orientation');
     AlignValue:=LowerCase(Attr(ANode,'snapMode','none'));
-    if AlignValue='always' then TGuiRangeSlider(AControl).SnapMode:=gsmSnapAlways
-    else if AlignValue='release' then TGuiRangeSlider(AControl).SnapMode:=gsmSnapOnRelease
-    else if AlignValue<>'none' then raise EArgumentException.Create('Invalid range-slider snap mode');
+    if (AlignValue='always') OR (AlignValue='snapalways') then TGuiRangeSlider(AControl).SnapMode:=gsmSnapAlways
+    else if (AlignValue='release') OR (AlignValue='snaponrelease') then TGuiRangeSlider(AControl).SnapMode:=gsmSnapOnRelease
+    else if (AlignValue<>'none') AND (AlignValue<>'nosnap') then raise EArgumentException.Create('Invalid range-slider snap mode');
     AlignValue:=LowerCase(Attr(ANode,'activeThumb','lower'));
     if AlignValue='upper' then TGuiRangeSlider(AControl).ActiveThumb:=grtUpper
     else if AlignValue<>'lower' then raise EArgumentException.Create('Invalid range-slider active thumb');
@@ -316,20 +518,20 @@ begin
     else raise EArgumentException.Create('Invalid slider orientation');
     TGuiSlider(AControl).Live:=AttrBool(ANode,'live',True);
     AlignValue:=LowerCase(Attr(ANode,'snapMode','none'));
-    if AlignValue='always' then TGuiSlider(AControl).SnapMode:=gsmSnapAlways
-    else if AlignValue='release' then TGuiSlider(AControl).SnapMode:=gsmSnapOnRelease
-    else if AlignValue='none' then TGuiSlider(AControl).SnapMode:=gsmNoSnap
+    if (AlignValue='always') OR (AlignValue='snapalways') then TGuiSlider(AControl).SnapMode:=gsmSnapAlways
+    else if (AlignValue='release') OR (AlignValue='snaponrelease') then TGuiSlider(AControl).SnapMode:=gsmSnapOnRelease
+    else if (AlignValue='none') OR (AlignValue='nosnap') then TGuiSlider(AControl).SnapMode:=gsmNoSnap
     else raise EArgumentException.Create('Invalid slider snap mode');
   end;
   if AControl IS TGuiCheckListBox then
   begin
-    TGuiCheckListBox(AControl).Items.Text:=StringReplace(Attr(ANode,'items',''),'|',#10,[rfReplaceAll]);
+    TGuiCheckListBox(AControl).Items.Text:=GuiXmlListText(Attr(ANode,'items',''));
     TGuiCheckListBox(AControl).ItemHeight:=Max(1,AttrFloat(ANode,'itemHeight',34));
     TGuiCheckListBox(AControl).AllowGrayed:=AttrBool(ANode,'allowGrayed',False);
     TGuiCheckListBox(AControl).SelectedIndex:=StrToIntDef(Attr(ANode,'selectedIndex','-1'),-1);
     RowValues:=TStringList.Create;
     try
-      RowValues.Text:=StringReplace(Attr(ANode,'states',''),'|',#10,[rfReplaceAll]);
+      RowValues.Text:=GuiXmlListText(Attr(ANode,'states',''));
       if (RowValues.Count<>0) AND (RowValues.Count<>TGuiCheckListBox(AControl).Items.Count) then
         raise EArgumentException.Create('Checklist states must match item count');
       for I:=0 to RowValues.Count-1 do
@@ -339,7 +541,7 @@ begin
         else if AlignValue='grayed' then TGuiCheckListBox(AControl).State[I]:=gcbGrayed
         else if AlignValue<>'unchecked' then raise EArgumentException.Create('Invalid checklist state');
       end;
-      RowValues.Text:=StringReplace(Attr(ANode,'itemEnabled',''),'|',#10,[rfReplaceAll]);
+      RowValues.Text:=GuiXmlListText(Attr(ANode,'itemEnabled',''));
       if (RowValues.Count<>0) AND (RowValues.Count<>TGuiCheckListBox(AControl).Items.Count) then
         raise EArgumentException.Create('Checklist itemEnabled must match item count');
       for I:=0 to RowValues.Count-1 do
@@ -354,7 +556,7 @@ begin
   end;
   if AControl IS TGuiRadioGroup then
   begin
-    TGuiRadioGroup(AControl).Items.Text:=StringReplace(Attr(ANode,'items',''),'|',#10,[rfReplaceAll]);
+    TGuiRadioGroup(AControl).Items.Text:=GuiXmlListText(Attr(ANode,'items',''));
     TGuiRadioGroup(AControl).ItemHeight:=StrToFloat(Attr(ANode,'itemHeight','34'));
     TGuiRadioGroup(AControl).ItemIndex:=StrToInt(Attr(ANode,'itemIndex','0'));
   end;
@@ -365,7 +567,7 @@ begin
   end;
   if AControl IS TGuiWheelPicker then
   begin
-    TGuiWheelPicker(AControl).Items.Text:=StringReplace(Attr(ANode,'items',''),'|',#10,[rfReplaceAll]);
+    TGuiWheelPicker(AControl).Items.Text:=GuiXmlListText(Attr(ANode,'items',''));
     TGuiWheelPicker(AControl).VisibleItemCount:=StrToInt(Attr(ANode,'visibleItemCount','5'));
     TGuiWheelPicker(AControl).ItemIndex:=StrToInt(Attr(ANode,'itemIndex','0'));
     AlignValue:=LowerCase(Attr(ANode,'wrap','auto'));
@@ -387,10 +589,10 @@ begin
   begin
     Segments:=TGuiSegmentedButton(AControl);
     Segments.MultiSelect:=AttrBool(ANode, 'multiSelect', False);
-    Segments.Items.Text:=StringReplace(Attr(ANode, 'items', ''), '|', #10, [rfReplaceAll]);
+    Segments.Items.Text:=GuiXmlListText(Attr(ANode, 'items', ''));
     RowValues:=TStringList.Create;
     try
-      RowValues.Text:=StringReplace(Attr(ANode, 'itemEnabled', ''), '|', #10, [rfReplaceAll]);
+      RowValues.Text:=GuiXmlListText(Attr(ANode, 'itemEnabled', ''));
       if ANode.HasAttribute('itemEnabled') AND (RowValues.Count <> Segments.Items.Count) then
         raise EArgumentException.Create('Segment enabled flags must match the item count');
       for I:=0 to RowValues.Count - 1 do
@@ -410,7 +612,7 @@ begin
       begin
         if NOT Segments.MultiSelect OR ANode.HasAttribute('selectedIndex') then
           raise EArgumentException.Create('Segment selection flags require multiSelect without selectedIndex');
-        RowValues.Text:=StringReplace(Attr(ANode, 'selected', ''), '|', #10, [rfReplaceAll]);
+        RowValues.Text:=GuiXmlListText(Attr(ANode, 'selected', ''));
         if RowValues.Count <> Segments.Items.Count then
           raise EArgumentException.Create('Segment selection flags must match the item count');
         for I:=0 to RowValues.Count - 1 do
@@ -499,11 +701,11 @@ begin
     Segment:=TGuiSegmentDisplay(AControl);
     Segment.Text:=Attr(ANode, 'text', Segment.Caption);
     Segment.DigitCount:=StrToInt(Attr(ANode, 'digitCount', '6'));
-    AlignValue:=Attr(ANode, 'displayType', '7');
-    if AlignValue = '7' then Segment.DisplayType:=gsdSeven
-    else if AlignValue = '9' then Segment.DisplayType:=gsdNine
-    else if AlignValue = '14' then Segment.DisplayType:=gsdFourteen
-    else if AlignValue = '16' then Segment.DisplayType:=gsdSixteen
+    AlignValue:=LowerCase(Attr(ANode, 'displayType', '7'));
+    if (AlignValue = '7') OR (AlignValue = 'seven') then Segment.DisplayType:=gsdSeven
+    else if (AlignValue = '9') OR (AlignValue = 'nine') then Segment.DisplayType:=gsdNine
+    else if (AlignValue = '14') OR (AlignValue = 'fourteen') then Segment.DisplayType:=gsdFourteen
+    else if (AlignValue = '16') OR (AlignValue = 'sixteen') then Segment.DisplayType:=gsdSixteen
     else raise EArgumentException.Create('Segment display type must be 7, 9, 14, or 16');
     Segment.Brightness:=StrToFloat(Attr(ANode, 'brightness', '1'));
     Segment.SegmentThickness:=StrToFloat(Attr(ANode, 'segmentThickness', '0.055'));
@@ -656,7 +858,7 @@ begin
     if NOT Cal.TrySelect(StartDate, LastDate) then raise EArgumentException.Create('Invalid date selection');
     RowValues:=TStringList.Create;
     try
-      RowValues.Text:=StringReplace(Attr(ANode, 'disabledDates', ''), '|', #10, [rfReplaceAll]);
+      RowValues.Text:=GuiXmlListText(Attr(ANode, 'disabledDates', ''));
       for I:=0 to RowValues.Count - 1 do Cal.DisableDate(ParseDate(RowValues[I]));
     finally
       RowValues.Free;
@@ -670,7 +872,7 @@ begin
     Picker.PreviewText:=Attr(ANode, 'preview', Picker.PreviewText);
     RowValues:=TStringList.Create;
     try
-      RowValues.Text:=StringReplace(Attr(ANode, 'families', Attr(ANode, 'family', 'body')), '|', #10, [rfReplaceAll]);
+      RowValues.Text:=GuiXmlListText(Attr(ANode, 'families', Attr(ANode, 'family', 'body')));
       for I:=0 to RowValues.Count - 1 do Picker.AddFamily(RowValues[I]);
       Picker.SelectFont(Attr(ANode, 'family', Picker.Family), StrToInt(Attr(ANode, 'size', '18')),
         AttrBool(ANode, 'bold', False), AttrBool(ANode, 'italic', False));
@@ -681,7 +883,9 @@ begin
   if AControl IS TGuiCodeEditor then
   begin
     TGuiCodeEditor(AControl).IndentSize:=StrToInt(Attr(ANode, 'indentSize', '2'));
-    TGuiCodeEditor(AControl).TokenColors[gctKeyword]:=AttrColor(ANode, 'keywordColor', TGuiCodeEditor(AControl).TokenColors[gctKeyword]);
+    for Token:=Low(TGuiCodeToken) to High(TGuiCodeToken) do
+      TGuiCodeEditor(AControl).TokenColors[Token]:=AttrColor(ANode, LowerCase(Copy(GetEnumName(TypeInfo(TGuiCodeToken), Ord(Token)), 4, MaxInt)) +
+        'Color', TGuiCodeEditor(AControl).TokenColors[Token]);
   end;
   if AControl IS TGuiXYPad then
   begin
@@ -713,13 +917,16 @@ begin
     if AttrBool(ANode, 'ctrl', False) then Include(Modifiers, gemCtrl);
     if AttrBool(ANode, 'shift', False) then Include(Modifiers, gemShift);
     if AttrBool(ANode, 'alt', False) then Include(Modifiers, gemAlt);
-    TGuiHotkeyEdit(AControl).SetShortcut(StrToInt(Attr(ANode, 'key', '0')), Modifiers);
+    I:=StrToInt(Attr(ANode, 'key', '0'));
+    if ANode.HasAttribute('shortcut') AND NOT GuiXmlParseShortcut(Attr(ANode, 'shortcut', ''), I, Modifiers) then
+      raise EArgumentException.Create('Unknown shortcut');
+    TGuiHotkeyEdit(AControl).SetShortcut(I, Modifiers);
   end;
   if AControl IS TGuiTagEdit then
   begin
     RowValues:=TStringList.Create;
     try
-      RowValues.Text:=StringReplace(Attr(ANode, 'tags', ''), '|', #10, [rfReplaceAll]);
+      RowValues.Text:=GuiXmlListText(Attr(ANode, 'tags', ''));
       TGuiTagEdit(AControl).DefaultColor:=AttrColor(ANode, 'tagColor', TGuiTagEdit(AControl).DefaultColor);
       for I:=0 to RowValues.Count - 1 do TGuiTagEdit(AControl).AddTag(RowValues[I]);
     finally
@@ -727,7 +934,7 @@ begin
     end;
   end;
   if AControl IS TGuiBreadcrumb then
-    TGuiBreadcrumb(AControl).Items.Text:=StringReplace(Attr(ANode, 'items', ''), '|', #10, [rfReplaceAll]);
+    TGuiBreadcrumb(AControl).Items.Text:=GuiXmlListText(Attr(ANode, 'items', ''));
   if AControl IS TGuiFileBrowser then
   begin
     AlignValue:=LowerCase(Attr(ANode, 'view', 'details'));
@@ -759,7 +966,7 @@ begin
     NumberFormat:=FormatSettings;
     NumberFormat.DecimalSeparator:='.';
     NumberFormat.ThousandSeparator:=#0;
-    TGuiCurveEditor(AControl).PreviewTime:=StrToFloat(Attr(ANode, 'previewTime', '0'), NumberFormat);
+    TGuiCurveEditor(AControl).PreviewTime:=SysUtils.StrToFloat(Attr(ANode, 'previewTime', '0'), NumberFormat);
   end;
   if AControl IS TGuiNodeEditor then
   begin
@@ -794,7 +1001,7 @@ begin
     if (DelayValue < 0) OR (DelayValue > High(Cardinal)) then raise EArgumentException.Create('Invalid search delay');
     Search.SearchDelay:=Cardinal(DelayValue);
     Search.DropDownCount:=StrToInt(Attr(ANode, 'dropDownCount', IntToStr(Search.DropDownCount)));
-    Search.Suggestions.Text:=StringReplace(Attr(ANode, 'suggestions', ''), '|', #10, [rfReplaceAll]);
+    Search.Suggestions.Text:=GuiXmlListText(Attr(ANode, 'suggestions', ''));
   end;
   if AControl IS TGuiButton then
   begin
@@ -835,7 +1042,7 @@ begin
   end;
   if AControl IS TGuiConsole then
   begin
-    TGuiConsole(AControl).Commands.Text:=StringReplace(Attr(ANode, 'commands', ''), '|', #10, [rfReplaceAll]);
+    TGuiConsole(AControl).Commands.Text:=GuiXmlListText(Attr(ANode, 'commands', ''));
     TGuiConsole(AControl).HistoryLimit:=StrToInt(Attr(ANode, 'historyLimit', '100'));
     TGuiConsole(AControl).Input.Placeholder:=Attr(ANode, 'placeholder', TGuiConsole(AControl).Input.Placeholder);
   end;
@@ -863,7 +1070,9 @@ begin
   begin
     Vector:=TGuiVectorEdit(AControl);
     Vector.Dimensions:=StrToInt(Attr(ANode, 'dimensions', '2'));
-    for I:=0 to Vector.Dimensions - 1 do Vector[I]:=DecimalValue(Attr(ANode, Copy('xyzw', I + 1, 1), '0'));
+    { x and y also position the control. valueX and valueY set the numbers alone. }
+    for I:=0 to Vector.Dimensions - 1 do
+      Vector[I]:=DecimalValue(Attr(ANode, 'value' + Copy('XYZW', I + 1, 1), Attr(ANode, Copy('xyzw', I + 1, 1), '0')));
   end;
   if AControl IS TGuiTransformEdit then
   begin
@@ -880,13 +1089,13 @@ begin
     NumberFormat.DecimalSeparator:='.';
     NumberFormat.ThousandSeparator:=#0;
     if Numeric IS TGuiAngleEdit then TGuiAngleEdit(Numeric).Wrap:=AttrBool(ANode, 'wrap', True);
-    Numeric.SetRange(StrToFloat(Attr(ANode, 'minValue', '0'), NumberFormat),
-      StrToFloat(Attr(ANode, 'maxValue', FloatToStr(Numeric.MaxValue, NumberFormat)), NumberFormat));
+    Numeric.SetRange(SysUtils.StrToFloat(Attr(ANode, 'minValue', '0'), NumberFormat),
+      SysUtils.StrToFloat(Attr(ANode, 'maxValue', FloatToStr(Numeric.MaxValue, NumberFormat)), NumberFormat));
     Numeric.Decimals:=StrToInt(Attr(ANode, 'decimals', '2'));
-    Numeric.Increment:=StrToFloat(Attr(ANode, 'increment', '1'), NumberFormat);
+    Numeric.Increment:=SysUtils.StrToFloat(Attr(ANode, 'increment', '1'), NumberFormat);
     Numeric.Suffix:=Attr(ANode, 'suffix', Numeric.Suffix);
-    Numeric.DefaultValue:=StrToFloat(Attr(ANode, 'defaultValue', '0'), NumberFormat);
-    Numeric.Value:=StrToFloat(Attr(ANode, 'value', '0'), NumberFormat);
+    Numeric.DefaultValue:=SysUtils.StrToFloat(Attr(ANode, 'defaultValue', '0'), NumberFormat);
+    Numeric.Value:=SysUtils.StrToFloat(Attr(ANode, 'value', '0'), NumberFormat);
   end;
   if AControl IS TGuiSpinEdit then
   begin
@@ -908,7 +1117,7 @@ begin
   if AControl IS TGuiImageListBox then
   begin
     if ANode.HasAttribute('itemHeight') then TGuiImageListBox(AControl).ItemHeight:=StrToFloat(Attr(ANode, 'itemHeight', ''));
-    TGuiImageListBox(AControl).Items.Text:=StringReplace(Attr(ANode, 'items', ''), '|', #10, [rfReplaceAll]);
+    TGuiImageListBox(AControl).Items.Text:=GuiXmlListText(Attr(ANode, 'items', ''));
     TGuiImageListBox(AControl).SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '-1'));
   end;
   if AControl IS TGuiCaptionList then
@@ -920,7 +1129,7 @@ begin
   end;
   if AControl IS TGuiComboBox then
   begin
-    TGuiComboBox(AControl).Items.Text:=StringReplace(Attr(ANode,'items',''),'|',#10,[rfReplaceAll]);
+    TGuiComboBox(AControl).Items.Text:=GuiXmlListText(Attr(ANode,'items',''));
     if ANode.HasAttribute('itemHeight') then TGuiComboBox(AControl).ItemHeight:=StrToFloat(Attr(ANode, 'itemHeight', ''));
     if ANode.HasAttribute('dropDownWidth') then TGuiComboBox(AControl).DropDownWidth:=StrToFloat(Attr(ANode, 'dropDownWidth', ''));
     TGuiComboBox(AControl).ActionCaption:=Attr(ANode, 'actionCaption', '');
@@ -944,7 +1153,7 @@ begin
 
   if AControl IS TGuiTabControl then
   begin
-    TGuiTabControl(AControl).Items.Text:=StringReplace(Attr(ANode,'items',''),'|',#10,[rfReplaceAll]);
+    TGuiTabControl(AControl).Items.Text:=GuiXmlListText(Attr(ANode,'items',''));
     TGuiTabControl(AControl).TabHeight:=StrToFloat(Attr(ANode,'tabHeight','32'));
     AlignValue:=LowerCase(Trim(Attr(ANode,'tabPosition','top')));
     if AlignValue='top' then TGuiTabControl(AControl).TabPosition:=gtpTop
@@ -958,11 +1167,11 @@ begin
     TGuiTabControl(AControl).Deceleration:=StrToFloat(Attr(ANode,'deceleration','2500'));
     RowValues:=TStringList.Create;
     try
-      RowValues.Text:=StringReplace(Attr(ANode,'itemWidths',''),'|',#10,[rfReplaceAll]);
+      RowValues.Text:=GuiXmlListText(Attr(ANode,'itemWidths',''));
       if (RowValues.Count<>0) AND (RowValues.Count<>TGuiTabControl(AControl).Items.Count) then
         raise EArgumentException.Create('Tab widths must match item count');
       for I:=0 to RowValues.Count-1 do TGuiTabControl(AControl).ItemWidths[I]:=StrToFloat(RowValues[I]);
-      RowValues.Text:=StringReplace(Attr(ANode,'tabEnabled',''),'|',#10,[rfReplaceAll]);
+      RowValues.Text:=GuiXmlListText(Attr(ANode,'tabEnabled',''));
       if (RowValues.Count<>0) AND (RowValues.Count<>TGuiTabControl(AControl).Items.Count) then
         raise EArgumentException.Create('Tab enabled flags must match item count');
       for I:=0 to RowValues.Count-1 do
@@ -1003,335 +1212,156 @@ begin
   else
   if AlignValue = 'none' then
     AControl.Align:=gaNone;
+  if AControl IS TGuiToolWindow then PlaceToolWindow(TGuiToolWindow(AControl), ANode);
+end;
+
+const
+  ELEMENTS: array[0..116] of TGuiXmlLoader.TElement = (
+    (FName: 'gui'; FControl: TGuiForm),
+    (FName: 'root'; FControl: TGuiForm),
+    (FName: 'panel'; FControl: TGuiPanel),
+    (FName: 'splitter'; FControl: TGuiSplitter),
+    (FName: 'frame'; FControl: TGuiFrame),
+    (FName: 'transparentpanel'; FControl: TGuiTransparentPanel),
+    (FName: 'image'; FControl: TGuiImage),
+    (FName: 'vectoranimation'; FControl: TGuiVectorAnimation),
+    (FName: 'header'; FControl: TGuiHeaderControl),
+    (FName: 'icontoolbar'; FControl: TGuiIconToolBar),
+    (FName: 'toolwindow'; FControl: TGuiToolWindow),
+    (FName: 'propertyinspector'; FControl: TGuiPropertyInspector),
+    (FName: 'scrollbox'; FControl: TGuiScrollBox),
+    (FName: 'stackpanel'; FControl: TGuiStackPanel),
+    (FName: 'gridpanel'; FControl: TGuiGridPanel),
+    (FName: 'label'; FControl: TGuiLabel),
+    (FName: 'linklabel'; FControl: TGuiLinkLabel),
+    (FName: 'icon'; FControl: TGuiIcon),
+    (FName: 'valuelabel'; FControl: TGuiValueLabel),
+    (FName: 'notificationcenter'; FControl: TGuiNotificationCenter),
+    (FName: 'timecodeedit'; FControl: TGuiTimecodeEdit),
+    (FName: 'curveeditor'; FControl: TGuiCurveEditor),
+    (FName: 'nodeeditor'; FControl: TGuiNodeEditor),
+    (FName: 'datagrid'; FControl: TGuiDataGrid),
+    (FName: 'hotkeyedit'; FControl: TGuiHotkeyEdit),
+    (FName: 'tagedit'; FControl: TGuiTagEdit),
+    (FName: 'breadcrumb'; FControl: TGuiBreadcrumb),
+    (FName: 'commandpalette'; FControl: TGuiCommandPalette),
+    (FName: 'calendar'; FControl: TGuiCalendar),
+    (FName: 'datepicker'; FControl: TGuiDatePicker),
+    (FName: 'timepicker'; FControl: TGuiTimePicker),
+    (FName: 'fontpicker'; FControl: TGuiFontPicker),
+    (FName: 'codeeditor'; FControl: TGuiCodeEditor),
+    (FName: 'chatbox'; FControl: TGuiChatBox),
+    (FName: 'richtext'; FControl: TGuiRichText),
+    (FName: 'keyframeeditor'; FControl: TGuiKeyframeEditor),
+    (FName: 'waveform'; FControl: TGuiWaveform),
+    (FName: 'xypad'; FControl: TGuiXYPad),
+    (FName: 'pancontrol'; FControl: TGuiPanControl),
+    (FName: 'colorwheel'; FControl: TGuiColorWheel),
+    (FName: 'gradienteditor'; FControl: TGuiGradientEditor),
+    (FName: 'filebrowser'; FControl: TGuiFileBrowser),
+    (FName: 'emojipicker'; FControl: TGuiEmojiPicker),
+    (FName: 'searchedit'; FControl: TGuiSearchEdit),
+    (FName: 'edit'; FControl: TGuiEdit),
+    (FName: 'button'; FControl: TGuiButton),
+    (FName: 'delaybutton'; FControl: TGuiDelayButton),
+    (FName: 'roundbutton'; FControl: TGuiRoundButton),
+    (FName: 'segmentedbutton'; FControl: TGuiSegmentedButton),
+    (FName: 'speedbutton'; FControl: TGuiSpeedButton),
+    (FName: 'tabbutton'; FControl: TGuiTabButton),
+    (FName: 'togglebutton'; FControl: TGuiToggleButton),
+    (FName: 'toggleswitch'; FControl: TGuiToggleSwitch),
+    (FName: 'activityindicator'; FControl: TGuiActivityIndicator),
+    (FName: 'busyindicator'; FControl: TGuiActivityIndicator),
+    (FName: 'checkbox'; FControl: TGuiCheckBox),
+    (FName: 'radiobutton'; FControl: TGuiRadioButton),
+    (FName: 'expander'; FControl: TGuiExpander),
+    (FName: 'groupbox'; FControl: TGuiGroupBox),
+    (FName: 'thumbnaillist'; FControl: TGuiThumbnailList),
+    (FName: 'imagelistbox'; FControl: TGuiImageListBox),
+    (FName: 'listbox'; FControl: TGuiListBox),
+    (FName: 'colorpicker'; FControl: TGuiColorPicker),
+    (FName: 'wheelpicker'; FControl: TGuiWheelPicker),
+    (FName: 'checklistbox'; FControl: TGuiCheckListBox),
+    (FName: 'switchlistbox'; FControl: TGuiSwitchListBox),
+    (FName: 'radiogroup'; FControl: TGuiRadioGroup),
+    (FName: 'memo'; FControl: TGuiMemo),
+    (FName: 'treeview'; FControl: TGuiTreeView),
+    (FName: 'listview'; FControl: TGuiListView),
+    (FName: 'itemtemplate'; FControl: TGuiItemTemplate),
+    (FName: 'slider'; FControl: TGuiSlider),
+    (FName: 'rangeslider'; FControl: TGuiRangeSlider),
+    (FName: 'knob'; FControl: TGuiKnob),
+    (FName: 'scrollbar'; FControl: TGuiScrollBar),
+    (FName: 'progressbar'; FControl: TGuiProgressBar),
+    (FName: 'dialgauge'; FControl: TGuiDialGauge),
+    (FName: 'designer'; FControl: TGuiDesignerSurface),
+    (FName: 'timeline'; FControl: TGuiTimeline),
+    (FName: 'ledmatrix'; FControl: TGuiLEDMatrix),
+    (FName: 'segmentdisplay'; FControl: TGuiSegmentDisplay),
+    (FName: 'vumeter'; FControl: TGuiVUMeter),
+    (FName: 'scope'; FControl: TGuiScope),
+    (FName: 'vectoredit'; FControl: TGuiVectorEdit),
+    (FName: 'transformedit'; FControl: TGuiTransformEdit),
+    (FName: 'angleedit'; FControl: TGuiAngleEdit),
+    (FName: 'plot'; FControl: TGuiPlot),
+    (FName: 'histogram'; FControl: TGuiHistogram),
+    (FName: 'sparkline'; FControl: TGuiSparkline),
+    (FName: 'console'; FControl: TGuiConsole),
+    (FName: 'logview'; FControl: TGuiLogView),
+    (FName: 'textureviewer'; FControl: TGuiTextureViewer),
+    (FName: 'messagedialog'; FControl: TGuiMessageDialog),
+    (FName: 'inputdialog'; FControl: TGuiInputDialog),
+    (FName: 'progressdialog'; FControl: TGuiProgressDialog),
+    (FName: 'richtooltip'; FControl: TGuiRichToolTip),
+    (FName: 'statusindicator'; FControl: TGuiStatusIndicator),
+    (FName: 'numericedit'; FControl: TGuiNumericEdit),
+    (FName: 'spinedit'; FControl: TGuiSpinEdit),
+    (FName: 'imagecombobox'; FControl: TGuiImageComboBox),
+    (FName: 'combobox'; FControl: TGuiComboBox),
+    (FName: 'dropdownbutton'; FControl: TGuiDropDownButton),
+    (FName: 'ribbon'; FControl: TGuiRibbon),
+    (FName: 'titlebar'; FControl: TGuiTitleBar),
+    (FName: 'documenttabs'; FControl: TGuiDocumentTabs),
+    (FName: 'dockspace'; FControl: TGuiDockSpace),
+    (FName: 'tabcontrol'; FControl: TGuiTabControl),
+    (FName: 'pageindicator'; FControl: TGuiPageIndicator),
+    (FName: 'pagecontrol'; FControl: TGuiPageControl),
+    (FName: 'page'; FControl: TGuiPage),
+    (FName: 'menubar'; FControl: TGuiMenuBar),
+    (FName: 'popupmenu'; FControl: TGuiPopupMenu),
+    (FName: 'toolbar'; FControl: TGuiToolBar),
+    (FName: 'commandbar'; FControl: TGuiCommandBar),
+    (FName: 'separator'; FControl: TGuiSeparator),
+    (FName: 'statusbar'; FControl: TGuiStatusBar),
+    (FName: 'dialog'; FControl: TGuiDialog));
+
+class function TGuiXmlLoader.ElementNames: TArray<String>;
+var
+  Element: TElement;
+begin
+  Result:=nil;
+  for Element IN ELEMENTS do
+    Result:=Result + [Element.FName];
+end;
+
+class function TGuiXmlLoader.ElementClass(const AName: String): TGuiControlClass;
+var
+  Element: TElement;
+begin
+  Result:=nil;
+  for Element IN ELEMENTS do
+    if SameText(Element.FName, AName) then
+      Exit(Element.FControl);
 end;
 
 function TGuiXmlLoader.CreateControlForNode(const ANode: IXMLNode): TGuiControl;
 var
-  Kind: String;
+  Kind: TGuiControlClass;
 begin
   Result:=nil;
-  Kind:=LowerCase(ANode.NodeName);
-
-  if (Kind = 'gui') OR (Kind = 'root') then
-    Result:=TGuiPanel.Create
-  else
-  if Kind = 'panel' then
-    Result:=TGuiPanel.Create
-  else
-  if Kind = 'propertyinspector' then
-    Result:=TGuiPropertyInspector.Create
-  else
-  if Kind = 'scrollbox' then
-    Result:=TGuiScrollBox.Create
-  else
-  if Kind = 'stackpanel' then
-    Result:=TGuiStackPanel.Create
-  else
-  if Kind = 'gridpanel' then
-    Result:=TGuiGridPanel.Create
-  else
-  if Kind = 'label' then
-    Result:=TGuiLabel.Create
-  else
-  if Kind = 'linklabel' then
-    Result:=TGuiLinkLabel.Create
-  else
-  if Kind = 'icon' then
-    Result:=TGuiIcon.Create
-  else
-  if Kind = 'valuelabel' then
-    Result:=TGuiValueLabel.Create
-  else
-  if Kind = 'notificationcenter' then
-    Result:=TGuiNotificationCenter.Create
-  else
-  if Kind = 'timecodeedit' then
-    Result:=TGuiTimecodeEdit.Create
-  else
-  if Kind = 'curveeditor' then
-    Result:=TGuiCurveEditor.Create
-  else
-  if Kind = 'nodeeditor' then
-    Result:=TGuiNodeEditor.Create
-  else
-  if Kind = 'datagrid' then
-    Result:=TGuiDataGrid.Create
-  else
-  if Kind = 'hotkeyedit' then
-    Result:=TGuiHotkeyEdit.Create
-  else
-  if Kind = 'tagedit' then
-    Result:=TGuiTagEdit.Create
-  else
-  if Kind = 'breadcrumb' then
-    Result:=TGuiBreadcrumb.Create
-  else
-  if Kind = 'commandpalette' then
-    Result:=TGuiCommandPalette.Create
-  else
-  if Kind = 'calendar' then
-    Result:=TGuiCalendar.Create
-  else
-  if Kind = 'datepicker' then
-    Result:=TGuiDatePicker.Create
-  else
-  if Kind = 'timepicker' then
-    Result:=TGuiTimePicker.Create
-  else
-  if Kind = 'fontpicker' then
-    Result:=TGuiFontPicker.Create
-  else
-  if Kind = 'codeeditor' then
-    Result:=TGuiCodeEditor.Create
-  else
-  if Kind = 'chatbox' then
-    Result:=TGuiChatBox.Create
-  else
-  if Kind = 'richtext' then
-    Result:=TGuiRichText.Create
-  else
-  if Kind = 'keyframeeditor' then
-    Result:=TGuiKeyframeEditor.Create
-  else
-  if Kind = 'waveform' then
-    Result:=TGuiWaveform.Create
-  else
-  if Kind = 'xypad' then
-    Result:=TGuiXYPad.Create
-  else
-  if Kind = 'pancontrol' then
-    Result:=TGuiPanControl.Create
-  else
-  if Kind = 'colorwheel' then
-    Result:=TGuiColorWheel.Create
-  else
-  if Kind = 'gradienteditor' then
-    Result:=TGuiGradientEditor.Create
-  else
-  if Kind = 'filebrowser' then
-    Result:=TGuiFileBrowser.Create
-  else
-  if Kind = 'emojipicker' then
-    Result:=TGuiEmojiPicker.Create
-  else
-  if Kind = 'searchedit' then
-    Result:=TGuiSearchEdit.Create
-  else
-  if Kind = 'edit' then
-    Result:=TGuiEdit.Create
-  else
-  if Kind = 'button' then
-    Result:=TGuiButton.Create
-  else
-  if Kind = 'delaybutton' then
-    Result:=TGuiDelayButton.Create
-  else
-  if Kind = 'roundbutton' then
-    Result:=TGuiRoundButton.Create
-  else
-  if Kind = 'segmentedbutton' then
-    Result:=TGuiSegmentedButton.Create
-  else
-  if Kind = 'speedbutton' then
-    Result:=TGuiSpeedButton.Create
-  else
-  if Kind = 'tabbutton' then
-    Result:=TGuiTabButton.Create
-  else
-  if Kind = 'togglebutton' then
-    Result:=TGuiToggleButton.Create
-  else
-  if Kind = 'toggleswitch' then
-    Result:=TGuiToggleSwitch.Create
-  else
-  if (Kind = 'activityindicator') OR (Kind = 'busyindicator') then
-    Result:=TGuiActivityIndicator.Create
-  else
-  if Kind = 'checkbox' then
-    Result:=TGuiCheckBox.Create
-  else
-  if Kind = 'radiobutton' then
-    Result:=TGuiRadioButton.Create
-  else
-  if Kind = 'expander' then
-    Result:=TGuiExpander.Create
-  else
-  if Kind = 'groupbox' then
-    Result:=TGuiGroupBox.Create
-  else
-  if Kind = 'thumbnaillist' then
-    Result:=TGuiThumbnailList.Create
-  else
-  if Kind = 'imagelistbox' then
-    Result:=TGuiImageListBox.Create
-  else
-  if Kind = 'listbox' then
-    Result:=TGuiListBox.Create
-  else
-  if Kind = 'colorpicker' then
-    Result:=TGuiColorPicker.Create
-  else
-  if Kind = 'wheelpicker' then
-    Result:=TGuiWheelPicker.Create
-  else
-  if Kind = 'checklistbox' then
-    Result:=TGuiCheckListBox.Create
-  else
-  if Kind = 'switchlistbox' then
-    Result:=TGuiSwitchListBox.Create
-  else
-  if Kind = 'radiogroup' then
-    Result:=TGuiRadioGroup.Create
-  else
-  if Kind = 'memo' then
-    Result:=TGuiMemo.Create
-  else
-  if Kind = 'treeview' then
-    Result:=TGuiTreeView.Create
-  else
-  if Kind = 'listview' then
-    Result:=TGuiListView.Create
-  else
-  if Kind = 'itemtemplate' then
-    Result:=TGuiItemTemplate.Create
-  else
-  if Kind = 'slider' then
-    Result:=TGuiSlider.Create
-  else
-  if Kind = 'rangeslider' then
-    Result:=TGuiRangeSlider.Create
-  else
-  if Kind = 'knob' then
-    Result:=TGuiKnob.Create
-  else
-  if Kind = 'scrollbar' then
-    Result:=TGuiScrollBar.Create
-  else
-  if Kind = 'progressbar' then
-    Result:=TGuiProgressBar.Create
-  else
-  if Kind = 'dialgauge' then
-    Result:=TGuiDialGauge.Create
-  else
-  if Kind = 'designer' then
-    Result:=TGuiDesignerSurface.Create
-  else
-  if Kind = 'timeline' then
-    Result:=TGuiTimeline.Create
-  else
-  if Kind = 'ledmatrix' then
-    Result:=TGuiLEDMatrix.Create
-  else
-  if Kind = 'segmentdisplay' then
-    Result:=TGuiSegmentDisplay.Create
-  else
-  if Kind = 'vumeter' then
-    Result:=TGuiVUMeter.Create
-  else
-  if Kind = 'scope' then
-    Result:=TGuiScope.Create
-  else
-  if Kind = 'vectoredit' then
-    Result:=TGuiVectorEdit.Create
-  else
-  if Kind = 'transformedit' then
-    Result:=TGuiTransformEdit.Create
-  else
-  if Kind = 'angleedit' then
-    Result:=TGuiAngleEdit.Create
-  else
-  if Kind = 'plot' then
-    Result:=TGuiPlot.Create
-  else
-  if Kind = 'histogram' then
-    Result:=TGuiHistogram.Create
-  else
-  if Kind = 'sparkline' then
-    Result:=TGuiSparkline.Create
-  else
-  if Kind = 'console' then
-    Result:=TGuiConsole.Create
-  else
-  if Kind = 'logview' then
-    Result:=TGuiLogView.Create
-  else
-  if Kind = 'textureviewer' then
-    Result:=TGuiTextureViewer.Create
-  else
-  if Kind = 'messagedialog' then
-    Result:=TGuiMessageDialog.Create
-  else
-  if Kind = 'inputdialog' then
-    Result:=TGuiInputDialog.Create
-  else
-  if Kind = 'progressdialog' then
-    Result:=TGuiProgressDialog.Create
-  else
-  if Kind = 'richtooltip' then
-    Result:=TGuiRichToolTip.Create
-  else
-  if Kind = 'statusindicator' then
-    Result:=TGuiStatusIndicator.Create
-  else
-  if Kind = 'numericedit' then
-    Result:=TGuiNumericEdit.Create
-  else
-  if Kind = 'spinedit' then
-    Result:=TGuiSpinEdit.Create
-  else
-  if Kind = 'imagecombobox' then
-    Result:=TGuiImageComboBox.Create
-  else
-  if Kind = 'combobox' then
-    Result:=TGuiComboBox.Create
-  else
-  if Kind = 'dropdownbutton' then
-    Result:=TGuiDropDownButton.Create
-  else
-  if Kind = 'ribbon' then
-    Result:=TGuiRibbon.Create
-  else
-  if Kind = 'titlebar' then
-    Result:=TGuiTitleBar.Create
-  else
-  if Kind = 'documenttabs' then
-    Result:=TGuiDocumentTabs.Create
-  else
-  if Kind = 'dockspace' then
-    Result:=TGuiDockSpace.Create
-  else
-  if Kind = 'tabcontrol' then
-    Result:=TGuiTabControl.Create
-  else
-  if Kind = 'pageindicator' then
-    Result:=TGuiPageIndicator.Create
-  else
-  if Kind = 'pagecontrol' then
-    Result:=TGuiPageControl.Create
-  else
-  if Kind = 'page' then
-    Result:=TGuiPage.Create
-  else
-  if Kind = 'menubar' then
-    Result:=TGuiMenuBar.Create
-  else
-  if Kind = 'popupmenu' then
-    Result:=TGuiPopupMenu.Create
-  else
-  if Kind = 'toolbar' then
-    Result:=TGuiToolBar.Create
-  else
-  if Kind = 'commandbar' then
-    Result:=TGuiCommandBar.Create
-  else
-  if Kind = 'separator' then
-    Result:=TGuiSeparator.Create
-  else
-  if Kind = 'statusbar' then
-    Result:=TGuiStatusBar.Create
-  else
-  if Kind = 'dialog' then
-    Result:=TGuiDialog.Create;
+  Kind:=ElementClass(ANode.NodeName);
+  if Assigned(Kind) then
+    Result:=Kind.Create;
 end;
 
 procedure TGuiXmlLoader.LoadDocuments(ATabs: TGuiDocumentTabs; const ANode: IXMLNode);
@@ -1385,6 +1415,7 @@ begin
     ATabs.Windows[ID].MinWidth:=Minimum.Width;
     ATabs.Windows[ID].MinHeight:=Minimum.Height;
     ATabs.Modified[ID]:=AttrBool(Node, 'modified', False);
+    if Assigned(FOnControlCreated) then FOnControlCreated(Self, Client, Node);
     LoadChildren(Client, Node);
     if NOT AttrBool(Node, 'visible', True) then ATabs.CloseDocument(ID);
   end;
@@ -1404,8 +1435,8 @@ var
   Glyph: Integer;
 begin
   Mode:=LowerCase(Attr(ANode, 'mode', 'expanded'));
-  if Mode = 'single' then ARibbon.Mode:=grmSingleRow
-  else if Mode = 'tabs' then ARibbon.Mode:=grmTabsOnly
+  if (Mode = 'single') OR (Mode = 'singlerow') then ARibbon.Mode:=grmSingleRow
+  else if (Mode = 'tabs') OR (Mode = 'tabsonly') then ARibbon.Mode:=grmTabsOnly
   else if Mode <> 'expanded' then raise EArgumentException.Create('Unknown ribbon mode ' + Mode);
   for I:=0 to ANode.ChildNodes.Count - 1 do
   begin
@@ -1432,7 +1463,7 @@ begin
         begin
           ID:=Attr(Item, 'action', '');
           Command:=nil;
-          if Assigned(FOnResolveAction) AND (ID <> '') then Command:=FOnResolveAction(ID);
+          if Assigned(OnResolveAction) AND (ID <> '') then Command:=OnResolveAction(ID);
           if NOT Assigned(Command) then raise EArgumentException.Create('Unknown ribbon action "' + ID + '"');
           if Kind = 'launcher' then
           begin
@@ -1467,7 +1498,257 @@ begin
   end;
 end;
 
+procedure TGuiXmlLoader.LoadTree(ATree: TGuiTreeView; const ANode: IXMLNode; ALevel: Integer);
+var
+  I: Integer;
+  Child: IXMLNode;
+  Node: TGuiTreeNode;
+begin
+  for I:=0 to ANode.ChildNodes.Count - 1 do
+  begin
+    Child:=ANode.ChildNodes[I];
+    if Child.NodeType <> ntElement then
+      Continue;
+    if NOT SameText(Child.NodeName, 'node') then
+      raise EArgumentException.Create('Tree view expects node children');
+    Node:=ATree.AddNode(Attr(Child, 'caption', Attr(Child, 'text', '')), ALevel);
+    LoadTree(ATree, Child, ALevel + 1);
+    Node.Expanded:=AttrBool(Child, 'expanded', True);
+  end;
+end;
+
+procedure TGuiXmlLoader.LoadMenu(AMenu: TGuiMenuItem; const ANode: IXMLNode);
+var
+  I, Key: Integer;
+  Child: IXMLNode;
+  Item: TGuiMenuItem;
+  Modifiers: TGuiEventModifiers;
+begin
+  for I:=0 to ANode.ChildNodes.Count - 1 do
+  begin
+    Child:=ANode.ChildNodes[I];
+    if Child.NodeType <> ntElement then
+      Continue;
+    if SameText(Child.NodeName, 'separator') then
+    begin
+      AMenu.AddSeparator;
+      Continue;
+    end;
+    if NOT SameText(Child.NodeName, 'menuitem') AND NOT SameText(Child.NodeName, 'item') then
+      raise EArgumentException.Create('Menu expects menuitem and separator children');
+    Item:=AMenu.Add('');
+    { An explicit caption outranks the one of the action. }
+    WriteProperties(Item, Child);
+    if Child.HasAttribute('caption') then
+      Item.Caption:=Attr(Child, 'caption', '');
+    if Child.HasAttribute('shortcut') then
+    begin
+      if NOT GuiXmlParseShortcut(Attr(Child, 'shortcut', ''), Key, Modifiers) then
+        raise EArgumentException.CreateFmt('Unknown shortcut "%s"', [Attr(Child, 'shortcut', '')]);
+      Item.ShortcutKey:=Key;
+      Item.ShortcutModifiers:=Modifiers;
+    end;
+    LoadMenu(Item, Child);
+  end;
+end;
+
+procedure TGuiXmlLoader.LoadGraph(AEditor: TGuiNodeEditor; const ANode: IXMLNode);
+var
+  Nodes: TDictionary<String, TGuiGraphNode>;
+  I, J: Integer;
+  Child, Socket: IXMLNode;
+  Node: TGuiGraphNode;
+  Color: TGuiColor;
+
+  function Named(const AAttribute: String): TGuiGraphNode;
+  begin
+    if NOT Nodes.TryGetValue(LowerCase(Attr(Child, AAttribute, '')), Result) then
+      raise EArgumentException.CreateFmt('There is no graph node "%s"', [Attr(Child, AAttribute, '')]);
+  end;
+
+begin
+  Nodes:=TDictionary<String, TGuiGraphNode>.Create;
+  try
+    for I:=0 to ANode.ChildNodes.Count - 1 do
+    begin
+      Child:=ANode.ChildNodes[I];
+      if Child.NodeType <> ntElement then
+        Continue;
+      if SameText(Child.NodeName, 'link') then
+      begin
+        if NOT AEditor.Connect(Named('from'), StrToInt(Attr(Child, 'output', '0')), Named('to'), StrToInt(Attr(Child, 'input', '0'))) then
+          raise EArgumentException.Create('Graph link does not fit its sockets');
+        Continue;
+      end;
+      if NOT SameText(Child.NodeName, 'graphnode') then
+        raise EArgumentException.Create('Node editor expects graphnode and link children');
+      Node:=AEditor.AddNode(Attr(Child, 'caption', ''), AttrFloat(Child, 'x', 0), AttrFloat(Child, 'y', 0));
+      Nodes.AddOrSetValue(LowerCase(Attr(Child, 'id', Attr(Child, 'caption', ''))), Node);
+      for J:=0 to Child.ChildNodes.Count - 1 do
+      begin
+        Socket:=Child.ChildNodes[J];
+        if Socket.NodeType <> ntElement then
+          Continue;
+        Color:=AttrColor(Socket, 'color', GuiColor(120, 170, 230));
+        if SameText(Socket.NodeName, 'input') then
+          Node.AddInput(Attr(Socket, 'caption', ''), Attr(Socket, 'type', ''), Color)
+        else
+        if SameText(Socket.NodeName, 'output') then
+          Node.AddOutput(Attr(Socket, 'caption', ''), Attr(Socket, 'type', ''), Color)
+        else
+          raise EArgumentException.Create('Graph node expects input and output children');
+      end;
+    end;
+  finally
+    Nodes.Free;
+  end;
+end;
+
+{ Content that is no control of its own. Returns False for other parents. }
+function TGuiXmlLoader.LoadParts(AParent: TGuiControl; const ANode: IXMLNode): Boolean;
+var
+  I, Index: Integer;
+  Child: IXMLNode;
+  Kind: String;
+  Tool: TGuiToolButton;
+  Points: TArray<String>;
+  Polygon: array of TGuiPoint;
+  Samples: array of Single;
+
+  procedure Expect(const AName: String);
+  begin
+    if Kind <> AName then
+      raise EArgumentException.CreateFmt('Expected %s instead of %s', [AName, Kind]);
+  end;
+
+  function PointAttr(const AName: String): TGuiPoint;
+  var
+    Parts: TArray<String>;
+  begin
+    Parts:=Attr(Child, AName, '0,0').Split([',']);
+    if Length(Parts) <> 2 then
+      raise EArgumentException.Create('Expected a point such as 10,20');
+    Result:=GuiPoint(DecimalValue(Trim(Parts[0])), DecimalValue(Trim(Parts[1])));
+  end;
+
+begin
+  Result:=True;
+  if AParent IS TGuiTreeView then
+  begin
+    LoadTree(TGuiTreeView(AParent), ANode, 0);
+    Exit;
+  end;
+  if AParent IS TGuiPopupMenu then
+  begin
+    LoadMenu(TGuiPopupMenu(AParent).Menu, ANode);
+    Exit;
+  end;
+  if AParent IS TGuiNodeEditor then
+  begin
+    LoadGraph(TGuiNodeEditor(AParent), ANode);
+    Exit;
+  end;
+  Result:=(AParent IS TGuiMenuBar) OR (AParent IS TGuiCurveEditor) OR (AParent IS TGuiScope) OR (AParent IS TGuiLogView) OR
+    (AParent IS TGuiTagEdit) OR (AParent IS TGuiHeaderControl) OR (AParent IS TGuiVectorAnimation) OR (AParent IS TGuiWaveform);
+  if NOT Result AND NOT (AParent IS TGuiIconToolBar) then
+    Exit;
+  if (AParent IS TGuiWaveform) AND ANode.HasAttribute('samples') then
+  begin
+    Points:=Attr(ANode, 'samples', '').Split([','], TStringSplitOptions.ExcludeEmpty);
+    SetLength(Samples, Length(Points));
+    for I:=0 to High(Points) do
+      Samples[I]:=DecimalValue(Trim(Points[I]));
+    TGuiWaveform(AParent).SetSamples(Samples, StrToInt(Attr(ANode, 'sampleRate', '48000')));
+  end;
+  for I:=0 to ANode.ChildNodes.Count - 1 do
+  begin
+    Child:=ANode.ChildNodes[I];
+    if Child.NodeType <> ntElement then
+      Continue;
+    Kind:=LowerCase(Child.NodeName);
+    if AParent IS TGuiMenuBar then
+    begin
+      Expect('menu');
+      LoadMenu(TGuiMenuBar(AParent).AddMenu(Attr(Child, 'caption', '')), Child);
+    end else
+    if AParent IS TGuiCurveEditor then
+    begin
+      Expect('point');
+      if TGuiCurveEditor(AParent).AddPoint(DecimalValue(Attr(Child, 'time', '0')), DecimalValue(Attr(Child, 'value', '0')),
+        TGuiCurveInterpolation(GuiXmlChoice(TypeInfo(TGuiCurveInterpolation), Attr(Child, 'mode', 'bezier')))) < 0 then
+        raise EArgumentException.Create('Curve points are too close together');
+    end else
+    if AParent IS TGuiScope then
+    begin
+      Expect('marker');
+      TGuiScope(AParent).AddMarker(DecimalValue(Attr(Child, 'x', '0')), DecimalValue(Attr(Child, 'y', '0')),
+        AttrColor(Child, 'color', GuiColor(84, 239, 165)), AttrFloat(Child, 'size', 5), Attr(Child, 'caption', ''));
+    end else
+    if AParent IS TGuiLogView then
+    begin
+      Expect('entry');
+      TGuiLogView(AParent).Append(Attr(Child, 'text', Child.Text),
+        TGuiLogLevel(GuiXmlChoice(TypeInfo(TGuiLogLevel), Attr(Child, 'level', 'info'))));
+    end else
+    if AParent IS TGuiTagEdit then
+    begin
+      Expect('tag');
+      Index:=TGuiTagEdit(AParent).AddTag(Attr(Child, 'text', ''));
+      if (Index >= 0) AND Child.HasAttribute('color') then
+        TGuiTagEdit(AParent).TagColors[Index]:=AttrColor(Child, 'color', TGuiTagEdit(AParent).DefaultColor);
+    end else
+    if AParent IS TGuiHeaderControl then
+    begin
+      Expect('column');
+      TGuiHeaderControl(AParent).AddColumn(Attr(Child, 'caption', ''), AttrFloat(Child, 'width', 120));
+    end else
+    if AParent IS TGuiWaveform then
+    begin
+      Expect('marker');
+      TGuiWaveform(AParent).AddMarker(StrToInt(Attr(Child, 'sample', '0')), Attr(Child, 'caption', ''));
+    end else
+    if AParent IS TGuiVectorAnimation then
+    begin
+      if Kind = 'light' then
+      begin
+        TGuiVectorAnimation(AParent).AddLightPass(StrToInt(Attr(Child, 'start', '0')), StrToInt(Attr(Child, 'duration', '1000')),
+          PointAttr('first'), PointAttr('last'), PointAttr('normal'), AttrFloat(Child, 'width', 10), AttrFloat(Child, 'radius', 20),
+          AttrFloat(Child, 'strength', 1), AttrColor(Child, 'color', GuiColor(255, 255, 255)), AttrBool(Child, 'repeating', False));
+        Continue;
+      end;
+      Expect('polygon');
+      Points:=Attr(Child, 'points', '').Split([' ', ','], TStringSplitOptions.ExcludeEmpty);
+      if Odd(Length(Points)) then
+        raise EArgumentException.Create('Polygon points come in pairs');
+      SetLength(Polygon, Length(Points) DIV 2);
+      for Index:=0 to High(Polygon) do
+        Polygon[Index]:=GuiPoint(DecimalValue(Points[2 * Index]), DecimalValue(Points[2 * Index + 1]));
+      WriteProperties(TGuiVectorAnimation(AParent).AddPolygon(Polygon, AttrColor(Child, 'color', GuiColor(255, 255, 255))), Child);
+    end else
+    if Kind = 'tool' then
+    begin
+      Tool:=TGuiIconToolBar(AParent).AddTool(Attr(Child, 'caption', ''),
+        TGuiToolGlyph(GuiXmlChoice(TypeInfo(TGuiToolGlyph), Attr(Child, 'glyph', 'none'))), StrToInt(Attr(Child, 'group', '0')));
+      { The common attributes would reset the caption and the group. }
+      Tool.Name:=Attr(Child, 'name', '');
+      WriteProperties(Tool, Child);
+      if Assigned(FOnControlCreated) then
+        FOnControlCreated(Self, Tool, Child);
+    end;
+  end;
+end;
+
 procedure TGuiXmlLoader.LoadChildren(AParent: TGuiControl; const ANode: IXMLNode);
+begin
+  { Selected rows need this before they load. }
+  if ANode.HasAttribute('multiSelect') AND NOT (AParent IS TGuiSegmentedButton) then
+    FProperties.Write(AParent, 'multiSelect', Attr(ANode, 'multiSelect', ''));
+  if NOT LoadParts(AParent, ANode) then
+    LoadContent(AParent, ANode);
+  WriteProperties(AParent, ANode);
+end;
+
+procedure TGuiXmlLoader.LoadContent(AParent: TGuiControl; const ANode: IXMLNode);
 var
   I, J: Integer;
   ChildNode, ItemNode: IXMLNode;
@@ -1540,7 +1821,9 @@ var
       Item.Locked:=AttrBool(Entry, 'locked', False);
       Item.Muted:=AttrBool(Entry, 'muted', False);
       Item.Hint:=Attr(Entry, 'hint', '');
+      WriteProperties(Item, Entry);
     end;
+    WriteProperties(Track, ATrackNode);
   end;
 begin
   if AParent IS TGuiTitleBar then TGuiTitleBar(AParent).ShowSearch:=AttrBool(ANode, 'showSearch', False);
@@ -1719,7 +2002,12 @@ begin
       begin
         if Assigned(Grid) then SetLength(Values, Grid.ColumnCount) else SetLength(Values, Table.ColumnCount);
         for J:=0 to High(Values) do Values[J]:=Attr(ChildNode, 'c' + IntToStr(J), '');
-        if Assigned(Grid) then Grid.AddRow(Values) else Table.AddRow(Values);
+        if Assigned(Grid) then Grid.AddRow(Values)
+        else
+        begin
+          Index:=Table.AddRow(Values);
+          if AttrBool(ChildNode, 'selected', False) then Table.RowSelected[Index]:=True;
+        end;
       end
       else raise EArgumentException.Create('Grid expects columns and rows');
     end;
@@ -1737,7 +2025,7 @@ begin
       ChildNode:=ANode.ChildNodes[I];
       if ChildNode.NodeType <> ntElement then Continue;
       if NOT SameText(ChildNode.NodeName, 'item') then raise EArgumentException.Create('Thumbnail list expects item children');
-      Thumbnails.AddItem(Attr(ChildNode, 'caption', ''), GuiEmptyDrawable).SubText:=Attr(ChildNode, 'subText', '');
+      WriteProperties(Thumbnails.AddItem(Attr(ChildNode, 'caption', ''), GuiEmptyDrawable), ChildNode);
     end;
     Thumbnails.SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '-1'));
     Exit;
@@ -1758,6 +2046,7 @@ begin
       else raise EArgumentException.Create('Invalid image list column kind');
       Column:=TGuiImageListBox(AParent).AddColumn(ColumnKind, StrToFloat(Attr(ChildNode, 'width', '0')));
       Column.Clickable:=AttrBool(ChildNode, 'clickable', Column.Clickable);
+      WriteProperties(Column, ChildNode);
     end;
     Exit;
   end;
@@ -1797,6 +2086,7 @@ begin
       else if Kind = 'center' then Element.ImageMode:=gdiCenter
       else if Kind = 'tile' then Element.ImageMode:=gdiTile
       else if Kind <> 'stretch' then raise EArgumentException.Create('Invalid designer image mode');
+      WriteProperties(Element, ChildNode);
     end;
     if AttrBool(ANode, 'zoomToFit', False) then Designer.ZoomToFit;
     Exit;
@@ -1822,6 +2112,8 @@ begin
     if ChildNode.NodeType <> ntElement then
       Continue;
 
+    if (AParent IS TGuiIconToolBar) AND SameText(ChildNode.NodeName, 'tool') then
+      Continue;
     if (AParent IS TGuiExpander) AND SameText(ChildNode.NodeName, 'headerActions') then
     begin
       LoadChildren(TGuiExpander(AParent).HeaderActions, ChildNode);
@@ -1830,7 +2122,11 @@ begin
     Inspector:=nil;
     if (AParent IS TGuiExpander) AND (AParent.Parent IS TGuiPropertyInspector) then
       Inspector:=TGuiPropertyInspector(AParent.Parent);
-    ChildControl:=CreateControlForNode(ChildNode);
+    { Pages register with their owner on creation. }
+    if (AParent IS TGuiPageControl) AND SameText(ChildNode.NodeName, 'page') then
+      ChildControl:=TGuiPageControl(AParent).AddPage('')
+    else
+      ChildControl:=CreateControlForNode(ChildNode);
     if NOT Assigned(ChildControl) then
     begin
       if Assigned(Inspector) OR (AParent IS TGuiPropertyInspector) then raise EArgumentException.Create('Unknown inspector child');
@@ -1846,7 +2142,9 @@ begin
         Inspector.AddProperty(TGuiExpander(AParent), ChildControl.Name, Attr(ChildNode, 'label', ChildControl.Name), ChildControl);
         if NOT ChildControl.Visible then Inspector.SetPropertyVisible(ChildControl.Name, False);
       end
-      else AParent.Add(ChildControl);
+      else
+      if ChildControl.Parent <> AParent then
+        AParent.Add(ChildControl);
     except
       ChildControl.Free;
       raise;
@@ -1856,6 +2154,39 @@ begin
 
     LoadChildren(ChildControl, ChildNode);
   end;
+  if (AParent IS TGuiPageControl) AND ANode.HasAttribute('selectedIndex') then
+    TGuiPageControl(AParent).SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '0'));
+end;
+
+function TGuiXmlLoader.LoadDocument(const ADocument: IXMLDocument; AParent: TGuiControl): TGuiControl;
+var
+  Root: IXMLNode;
+begin
+  ADocument.Active:=True;
+  Root:=ADocument.DocumentElement;
+  FHandled.Clear;
+  FProperties.ClearReferences;
+  FSplits:=nil;
+  Result:=CreateControlForNode(Root);
+  if NOT Assigned(Result) then
+    raise EArgumentException.CreateFmt('Unknown element "%s"', [Root.NodeName]);
+  try
+    ApplyCommonAttributes(Result, Root);
+    if Assigned(AParent) then
+      AParent.Add(Result);
+    if Assigned(FOnControlCreated) then
+      FOnControlCreated(Self, Result, Root);
+    LoadChildren(Result, Root);
+    FProperties.ResolveReferences(Result);
+    SplitToolWindows(Result);
+    { Anchors keep the distances of the size in the file, whatever size comes next. }
+    if (Result.Bounds.Width > 0) AND (Result.Bounds.Height > 0) then
+      Result.Arrange(Result.Bounds);
+    FProperties.AssignFields(Result);
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 function TGuiXmlLoader.LoadFromFile(const AFileName: String; AParent: TGuiControl): TGuiControl;
@@ -1864,23 +2195,7 @@ var
 begin
   Document:=TXMLDocument.Create(nil);
   Document.LoadFromFile(AFileName);
-  Document.Active:=True;
-
-  Result:=CreateControlForNode(Document.DocumentElement);
-  try
-  ApplyCommonAttributes(Result, Document.DocumentElement);
-
-  if Assigned(AParent) then
-    AParent.Add(Result);
-
-  if Assigned(FOnControlCreated) then
-    FOnControlCreated(Self, Result, Document.DocumentElement);
-
-  LoadChildren(Result, Document.DocumentElement);
-  except
-    Result.Free;
-    raise;
-  end;
+  Result:=LoadDocument(Document, AParent);
 end;
 
 function TGuiXmlLoader.LoadFromString(const AXml: String; AParent: TGuiControl): TGuiControl;
@@ -1889,23 +2204,7 @@ var
 begin
   Document:=TXMLDocument.Create(nil);
   Document.LoadFromXML(AXml);
-  Document.Active:=True;
-
-  Result:=CreateControlForNode(Document.DocumentElement);
-  try
-  ApplyCommonAttributes(Result, Document.DocumentElement);
-
-  if Assigned(AParent) then
-    AParent.Add(Result);
-
-  if Assigned(FOnControlCreated) then
-    FOnControlCreated(Self, Result, Document.DocumentElement);
-
-  LoadChildren(Result, Document.DocumentElement);
-  except
-    Result.Free;
-    raise;
-  end;
+  Result:=LoadDocument(Document, AParent);
 end;
 
 end.

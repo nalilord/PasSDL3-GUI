@@ -31,6 +31,8 @@ type
   TGuiDialogButton = (gdbMinimize, gdbMaximize, gdbClose);
   TGuiDialogButtons = set of TGuiDialogButton;
   TGuiDialogState = (gdsNormal, gdsMinimized, gdsMaximized);
+  TGuiStandardButton = (gsbOk, gsbCancel, gsbYes, gsbNo, gsbClose);
+  TGuiStandardButtons = set of TGuiStandardButton;
 
   TGuiToolFloatScope = (gtfsWorkspace, gtfsDesktop);
 
@@ -78,6 +80,9 @@ type
     function GetActive: Boolean;
     function DragEdgesAt(const APoint: TGuiPoint): Integer;
   private
+    FStandardButtons: TGuiStandardButtons;
+    procedure SetStandardButtons(AValue: TGuiStandardButtons);
+  private
     FTitle: String;
     FMessage: String;
     FClientPanel: TGuiPanel;
@@ -108,6 +113,12 @@ type
     procedure ApplyTitleMetrics;
     function AddButton(const ACaption: String; ADefault: Boolean = False; AModalResult: TGuiModalResult = gmrClose): TGuiButton;
     procedure Close(AModalResult: TGuiModalResult = gmrClose); virtual;
+    { Shows the dialog above everything else, centered, until it closes. The dialog
+      may be hidden on a form, where it stays after closing. Returns at once: OnClose
+      tells when it is over and ModalResult how. }
+    procedure ShowModal;
+    { Buttons at the bottom that close the dialog with their result. }
+    property StandardButtons: TGuiStandardButtons read FStandardButtons write SetStandardButtons;
     procedure ExecuteDefault;
     procedure ExecuteCancel;
     function DispatchShortcut(var AEvent: TGuiEvent): Boolean; override;
@@ -340,6 +351,87 @@ begin
     Close(GetButtonModalResult(TGuiButton(Sender)))
   else
     Close(gmrClose);
+end;
+
+type
+  { Stands in for a dialog on its form while the dialog is above it, and takes the
+    dialog along when the form goes away. }
+  TGuiDialogHome = class(TGuiControl)
+  private
+    FDialog: TGuiControlRef;
+  public
+    constructor CreateFor(ADialog: TGuiDialog);
+    destructor Destroy; override;
+  end;
+
+constructor TGuiDialogHome.CreateFor(ADialog: TGuiDialog);
+begin
+  Create;
+  Visible:=False;
+  FDialog:=TGuiControlRef.Create(ADialog);
+end;
+
+destructor TGuiDialogHome.Destroy;
+begin
+  if Assigned(FDialog) AND Assigned(FDialog.Control) AND (FDialog.Control.Parent IS TGuiModalOverlay) then FDialog.Control.Parent.Free;
+  FDialog.Free;
+  inherited;
+end;
+
+procedure TGuiDialog.ShowModal;
+var
+  Services: TGuiContextServices;
+  Home: TGuiControl;
+  Overlay: TGuiModalOverlay;
+begin
+  Services:=Context;
+  if NOT Assigned(Services) then raise EInvalidOperation.Create('The dialog has to be on a form that a window shows');
+  { An embedded dialog is part of the form and cannot close. }
+  if FWindowMode = gdwmEmbedded then WindowMode:=gdwmMovable;
+  if NOT (Parent IS TGuiModalOverlay) then
+  begin
+    Home:=Parent;
+    TGuiModalOverlay.CreateWithDialog(Self);
+    if Assigned(Home) then Home.Add(TGuiDialogHome.CreateFor(Self));
+  end;
+  Overlay:=TGuiModalOverlay(Parent);
+  FModalResult:=gmrNone;
+  Align:=gaNone;
+  Anchors:=[ganLeft, ganTop];
+  Visible:=True;
+  Overlay.Bounds:=GuiRect(0, 0, Services.Root.Bounds.Width, Services.Root.Bounds.Height);
+  Overlay.Anchors:=[ganLeft, ganTop, ganRight, ganBottom];
+  Services.ShowModal(Overlay);
+  Overlay.Arrange(Overlay.Bounds);
+  Activate;
+end;
+
+procedure TGuiDialog.SetStandardButtons(AValue: TGuiStandardButtons);
+const
+  CAPTIONS: array[TGuiStandardButton] of String = ('OK', 'Cancel', 'Yes', 'No', 'Close');
+  RESULTS: array[TGuiStandardButton] of TGuiModalResult = (gmrOk, gmrCancel, gmrYes, gmrNo, gmrClose);
+  ORDER: array[0..4] of TGuiStandardButton = (gsbYes, gsbNo, gsbOk, gsbCancel, gsbClose);
+var
+  I: Integer;
+  Button: TGuiStandardButton;
+  Main: Boolean;
+begin
+  if FStandardButtons = AValue then Exit;
+  FStandardButtons:=AValue;
+  FButtonPanel.Clear;
+  FButtonPanel.Visible:=False;
+  FButtonResults.Clear;
+  FDefaultButton:=nil;
+  FCancelButton:=nil;
+  for I:=0 to High(ORDER) do
+  begin
+    Button:=ORDER[I];
+    if NOT (Button IN AValue) then Continue;
+    Main:=NOT Assigned(FDefaultButton) AND (Button IN [gsbOk, gsbYes]);
+    AddButton(CAPTIONS[Button], Main, RESULTS[Button]);
+    if Main then FDefaultButton.StyleClass:='Primary';
+  end;
+  InvalidateLayout;
 end;
 
 function TGuiDialog.AddButton(const ACaption: String; ADefault: Boolean; AModalResult: TGuiModalResult): TGuiButton;

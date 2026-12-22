@@ -10,7 +10,7 @@ const OPERATOR_KEYWORDS = new Set([
   'and', 'or', 'not', 'xor', 'shl', 'shr', 'div', 'mod', 'in', 'is', 'as'
 ]);
 const PASCAL_EXTENSIONS = new Set(['.pas', '.dpr', '.dpk', '.lpr']);
-const DEFAULT_ROOTS = ['Source', 'Tests', 'Examples'];
+const DEFAULT_ROOTS = ['Source', 'Tests', 'Examples', 'Tools'];
 const DEFAULT_EXCLUDED_PARTS = new Set([
   'Bin', 'Lib', 'Unicode', 'StyleFixtures', 'DependencyFixtures'
 ]);
