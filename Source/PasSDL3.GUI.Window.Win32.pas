@@ -174,6 +174,7 @@ var
   Frame: TGuiWin32Frame;
   Monitor: TMonitorInfo;
   Bounds: PRect;
+  Client: TRect;
   Limits: PMinMaxInfo;
   W, H: Integer;
   OverMax: Boolean;
@@ -207,10 +208,13 @@ begin
   begin
     if IsZoomed(Wnd) then
     begin
+      { During a monitor change the HWND can still be on the previous
+        display. Size the client inside the proposed outer rectangle. }
       Bounds:=PRect(LParam);
       Monitor.cbSize:=SizeOf(Monitor);
-      if GetMonitorInfo(MonitorFromWindow(Wnd, MONITOR_DEFAULTTONEAREST), @Monitor) then
-        Bounds^:=Monitor.rcWork;
+      if GetMonitorInfo(MonitorFromRect(Bounds, MONITOR_DEFAULTTONEAREST), @Monitor) AND
+        IntersectRect(Client, Bounds^, Monitor.rcWork) then
+        Bounds^:=Client;
     end;
     Exit(0);
   end;

@@ -185,15 +185,14 @@ type
     FStartPoint, FGrabOffset: TGuiPoint;
     FStartBounds: TGuiRect;
     FStartAlign, FTarget, FLastDock: TGuiAlign;
-    FAllowSplit: Boolean;
+    FAllowSplit, FFloatingResizable: Boolean;
     FMinSplitWidth: TGuiFloat;
     FSplitHost, FHoverHost, FStartHost: TGuiToolWindow;
     FSplitEdge, FStartEdge: TGuiAlign;
     function SplitSibling(AHost: TGuiToolWindow): Boolean;
     function GetSplitHost: TGuiToolWindow;
-    function SplitChild: TGuiToolWindow;
+    function SplitChild(AEdge: TGuiAlign): TGuiToolWindow;
     function SplitRect(const AColumn: TGuiRect; AEdge: TGuiAlign): TGuiRect;
-    procedure ArrangePanel(const R: TGuiRect);
     procedure SetDockResizable(AValue: Boolean);
     function DockResizeAt(const APoint: TGuiPoint): Boolean;
     procedure ResizeDock(const APoint: TGuiPoint);
@@ -207,6 +206,7 @@ type
     function DragHandleAt(const APoint: TGuiPoint): Boolean;
     procedure MovePalette(const APoint: TGuiPoint; AContinueDrag: Boolean);
   protected
+    procedure ArrangePanel(const R: TGuiRect); virtual;
     function DefaultTitleBarHeight: TGuiFloat; override;
     function HasWindowCaption: Boolean; override;
     procedure SetFloatScope(AValue: TGuiToolFloatScope); override;
@@ -215,12 +215,14 @@ type
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
+    function HitTest(const APoint: TGuiPoint): TGuiControl; override;
     function GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean; override;
     procedure PaintDockTargets(ACanvas: TGuiCanvas; AWorkspace: TGuiControl; ATarget: TGuiAlign);
     function WorkspaceContains(AWorkspace: TGuiControl; const APoint: TGuiPoint): Boolean;
     function DockEdgeAt(AWorkspace: TGuiControl; const APoint: TGuiPoint): TGuiAlign;
     procedure DockTo(AEdge: TGuiAlign);
-    // An opt-in tool can share a side column above or below one sibling.
+    // A side column has one optional slot at each end.
+    property FloatingResizable: Boolean read FFloatingResizable write FFloatingResizable;
     property AllowSplitDock: Boolean read FAllowSplit write FAllowSplit;
     property MinSplitWidth: TGuiFloat read FMinSplitWidth write FMinSplitWidth;
     property SplitHost: TGuiToolWindow read GetSplitHost;
@@ -1005,7 +1007,8 @@ begin
     if NOT Style.ClassicEdges then
       ACanvas.FillRect(GuiRect(Rect.Left + 1, TitleRect.Top + TitleRect.Height, Max(0, Rect.Width - 2), 1), FrameColor);
   end;
-  if NOT Style.ClassicEdges AND (FWindowMode <> gdwmEmbedded) AND FResizable AND (FWindowState = gdsNormal) then
+  if NOT (Self IS TGuiToolWindow) AND NOT Style.ClassicEdges AND (FWindowMode <> gdwmEmbedded) AND
+    FResizable AND (FWindowState = gdsNormal) then
   begin
       for I:=0 to 2 do
         ACanvas.DrawLine(GuiPoint(Rect.Left + Rect.Width - 6 - I * 4, Rect.Top + Rect.Height - 6),
@@ -1324,7 +1327,7 @@ begin
   FSplitHost:=nil;
   FSplitEdge:=gaNone;
   Align:=gaNone;
-  WindowMode:=gdwmMovable;
+  if FFloatingResizable then WindowMode:=gdwmResizable else WindowMode:=gdwmMovable;
   ShowTitleBar:=True;
   Padding:=GuiBoxLTRB(2, TitleBarHeight + 1, 2, 2);
   BringToFront;
@@ -1346,13 +1349,14 @@ begin
   if SplitSibling(FSplitHost) then Result:=FSplitHost else Result:=nil;
 end;
 
-function TGuiToolWindow.SplitChild: TGuiToolWindow;
+function TGuiToolWindow.SplitChild(AEdge: TGuiAlign): TGuiToolWindow;
 var I: Integer;
 begin
   if Assigned(Parent) then
     for I:=0 to Parent.ChildCount - 1 do
       if (Parent.Children[I] IS TGuiToolWindow) AND
-        (TGuiToolWindow(Parent.Children[I]).FSplitHost = Self) then
+        (TGuiToolWindow(Parent.Children[I]).FSplitHost = Self) AND
+        (TGuiToolWindow(Parent.Children[I]).FSplitEdge = AEdge) then
         Exit(TGuiToolWindow(Parent.Children[I]));
   Result:=nil;
 end;
@@ -1371,7 +1375,7 @@ begin
   if NOT Assigned(AHost) OR NOT FAllowSplit OR NOT (AEdge IN [gaTop, gaBottom]) OR NOT (AEdge IN FAllowedEdges) then Exit;
   if Assigned(FDesktopPeer) then FDesktopPeer.ReturnToWorkspace;
   if NOT SplitSibling(AHost) then Exit;
-  Other:=AHost.SplitChild;
+  Other:=AHost.SplitChild(AEdge);
   if Assigned(Other) AND (Other <> Self) then Exit;
   FloatAt(GuiPoint(Bounds.Left, Bounds.Top));
   FSplitHost:=AHost;
@@ -1397,32 +1401,49 @@ end;
 procedure TGuiToolWindow.Arrange(const ABounds: TGuiRect);
 var
   R, Slot: TGuiRect;
-  Tool: TGuiToolWindow;
+  Tool, Upper, Lower: TGuiToolWindow;
+  Scale, Total: TGuiFloat;
+  procedure PlaceSplit(Child: TGuiToolWindow);
+  begin
+    if NOT Assigned(Child) OR NOT Child.Visible then Exit;
+    if Child.WindowMode <> gdwmEmbedded then
+    begin
+      Child.WindowMode:=gdwmEmbedded;
+      Child.CanFocus:=True;
+      Child.TabStop:=True;
+    end;
+    Slot:=R;
+    Slot.Height:=Min(R.Height, Round(Child.FFloatingSize.Height * Scale));
+    if Child.FSplitEdge = gaTop then R.Top:=R.Top + Slot.Height
+    else Slot.Top:=R.Top + R.Height - Slot.Height;
+    R.Height:=R.Height - Slot.Height;
+    Child.ArrangePanel(Slot);
+  end;
 begin
   R:=ABounds;
   if (Align IN [gaLeft, gaRight]) AND FDockedTitleBar then
   begin
-    Tool:=SplitChild;
-    if Assigned(Tool) AND Tool.Visible then
-    begin
-      if Tool.WindowMode <> gdwmEmbedded then
-      begin
-        Tool.WindowMode:=gdwmEmbedded;
-        Tool.CanFocus:=True;
-        Tool.TabStop:=True;
-      end;
-      Slot:=Tool.SplitRect(R, Tool.FSplitEdge);
-      if Tool.FSplitEdge = gaTop then R.Top:=R.Top + Slot.Height;
-      R.Height:=R.Height - Slot.Height;
-      Tool.ArrangePanel(Slot);
-    end;
+    Upper:=SplitChild(gaTop);
+    Lower:=SplitChild(gaBottom);
+    Total:=0;
+    if Assigned(Upper) AND Upper.Visible then Total:=Upper.FFloatingSize.Height;
+    if Assigned(Lower) AND Lower.Visible then Total:=Total + Lower.FFloatingSize.Height;
+    // Keep room for the host when restoring onto a smaller display.
+    Scale:=Min(1, Max(0, R.Height - 64) / Max(1, Total));
+    PlaceSplit(Upper);
+    PlaceSplit(Lower);
   end
   else if (Align = gaNone) AND Assigned(Parent) then
   begin
     // The host lays out both rectangles regardless of sibling z-order.
     Tool:=SplitHost;
     if Assigned(Tool) AND Tool.Visible then Exit;
-    if Assigned(FSplitHost) AND (WindowMode = gdwmEmbedded) then WindowMode:=gdwmMovable;
+    if Assigned(FSplitHost) AND (WindowMode = gdwmEmbedded) then
+    begin
+      if FFloatingResizable then WindowMode:=gdwmResizable else WindowMode:=gdwmMovable;
+    end;
+    if FFloatingResizable AND (FDragEdges IN [1..15]) then
+      FFloatingSize:=GuiSize(Min(R.Width,Parent.Bounds.Width),Min(R.Height,Parent.Bounds.Height));
     R.Width:=Min(FFloatingSize.Width, Parent.Bounds.Width);
     R.Height:=Min(FFloatingSize.Height, Parent.Bounds.Height);
     R.Left:=EnsureRange(R.Left, 0, Parent.Bounds.Width - R.Width);
@@ -1505,11 +1526,12 @@ begin
       if (Tool = Self) OR NOT Tool.Visible OR NOT Tool.Enabled OR NOT Tool.DockedTitleBar OR
         NOT (Tool.Align IN [gaLeft, gaRight]) then Continue;
       R:=Tool.AbsoluteBounds;
-      if NOT GuiRectContains(R, APoint) OR (R.Height < FFloatingSize.Height + 64) OR
-        (R.Width < Max(MinWidth, FMinSplitWidth)) OR (Tool.SplitChild <> nil) then Continue;
+      if NOT GuiRectContains(R, APoint) OR (R.Height < Min(FFloatingSize.Height, Max(140, MinHeight)) + 64) OR
+        (R.Width < Max(MinWidth, FMinSplitWidth)) then Continue;
       Band:=Min(FFloatingSize.Height, R.Height / 3);
       if (gaTop IN FAllowedEdges) AND (APoint.Y < R.Top + Band) then Result:=gaTop
       else if (gaBottom IN FAllowedEdges) AND (APoint.Y >= R.Top + R.Height - Band) then Result:=gaBottom;
+      if (Result <> gaNone) AND (Tool.SplitChild(Result) <> nil) then Result:=gaNone;
       if Result <> gaNone then
       begin
         FHoverHost:=Tool;
@@ -1554,9 +1576,15 @@ var
   R: TGuiRect;
 begin
   Result:=False;
-  if NOT FDockResizable OR NOT Enabled OR NOT (Align IN [gaTop..gaRight]) then Exit;
+  if NOT FDockResizable OR NOT Enabled then Exit;
   R:=AbsoluteBounds;
   if NOT GuiRectContains(R, APoint) OR (TitleButtonAt(APoint) >= 0) then Exit;
+  if (Align = gaNone) AND FFloatingResizable AND (SplitHost <> nil) AND SplitHost.Visible then
+  begin
+    if FSplitEdge=gaTop then Result:=APoint.Y >= R.Top + R.Height - DockResizeWidth
+    else Result:=APoint.Y < R.Top + DockResizeWidth;
+    Exit;
+  end;
   case Align of
     gaLeft: Result:=APoint.X >= R.Left + R.Width - DockResizeWidth;
     gaRight: Result:=APoint.X < R.Left + DockResizeWidth;
@@ -1570,10 +1598,22 @@ var
   Delta, Size, Limit, Target, Minimum: TGuiFloat;
   Tool: TGuiToolWindow;
 begin
+  if (Align=gaNone) AND (SplitHost<>nil) then
+  begin
+    Delta:=APoint.Y - FStartPoint.Y;
+    if FSplitEdge=gaBottom then Delta:=-Delta;
+    Limit:=Bounds.Height + SplitHost.Bounds.Height - 64;
+    if Delta=0 then FFloatingSize.Height:=FStartThickness
+    else FFloatingSize.Height:=Min(Max(1,Limit),Max(MinHeight,FStartBounds.Height+Delta));
+    Parent.InvalidateLayout;
+    Exit;
+  end;
   Minimum:=FMinDockThickness;
   if Align IN [gaLeft, gaRight] then
   begin
-    Tool:=SplitChild;
+    Tool:=SplitChild(gaTop);
+    if Assigned(Tool) AND Tool.Visible then Minimum:=Max(Minimum, Tool.MinSplitWidth);
+    Tool:=SplitChild(gaBottom);
     if Assigned(Tool) AND Tool.Visible then Minimum:=Max(Minimum, Tool.MinSplitWidth);
     Delta:=APoint.X - FStartPoint.X;
     Size:=FStartBounds.Width;
@@ -1595,6 +1635,12 @@ begin
     InvalidateLayout;
   end else
     DockThickness:=Target;
+end;
+
+function TGuiToolWindow.HitTest(const APoint: TGuiPoint): TGuiControl;
+begin
+  Result:=inherited HitTest(APoint);
+  if Assigned(Result) AND DockResizeAt(APoint) then Result:=Self;
 end;
 
 function TGuiToolWindow.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor;
@@ -1638,7 +1684,10 @@ begin
   inherited;
   if FDockResizing OR (Assigned(Context) AND (Context.HoveredControl = Self) AND
     DockResizeAt(Context.MousePosition)) then
-    GuiDrawToolBarDivider(ACanvas, AbsoluteBounds, Align, Style.FocusedBorderColor);
+  begin
+    if Align=gaNone then GuiDrawToolBarDivider(ACanvas, AbsoluteBounds, FSplitEdge, Style.FocusedBorderColor)
+    else GuiDrawToolBarDivider(ACanvas, AbsoluteBounds, Align, Style.FocusedBorderColor);
+  end;
   if FDockedTitleBar OR NOT (Align IN [gaTop..gaRight]) then Exit;
   R:=GripRect;
   X:=Floor(R.Left + (R.Width - 2) / 2);
@@ -1745,7 +1794,7 @@ begin
     FDockResizing:=True;
     FStartPoint:=AEvent.Position;
     FStartBounds:=Bounds;
-    FStartThickness:=FDockThickness;
+    if Align=gaNone then FStartThickness:=FFloatingSize.Height else FStartThickness:=FDockThickness;
     if Assigned(Context) then Context.SetFocus(Self);
     AEvent.Handled:=True;
     Exit;

@@ -41,7 +41,7 @@ type
     FLastSize: TGuiSize;
     FAnchor: TGuiDockAnchor;
     FTarget: PSDL_Texture;
-    FPresented, FInspected: Boolean;
+    FPresented, FInspected, FRendering, FWatchingSize: Boolean;
     FPresentedRevision: UInt64;
     FWidth, FHeight: Integer;
     FDragging, FNativeDrag, FGlobalDrag, FWorkspaceDrag: Boolean;
@@ -52,6 +52,7 @@ type
     FHoverEdge: TGuiAlign;
     FStartX, FStartY: Integer;
     FLastScale: TGuiFloat;
+    procedure RenderFrame(AManageTextInput: Boolean);
     function InputAllowed: Boolean;
     procedure SyncDialogSize;
     function Home: TGuiControl;
@@ -144,6 +145,28 @@ begin
   if Assigned(FAnchor) then Result:=FAnchor.Parent;
 end;
 
+{ Some window managers enter a nested loop during a native border drag.
+  Paint just the resized peer while the application's frame loop is blocked. }
+function DesktopResizeWatch(AData: Pointer; AEvent: PSDL_Event): Boolean; cdecl;
+var Peer: TGuiSDLDesktopWindow; W,H: Integer;
+begin
+  Result:=True;
+  if ((AEvent^.type_ <> SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) AND
+      (AEvent^.type_ <> SDL_EVENT_WINDOW_EXPOSED)) OR NOT SDL_IsMainThread then Exit;
+  Peer:=TGuiSDLDesktopWindow(AData);
+  if Peer.FRendering OR NOT Assigned(Peer.FTool) OR NOT Peer.FTool.FloatingResizable OR
+    (AEvent^.window.windowID <> SDL_GetWindowID(Peer.FWindow)) OR
+    NOT SDL_GetWindowSize(Peer.FWindow,@W,@H) OR (W<=0) OR (H<=0) OR
+    ((W=Round(Peer.FLastSize.Width)) AND (H=Round(Peer.FLastSize.Height))) OR
+    Assigned(SDL_GetRenderTarget(Peer.FCanvas.Renderer)) then Exit;
+  try
+    Peer.Render(False);
+  except
+    // Do not unwind through SDL. Retry on the next ordinary frame.
+    Peer.FPresented:=False;
+  end;
+end;
+
 function TGuiSDLDesktopWindow.Open(ADialog: TGuiDialog; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
 var
   Title: UTF8String;
@@ -164,9 +187,10 @@ begin
     W:=Max(1, Ceil(FTool.FloatingSize.Width));
     H:=Max(1, Ceil(FTool.FloatingSize.Height));
     Flags:=Flags OR SDL_WINDOW_UTILITY;
-  end else
-  if ADialog.Resizable then Flags:=Flags OR SDL_WINDOW_RESIZABLE;
-  FLastResizable:=ADialog.Resizable;
+  end;
+  if Assigned(FTool) then FLastResizable:=FTool.FloatingResizable
+  else FLastResizable:=ADialog.Resizable;
+  if FLastResizable then Flags:=Flags OR SDL_WINDOW_RESIZABLE;
   Title:=UTF8String(ADialog.Title);
   FWorkspaceDrag:=AContinueDrag AND ADialog.GetWorkspaceDrag(FOriginalAlign, FOriginalBounds, FOffset);
   if FWorkspaceDrag then FHomeBounds:=FOriginalBounds;
@@ -175,14 +199,14 @@ begin
   Backend:=String(SDL_GetCurrentVideoDriver);
   {$IFDEF MSWINDOWS}if Backend = 'windows' then GuiEnableDesktopActivationClicks(FWindow);{$ENDIF}
   FNativeTitle:=Backend = 'wayland';
-  if FNativeTitle OR NOT Assigned(FTool) then
+  if FNativeTitle OR NOT Assigned(FTool) OR FLastResizable then
     FNativeDrag:=SDL_SetWindowHitTest(FWindow, DesktopHitTest, Self);
   { Utility window ownership is a window-manager hint. The dock anchor
     manages control lifetime even on backends without native owners. }
   SDL_SetWindowParent(FWindow, SDL_GetRenderWindow(FCanvas.Renderer));
   if NOT SDL_SetWindowPosition(FWindow, Round(APosition.X), Round(APosition.Y)) AND
     NOT ((Backend = 'wayland') AND FNativeDrag) then Exit;
-  if ADialog.Resizable then
+  if FLastResizable then
   begin
     SDL_SetWindowMinimumSize(FWindow, Max(1, Ceil(ADialog.MinWidth)), Max(1, Ceil(ADialog.MinHeight)));
     SDL_SetWindowMaximumSize(FWindow, Max(0, Floor(ADialog.MaxWidth)), Max(0, Floor(ADialog.MaxHeight)));
@@ -215,11 +239,17 @@ begin
   if Assigned(Focus) then FContext.SetFocus(Focus) else FContext.SetFocus(FDialog);
   FDragging:=FWorkspaceDrag;
   if NOT FWorkspaceDrag then SDL_RaiseWindow(FWindow);
+  if Assigned(FTool) AND FLastResizable then FWatchingSize:=SDL_AddEventWatch(DesktopResizeWatch, Self);
   Result:=True;
 end;
 
 procedure TGuiSDLDesktopWindow.ReleaseWindow;
 begin
+  if FWatchingSize then
+  begin
+    FWatchingSize:=False;
+    SDL_RemoveEventWatch(DesktopResizeWatch, Self);
+  end;
   FWorkspaceDrag:=False;
   FDragging:=False;
   if Assigned(FDialog) then
@@ -480,6 +510,17 @@ begin
 end;
 
 procedure TGuiSDLDesktopWindow.Render(AManageTextInput: Boolean);
+begin
+  if FRendering then Exit;
+  FRendering:=True;
+  try
+    RenderFrame(AManageTextInput);
+  finally
+    FRendering:=False;
+  end;
+end;
+
+procedure TGuiSDLDesktopWindow.RenderFrame(AManageTextInput: Boolean);
 var
   Renderer: PSDL_Renderer;
   Previous: PSDL_Texture;
@@ -493,11 +534,20 @@ begin
   if NOT Assigned(FDialog) OR NOT FDialog.Visible OR FHiddenByModal then Exit;
   if NOT Assigned(FTool) then SyncDialogSize;
   if NOT SDL_GetWindowSize(FWindow, @W, @H) then Exit;
+  // A native user resize wins over the previous workspace preference.
+  if Assigned(FTool) AND FTool.FloatingResizable AND (W>0) AND (H>0) AND
+    ((W<>Round(FLastSize.Width)) OR (H<>Round(FLastSize.Height))) then
+  begin
+    FPresented:=False;
+    FContext.Resize(W,H);
+    FTool.FloatingSize:=GuiSize(W,H);
+  end;
   if Assigned(FTool) AND ((W <> Max(1, Ceil(FTool.FloatingSize.Width))) OR (H <> Max(1, Ceil(FTool.FloatingSize.Height)))) then
   begin
     SDL_SetWindowSize(FWindow, Max(1, Ceil(FTool.FloatingSize.Width)), Max(1, Ceil(FTool.FloatingSize.Height)));
     if NOT SDL_GetWindowSize(FWindow, @W, @H) then Exit;
   end;
+  if Assigned(FTool) then FLastSize:=GuiSize(W,H);
   Surface:=SDL_GetWindowSurface(FWindow);
   if NOT Assigned(Surface) OR (W <= 0) OR (H <= 0) OR NOT EnsureTarget(Surface.w, Surface.h) then Exit;
 

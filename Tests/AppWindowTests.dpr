@@ -228,6 +228,46 @@ begin
   end;
 end;
 
+procedure CheckMaximizedClient(Wnd: HWND);
+var
+  IDs, ID: PSDL_DisplayID;
+  Count, I: Integer;
+  Work: TSDL_Rect;
+  Expected: TRect;
+  Params: TNCCalcSizeParams;
+  Position: TWindowPos;
+begin
+  { During a move the HWND still belongs to the old display. Ask the
+    installed window procedure to size a frame on each destination. }
+  IDs:=SDL_GetDisplays(@Count);
+  Check(Assigned(IDs) AND (Count > 0), 'enumerate displays for a maximized frame');
+  try
+    ID:=IDs;
+    for I:=0 to Count - 1 do
+    begin
+      Check(SDL_GetDisplayUsableBounds(ID^, @Work), 'read destination work area');
+      Expected:=TRect.Create(Work.x, Work.y, Work.x + Work.w, Work.y + Work.h);
+      Params:=Default(TNCCalcSizeParams);
+      Position:=Default(TWindowPos);
+      Position.hwnd:=Wnd;
+      Params.lppos:=@Position;
+      Params.rgrc[0]:=Expected;
+      InflateRect(Params.rgrc[0], 8, 8);
+      GetWindowRect(Wnd, Params.rgrc[1]);
+      SendMessage(Wnd, WM_NCCALCSIZE, 1, LPARAM(@Params));
+      Check(EqualRect(Params.rgrc[0], Expected), 'maximized client follows proposed display ' + IntToStr(I));
+      Inc(ID);
+    end;
+    { A transient smaller frame must never acquire a client outside it. }
+    InflateRect(Expected, -16, -16);
+    Params.rgrc[0]:=Expected;
+    SendMessage(Wnd, WM_NCCALCSIZE, 1, LPARAM(@Params));
+    Check(EqualRect(Params.rgrc[0], Expected), 'client stays inside the proposed frame');
+  finally
+    SDL_free(IDs);
+  end;
+end;
+
 procedure CheckMaximizeGesture(App: TGuiAppWindow; Wnd: HWND);
 var
   Original, Current: TRect;
@@ -277,6 +317,7 @@ begin
   ClickButton(False);
   Check(IsZoomed(Wnd) AND App.TitleBar.Maximized AND GetWindowRect(Wnd, Current) AND
     (Current.Width > Original.Width), 'click maximizes the window and updates the caption');
+  CheckMaximizedClient(Wnd);
   ClickButton(False);
   Check(NOT IsZoomed(Wnd) AND NOT App.TitleBar.Maximized AND GetWindowRect(Wnd, Current) AND
     EqualRect(Original, Current), 'second click restores original bounds');
