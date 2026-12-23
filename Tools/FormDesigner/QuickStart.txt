@@ -1,0 +1,42 @@
+PasSDL3 Form Designer 0.1.0 preview
+Windows x64
+
+Extract the entire ZIP into a folder, then run FormDesigner.exe. Keep both
+DLLs and the Samples folder beside it. You can design, save and preview
+forms without installing Delphi or downloading the framework.
+
+Try a form
+  1. Choose File > Try Settings sample or File > Try Studio sample.
+  2. Click a component, change its caption in Properties and press Enter.
+  3. Press F9 to try the form in a separate window. Press Esc to return.
+  4. Press Ctrl+S to save a copy. Pick a writable folder and a name such
+     as MainForm.xml. Studio copies its logo.png into the same folder.
+  5. Press Ctrl+O to open your saved form. You can also drop XML onto
+     the design surface or pass the XML file name on the command line.
+
+Build your own
+  Ctrl+N starts a blank form. Pick a component on the left and draw it
+  on the form. Drag a splitter to resize the panes. Hold Alt to bypass
+  snapping or press Ctrl+G for grid settings. Ctrl+Z undoes changes.
+
+  Shift+F9 previews inside the designer. Shift+F12 shows the XML.
+  Double-click a button to create its Delphi handler. F12 switches
+  between Pascal and design. Ctrl+S saves the XML and paired unit.
+
+  The preview runs the controls without executing your Pascal code.
+  To run event handlers, compile your application with Delphi and the
+  matching PasSDL3-GUI sources. Keep external images with the XML.
+  Back up existing projects before trying this preview build.
+
+Guide and integration examples
+  https://github.com/nalilord/PasSDL3-GUI/tree/form-designer-v0.1.0/Tools/FormDesigner
+
+Report a problem
+  https://github.com/nalilord/PasSDL3-GUI/issues
+  Include Windows version, display scale and steps to reproduce.
+
+Runtime credits
+  SDL 3.4.4 and SDL_ttf 3.2.2 from the upstream Windows x64 releases.
+  Portions of this software are copyright © 2023 The FreeType Project
+  (www.freetype.org). All rights reserved.
+  See Licenses for project and third-party notices.

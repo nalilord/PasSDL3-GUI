@@ -9,7 +9,7 @@ uses
   FormDesigner.Icons, FormDesigner.Images, FormDesigner.Guides, FormDesigner.Docking, FormDesigner.Tray, FormDesigner.Code, FormDesigner.Preview;
 
 type
-  TAfterDiscard = (adNone, adNew, adOpen, adClose, adOpenDropped, adOverwrite);
+  TAfterDiscard = (adNone, adNew, adOpen, adClose, adOpenDropped, adSample, adOverwrite);
 
   TFileUse = (fuOpen, fuSave, fuImage);
 
@@ -74,6 +74,7 @@ type
     FMenu: TGuiMenuBar;
     FTools: TGuiIconToolBar;
     FLeft, FRight, FCenter: TGuiPanel;
+    FLeftWidth, FRightWidth, FPaletteHeight: Single;
     FTitle: TGuiLabel;
     FStatus: TGuiStatusBar;
     FPaletteKinds: TArray<String>;
@@ -88,7 +89,8 @@ type
     FScopeText: TGuiLabel;
     FTrayMenu: TDesignerMenu;
     FGridDialog: TGridDialog;
-    FFileName, FDropped, FMessage: String;
+    FFileName, FDropped, FMessage, FTestFolder: String;
+    FSample: Boolean;
     FRefresh, FUpdating, FFailed: Boolean;
     FPrompt: TGuiMessageDialog;
     FOverlay: TGuiModalOverlay;
@@ -164,7 +166,8 @@ type
     procedure FilesDropped(Sender: TGuiControl; const APaths: TGuiFilePaths; const APosition: TGuiPoint);
     procedure TreeChosen(Sender: TGuiControl);
     procedure SearchChanged(Sender: TGuiControl);
-    procedure RightMoved(Sender: TGuiControl);
+    procedure PaneMoved(Sender: TGuiControl);
+    procedure FitPanes;
     function CommitProperty(const AProp: TFormProp; const AValue: String; AReset: Boolean): Boolean;
     function Fallback(ANode: TFormNode; const AName: String): String;
     procedure InsertKind(const AKind: String);
@@ -208,11 +211,13 @@ type
     procedure SetUnit(const AMode: String);
     procedure OpenUnit;
     procedure SyncUnit(const AFormFile: String);
-    procedure SaveUnit(const AFormFile: String);
+    procedure WriteForm(const AName: String);
+    procedure UpdateEditActions;
+    function TextCommand(const AID: String): Boolean;
     procedure CheckDisk;
     procedure Ask(const ATitle, AText, AButton: String);
     procedure PollFile;
-    procedure OpenFile(const AFileName: String);
+    procedure OpenFile(const AFileName: String; ASample: Boolean = False);
     procedure SaveFile(const AFileName: String; AOverwrite: Boolean = False);
     procedure QueryClose(var ACanClose: Boolean);
     procedure StartRun;
@@ -234,7 +239,7 @@ procedure DesignerLog(const AText: String);
 implementation
 
 uses
-  SyncObjs, IOUtils, Winapi.Windows, PasSDL3.GUI.Loader.Properties, PasSDL3.GUI.Controls.TitleBar;
+  SyncObjs, IOUtils, Winapi.Windows, FormDesigner.Files, PasSDL3.GUI.Loader.Properties, PasSDL3.GUI.Controls.TitleBar;
 
 const
   APP_TITLE = 'PasSDL3 Form Designer';
@@ -424,12 +429,16 @@ begin
   BuildWindow;
   BuildMenu;
   if NOT FindCmdLineSwitch('self-test') then
-    FSurface.Options.Load(OptionsFile);
+    try
+      FSurface.Options.Load(OptionsFile);
+    except
+      on E: Exception do Say('Cannot read grid settings: ' + E.Message, True);
+    end;
   FTheme:=GuiStudioTheme;
   FHost.ApplyTheme(FTheme);
   FDocument.OnApply:=Applied;
   SetPreviewTheme(0);
-  if (ParamCount > 0) AND FileExists(ParamStr(1)) then
+  if (ParamCount > 0) AND NOT FindCmdLineSwitch('self-test') then
     OpenFile(ParamStr(1));
   Tick;
 end;
@@ -511,12 +520,15 @@ begin
   FStatus.FontName:='small';
   FStatus.Bounds:=GuiRect(0, 0, 0, 26);
 
-  FLeft:=Panel(gaLeft, 236);
+  FLeftWidth:=236;
+  FRightWidth:=316;
+  FPaletteHeight:=370;
+  FLeft:=Panel(gaLeft, FLeftWidth);
   Splitter:=Split(Root, gaLeft, goVertical);
-  Splitter.TargetControl:=FLeft;
-  FRight:=Panel(gaRight, 316);
+  Splitter.OnMoved:=PaneMoved;
+  FRight:=Panel(gaRight, FRightWidth);
   Splitter:=Split(Root, gaRight, goVertical);
-  Splitter.OnMoved:=RightMoved;
+  Splitter.OnMoved:=PaneMoved;
   FCenter:=Panel(gaClient, 0);
   FCenter.Padding:=GuiBox(0);
 
@@ -531,14 +543,14 @@ begin
   FPalette:=TKindTree.Create;
   FLeft.Add(FPalette);
   FPalette.Align:=gaTop;
-  FPalette.Bounds:=GuiRect(0, 0, 0, 370);
+  FPalette.Bounds:=GuiRect(0, 0, 0, FPaletteHeight);
   FPalette.Hint:='Click a component, then click or draw on the form. Double-click to insert it.';
   FPalette.OnSelect:=PaletteChosen;
   FPalette.OnMouseDown:=PalettePressed;
   FPalette.OnPrepareDrag:=PaletteDrag;
   FPalette.OnDragEnd:=PaletteDragEnd;
   Splitter:=Split(FLeft, gaTop, goHorizontal);
-  Splitter.TargetControl:=FPalette;
+  Splitter.OnMoved:=PaneMoved;
   Heading(FLeft, 'Structure');
   FTree:=TKindTree.Create;
   FLeft.Add(FTree);
@@ -700,6 +712,25 @@ begin
   end;
 end;
 
+function SampleFile(const AName: String): String;
+var
+  Folder: String;
+  Depth: Integer;
+begin
+  Folder:=ExtractFilePath(ParamStr(0));
+  Result:=Folder + 'Samples\' + AName + '.xml';
+  if FileExists(Result) then
+    Exit;
+  for Depth:=0 to 4 do
+  begin
+    Result:=ExpandFileName(Folder + 'Tools\FormDesigner\' + AName + '.xml');
+    if FileExists(Result) then
+      Exit;
+    Folder:=Folder + '..\';
+  end;
+  Result:='';
+end;
+
 procedure TFormDesigner.BuildMenu;
 var
   Menu: TGuiMenuItem;
@@ -725,6 +756,9 @@ begin
   Item(Action('open', 'Open...', Ord('O'), [gemCtrl]));
   Item(Action('save', 'Save', Ord('S'), [gemCtrl]));
   Item(Action('saveas', 'Save as...', Ord('S'), [gemCtrl, gemShift]));
+  Menu.AddSeparator;
+  Item(Action('sample.Settings', 'Try Settings sample'));
+  Item(Action('sample.Studio', 'Try Studio sample'));
   Menu.AddSeparator;
   Item(Action('exit', 'Exit'));
 
@@ -1012,6 +1046,7 @@ begin
     else
     if StartsStr('align.', Name) then
       FActions[Name].Enabled:=Several;
+  FActions['paste'].Enabled:=True;
   FActions['additem'].Enabled:=MatchText('add', [Copy(String.Join(' ', QuickCommands), 1, 3)]);
   FActions['edititems'].Enabled:=MatchStr('entries', QuickCommands);
   FActions['up'].Enabled:=Any;
@@ -1034,21 +1069,18 @@ begin
   FActions['source.embed'].Checked:=SameText(FDocument.Root['unit'], 'embed');
   FActions['handler'].Enabled:=DefaultEvent <> '';
   RefreshCode;
-  { The code has its own history. }
-  if View = fvCode then
-  begin
-    FActions['undo'].Caption:='Undo typing';
-    FActions['redo'].Caption:='Redo typing';
-    FActions['undo'].Enabled:=FCode.CanUndo;
-    FActions['redo'].Enabled:=FCode.CanRedo;
-  end;
-
   if FXml.Visible then
-    FXml.LoadText(FDocument.ToXml);
+  begin
+    Caption:=FDocument.ToXml;
+    if FXml.Text <> Caption then
+      FXml.LoadText(Caption);
+  end;
   Name:='Untitled';
   if FFileName <> '' then
     Name:=ExtractFileName(FFileName);
   FCodeStar:=Modified;
+  if FSample then
+    Name:=FDocument.Root['name'] + ' (sample)';
   if FCodeStar then
     Name:=Name + ' *';
   SDL_SetWindowTitle(FApp.Window, PAnsiChar(UTF8String(Name + ' - ' + APP_TITLE)));
@@ -1222,6 +1254,7 @@ procedure TFormDesigner.FilesDropped(Sender: TGuiControl; const APaths: TGuiFile
 begin
   if Length(APaths) = 0 then
     Exit;
+  FInspector.CommitPending(nil);
   FDropped:=APaths[0];
   Discard(adOpenDropped);
 end;
@@ -1243,13 +1276,43 @@ begin
   FillPalette;
 end;
 
-procedure TFormDesigner.RightMoved(Sender: TGuiControl);
+{ Keep the structure and canvas reachable on laptops and at high display
+  scales. Return to the preferred splitter positions when space allows. }
+procedure TFormDesigner.FitPanes;
 var
-  R: TGuiRect;
+  Root, R: TGuiRect;
+  Available: Single;
 begin
+  Root:=FHost.Context.Root.Bounds;
+  if (Root.Width <= 0) OR (Root.Height <= 0) then
+    Exit;
+  Available:=Max(360, Root.Width - 312);
   R:=FRight.Bounds;
-  R.Width:=EnsureRange(R.Width - TGuiSplitter(Sender).Delta, 220, 560);
-  FRight.Bounds:=R;
+  R.Width:=Min(FRightWidth, Available - 140);
+  if R.Width <> FRight.Bounds.Width then
+    FRight.Bounds:=R;
+  R:=FLeft.Bounds;
+  R.Width:=Min(FLeftWidth, Available - FRight.Bounds.Width);
+  if R.Width <> FLeft.Bounds.Width then
+    FLeft.Bounds:=R;
+  R:=FPalette.Bounds;
+  R.Height:=Min(FPaletteHeight, Max(80, Root.Height - 306));
+  if R.Height <> FPalette.Bounds.Height then
+    FPalette.Bounds:=R;
+end;
+
+procedure TFormDesigner.PaneMoved(Sender: TGuiControl);
+var
+  Delta, Available: Single;
+begin
+  Delta:=TGuiSplitter(Sender).Delta;
+  Available:=Max(360, FHost.Context.Root.Bounds.Width - 312);
+  case Sender.Align of
+    gaLeft: FLeftWidth:=EnsureRange(FLeft.Bounds.Width + Delta, 140, Max(140, Available - FRight.Bounds.Width));
+    gaRight: FRightWidth:=EnsureRange(FRight.Bounds.Width - Delta, 220, Max(220, Min(560, Available - FLeft.Bounds.Width)));
+    gaTop: FPaletteHeight:=EnsureRange(FPalette.Bounds.Height + Delta, 80, Max(80, FHost.Context.Root.Bounds.Height - 306));
+  end;
+  FitPanes;
 end;
 
 function TFormDesigner.CommitProperty(const AProp: TFormProp; const AValue: String; AReset: Boolean): Boolean;
@@ -2159,6 +2222,62 @@ begin
   Applied;
 end;
 
+{ The Edit menu and toolbar follow the active page, even when clicking a
+  menu has temporarily moved keyboard focus away from the editor. }
+procedure TFormDesigner.UpdateEditActions;
+var
+  Editor: TGuiEdit;
+  Writable: Boolean;
+begin
+  if View = fvForm then
+    Exit;
+  if View = fvCode then
+    Editor:=FCode
+  else
+    Editor:=FXml;
+  Writable:=NOT Editor.ReadOnly;
+  FActions['undo'].Caption:='Undo typing';
+  FActions['redo'].Caption:='Redo typing';
+  FActions['undo'].Enabled:=Editor.CanUndo;
+  FActions['redo'].Enabled:=Editor.CanRedo;
+  FActions['cut'].Enabled:=Writable AND Editor.HasSelection;
+  FActions['copy'].Enabled:=Editor.HasSelection;
+  FActions['paste'].Enabled:=Writable;
+  FActions['delete'].Enabled:=Writable AND Editor.HasSelection;
+  FActions['duplicate'].Enabled:=False;
+end;
+
+function TFormDesigner.TextCommand(const AID: String): Boolean;
+var
+  Editor: TGuiEdit;
+  Event: TGuiEvent;
+begin
+  Result:=False;
+  if View = fvForm then
+    Exit;
+  if View = fvCode then
+    Editor:=FCode
+  else
+    Editor:=FXml;
+  case IndexStr(AID, ['cut', 'copy', 'paste', 'delete', 'selectall', 'duplicate']) of
+    0: Editor.CutSelectionToClipboard;
+    1: Editor.CopySelectionToClipboard;
+    2: Editor.PasteFromClipboard;
+    3: if Editor.HasSelection then
+    begin
+      Event:=Default(TGuiEvent);
+      Event.Kind:=gekKeyDown;
+      Event.KeyCode:=127;
+      Editor.DispatchEvent(Event);
+    end;
+    4: Editor.SelectAll;
+    5: Exit(True);
+    else Exit;
+  end;
+  FHost.Context.SetFocus(Editor);
+  Result:=True;
+end;
+
 procedure TFormDesigner.Execute(Sender: TObject);
 var
   ID: String;
@@ -2169,6 +2288,17 @@ begin
   { A value still being typed belongs to the element it was typed for. }
   FInspector.CommitPending(nil);
   ID:=TGuiAction(Sender).ID;
+  if TextCommand(ID) then
+    Exit;
+  if StartsStr('sample.', ID) then
+  begin
+    FDropped:=SampleFile(Copy(ID, 8, MaxInt));
+    if FDropped = '' then
+      Say('Cannot find this sample. Extract the Samples folder beside FormDesigner.exe.', True)
+    else
+      Discard(adSample);
+    Exit;
+  end;
   if StartsStr('align.', ID) then
     AlignSelection(ID)
   else
@@ -2312,13 +2442,19 @@ begin
     begin
       FDocument.NewForm;
       FFileName:='';
+      FSample:=False;
+      FreeAndNil(FPreview);
       FImages.Folder:='';
+      FSyncedXml:='';
+      FShownCode:='';
+      FCode.LoadText('');
       FUnit.Clear;
       SetView(fvForm);
       Applied;
     end;
     adOpen: ChooseFile(fuOpen);
     adOpenDropped: OpenFile(FDropped);
+    adSample: OpenFile(FDropped, True);
     adOverwrite: SaveFile(FSaveName, True);
     adClose:
     begin
@@ -2355,7 +2491,7 @@ var
 begin
   Path:=UTF8String(FFileName);
   Location:=nil;
-  { The form, its file, its unit and its class share a name. }
+  { Suggest the form name when saving an untitled document. }
   if (AUse = fuSave) AND (Path = '') then
     Path:=UTF8String(TPath.Combine(TPath.GetDocumentsPath, FDocument.Root.ValueDef('name', 'Form1') + '.xml'));
   if Path <> '' then
@@ -2425,7 +2561,6 @@ procedure TFormDesigner.ShowMethod(const AName: String);
 var
   Position: Integer;
 begin
-  OpenUnit;
   SetView(fvCode);
   RefreshCode;
   Position:=FUnit.BodyOf(AName);
@@ -2547,7 +2682,9 @@ begin
     FHost.Context.SetFocus(FCode)
   else
   if View = fvForm then
-    FHost.Context.SetFocus(FSurface);
+    FHost.Context.SetFocus(FSurface)
+  else
+    FHost.Context.SetFocus(FXml);
   FRefresh:=True;
 end;
 
@@ -2643,7 +2780,6 @@ begin
   FDocument.BeginEdit;
   FDocument.Root['unit']:=AMode;
   Finish('Change unit');
-  OpenUnit;
 end;
 
 { Takes the unit beside the form if there is one. }
@@ -2651,7 +2787,7 @@ procedure TFormDesigner.OpenUnit;
 var
   Name: String;
 begin
-  if NOT HasUnit OR (FFileName = '') OR (FUnit.Text <> '') then
+  if NOT HasUnit OR (FFileName = '') then
     Exit;
   Name:=ChangeFileExt(FFileName, '.pas');
   { Earlier versions wrote the file name of the unit into the form. }
@@ -2687,25 +2823,64 @@ begin
   if NOT PascalUnitName(Name) then
     Name:='Form1';
   Xml:=Name + #10 + FDocument.ToXml;
-  if (Xml = FSyncedXml) AND (FUnit.Text <> '') then
+  if (Xml = FSyncedXml) AND ((FUnit.Text <> '') OR FUnit.Edited) then
     Exit;
   FUnit.Adapt(FDocument.Root, FSurface.ControlOf, Name, SameText(FDocument.Root['unit'], 'embed'));
   FSyncedXml:=Xml;
 end;
 
-procedure TFormDesigner.SaveUnit(const AFormFile: String);
+procedure TFormDesigner.WriteForm(const AName: String);
 var
-  Resource: String;
+  Files: TFormFiles;
+  UnitFile, Logo: String;
+  UnitBytes, XmlBytes, LogoBytes: TBytes;
+
+  function UsesLogo(ANode: TFormNode): Boolean;
+  var
+    I: Integer;
+  begin
+    if SameText(ANode['icon'], 'logo.png') then
+      Exit(True);
+    for I:=0 to ANode.Count - 1 do
+      if UsesLogo(ANode.Children[I]) then
+        Exit(True);
+    Result:=False;
+  end;
+
 begin
-  { Methods that were deleted while an event still names them come back here. }
-  FSyncedXml:='';
-  SyncUnit(AFormFile);
-  if FUnit.Error <> '' then
-    raise EArgumentException.Create(FUnit.Error);
-  Resource:=ChangeFileExt(AFormFile, '.xml.res');
-  if SameText(FDocument.Root['unit'], 'embed') then
-    SaveFormResource(Resource, FUnit.FormClass, FDocument.ToXml);
-  FUnit.Save(ChangeFileExt(AFormFile, '.pas'));
+  Files:=TFormFiles.Create;
+  try
+    if FSample AND UsesLogo(FDocument.Root) then
+    begin
+      Logo:=ExtractFilePath(AName) + 'logo.png';
+      LogoBytes:=TFile.ReadAllBytes(FImages.Folder + 'logo.png');
+      if FileExists(Logo) AND NOT SameBytes(TFile.ReadAllBytes(Logo), LogoBytes) then
+        raise EArgumentException.Create('A different logo.png already exists. Save in a new folder.');
+      Files.Add(Logo, LogoBytes);
+    end;
+    UnitFile:=ChangeFileExt(AName, '.pas');
+    if HasUnit then
+    begin
+      if FUnit.Edited AND (Trim(FUnit.Text) = '') then
+        raise EArgumentException.Create('The Pascal unit is empty. Undo the deletion before saving.');
+      FSyncedXml:='';
+      SyncUnit(AName);
+      if FUnit.Error <> '' then
+        raise EArgumentException.Create(FUnit.Error);
+      UnitBytes:=FUnit.SaveBytes;
+      Files.Add(UnitFile, UnitBytes);
+      if SameText(FDocument.Root['unit'], 'embed') then
+        Files.Add(ChangeFileExt(AName, '.xml.res'), FormResource(FUnit.FormClass, FDocument.ToXml));
+    end;
+    XmlBytes:=FDocument.SaveBytes;
+    Files.Add(AName, XmlBytes);
+    Files.Commit;
+    FDocument.Saved(XmlBytes);
+    if HasUnit then
+      FUnit.Saved(UnitFile, UnitBytes);
+  finally
+    Files.Free;
+  end;
 end;
 
 { Another editor, such as the Delphi IDE, may have saved the unit. }
@@ -2768,22 +2943,45 @@ begin
   end;
 end;
 
-procedure TFormDesigner.OpenFile(const AFileName: String);
+procedure TFormDesigner.OpenFile(const AFileName: String; ASample: Boolean);
+var
+  Images: TFormImages;
 begin
+  Images:=TFormImages.Create(FRenderer);
   try
-    FImages.Folder:=ExtractFilePath(ExpandFileName(AFileName));
-    FDocument.LoadFromFile(AFileName);
-    FFileName:=ExpandFileName(AFileName);
+    Images.Folder:=ExtractFilePath(ExpandFileName(AFileName));
+    FSurface.Loader.Images:=Images;
+    try
+      FDocument.LoadFromFile(AFileName);
+    except
+      FSurface.Loader.Images:=FImages;
+      FSurface.Rebuild;
+      raise;
+    end;
+    FImages.Free;
+    FImages:=Images;
+    Images:=nil;
+    FRunLoader.Images:=FImages;
+    FreeAndNil(FPreview);
+    FSample:=ASample;
+    if FSample then
+      FFileName:=''
+    else
+      FFileName:=ExpandFileName(AFileName);
     FUnit.Clear;
     FSyncedXml:='';
     FCode.LoadText('');
     FShownCode:='';
-    Say('Opened ' + AFileName);
+    SetView(fvForm);
+    if FSample then
+      Say('Sample opened. Press F9 to preview or Ctrl+S to save a copy.')
+    else
+      Say('Opened ' + AFileName);
     OpenUnit;
   except
     on E: Exception do
     begin
-      FImages.Folder:=ExtractFilePath(FFileName);
+      Images.Free;
       Say('Cannot open ' + ExtractFileName(AFileName) + ': ' + E.Message, True);
     end;
   end;
@@ -2791,29 +2989,45 @@ end;
 
 procedure TFormDesigner.SaveFile(const AFileName: String; AOverwrite: Boolean);
 var
-  Name, UnitFile, Base: String;
+  Name, UnitFile, Base, Changes: String;
 begin
   Name:=ExpandFileName(AFileName);
   UnitFile:=ChangeFileExt(Name, '.pas');
   Base:=ChangeFileExt(ExtractFileName(Name), '');
   try
+    if FSample AND (SameText(Name, SampleFile('Studio')) OR SameText(Name, SampleFile('Settings'))) then
+      raise EArgumentException.Create('Choose a different file for your copy of the sample.');
+    if MatchText(ExtractFileExt(Name), ['.pas', '.dpr', '.inc', '.res', '.exe', '.dll']) then
+      raise EArgumentException.Create('Choose an .xml file for the form.');
+    Changes:='';
+    if NOT AOverwrite AND SameText(Name, FFileName) AND FDocument.DiskChanged(Name) then
+      Changes:=ExtractFileName(Name);
     if HasUnit then
     begin
+      if NOT SameText(ExtractFileExt(Name), '.xml') then
+        raise EArgumentException.Create('The Pascal unit expects a form with the .xml extension.');
       if NOT PascalUnitName(Base) then
         raise EArgumentException.CreateFmt('the unit takes the name of the file, and "%s" is not a valid unit name', [Base]);
-      OpenUnit;
+      if SameText(FDocument.Root['unit'], 'embed') AND NOT SameText(Name, FFileName) AND FileExists(Name + '.res') then
+        raise EArgumentException.Create('The destination already contains a resource file. Choose a different name.');
       if FileExists(UnitFile) AND NOT SameText(UnitFile, FUnit.FileName) then
         raise EArgumentException.CreateFmt('%s belongs to something else. Choose another name.', [ExtractFileName(UnitFile)]);
-      if FUnit.DiskChanged AND NOT AOverwrite then
-        if FUnit.Edited then
+      if FUnit.DiskChanged then
+        if NOT FUnit.Edited then
+          FUnit.Reload
+        else if SameText(UnitFile, FUnit.FileName) then
         begin
-          FSaveName:=AFileName;
-          FAfter:=adOverwrite;
-          Ask('The unit has changed', ExtractFileName(FUnit.FileName) + ' was changed outside the designer. ' +
-            'Overwrite it with the code shown here?', 'Overwrite');
-          Exit;
-        end else
-          FUnit.Reload;
+          if Changes <> '' then
+            Changes:=Changes + ' and ';
+          Changes:=Changes + ExtractFileName(UnitFile);
+        end;
+    end;
+    if NOT AOverwrite AND (Changes <> '') then
+    begin
+      FSaveName:=Name;
+      FAfter:=adOverwrite;
+      Ask('Files changed on disk', Changes + ' changed outside the designer. Overwrite those changes?', 'Overwrite');
+      Exit;
     end;
     { A form nobody has named yet takes the name of its first file. }
     if (FFileName = '') AND (FDocument.Root['name'] = 'Form1') AND PascalName(Base) AND FDocument.NameAvailable(Base, FDocument.Root) then
@@ -2822,23 +3036,18 @@ begin
       FDocument.Root['name']:=Base;
       Finish('Name form');
     end;
-    FDocument.SaveToFile(Name);
+    WriteForm(Name);
     FFileName:=Name;
+    FSample:=False;
     if FImages.Folder <> ExtractFilePath(Name) then
     begin
-      { Images with a relative name come from the new folder now. }
       FImages.Folder:=ExtractFilePath(Name);
       FSurface.Rebuild;
     end;
-    Say('Saved ' + Name);
-    if NOT HasUnit then
-      Exit;
-    try
-      SaveUnit(Name);
-      Say('Saved ' + ExtractFileName(Name) + ' and ' + ExtractFileName(UnitFile));
-    except
-      on E: Exception do Say('Saved the form, but not its unit: ' + E.Message, True);
-    end;
+    if HasUnit then
+      Say('Saved ' + ExtractFileName(Name) + ' and ' + ExtractFileName(UnitFile))
+    else
+      Say('Saved ' + Name);
   except
     on E: Exception do Say('Cannot save ' + ExtractFileName(Name) + ': ' + E.Message, True);
   end;
@@ -2964,6 +3173,7 @@ end;
 procedure TFormDesigner.Tick;
 begin
   PollFile;
+  FitPanes;
   CheckDisk;
   if FPreviewWanted then
   begin
@@ -2983,6 +3193,7 @@ begin
   FInspector.CommitPending(FHost.Context.FocusedControl);
   if FRefresh then
     RefreshAll;
+  UpdateEditActions;
   if FEditWanted then
   begin
     FEditWanted:=False;
@@ -3021,10 +3232,27 @@ begin
 end;
 
 procedure TFormDesigner.Run;
+var
+  Temporary: Boolean;
 begin
   if FindCmdLineSwitch('self-test') then
   begin
-    SelfTest;
+    FTestFolder:=SysUtils.GetEnvironmentVariable('PSG_DESIGNER_TEST_OUTPUT');
+    Temporary:=FTestFolder = '';
+    if Temporary then
+    begin
+      FTestFolder:=TPath.Combine(TPath.GetTempPath, 'PSG-' + TPath.GetRandomFileName);
+      if NOT CreateDir(FTestFolder) then
+        RaiseLastOSError;
+    end;
+    FTestFolder:=IncludeTrailingPathDelimiter(FTestFolder);
+    DesignerLog('Test output ' + FTestFolder);
+    try
+      SelfTest;
+    finally
+      if Temporary then
+        TDirectory.Delete(FTestFolder, True);
+    end;
     Exit;
   end;
   Render;

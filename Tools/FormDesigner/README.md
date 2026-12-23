@@ -5,7 +5,23 @@ The form designer of PasSDL3-GUI. Draw a form with the mouse and save it as XML 
 
 ![Form Designer with the sample form](../../Docs/images/form-designer.png)
 
-The designer and the XML loader require Delphi and run on Windows. From WSL:
+## Try the Windows x64 preview
+
+[Download the portable ZIP and SHA-256 checksum](https://github.com/nalilord/PasSDL3-GUI/releases/tag/form-designer-v0.1.0).
+Extract the whole ZIP, keep both DLLs and the Samples folder beside `FormDesigner.exe`,
+then launch it. You can draw, save and preview forms without installing Delphi.
+
+1. Choose **File → Try Settings sample** for common controls or **Try Studio sample** for a custom title bar and menus.
+2. Select a control and change its caption in **Properties**. Press **F9** to try the result in a new window.
+3. Press **Ctrl+S** and save a copy as `MainForm.xml` in a writable folder. Studio copies its logo there too.
+4. Open your copy with **Ctrl+O** or drag the XML onto the design surface. **Ctrl+N** starts a blank form.
+
+Use a copy of existing work while evaluating this preview. Event handlers run
+in your compiled application. The preview only runs the controls.
+
+## Build from source
+
+The designer and the XML loader build with Delphi on Windows. From WSL run
 
 ```bash
 bash build-wsl-generic.sh Tools/FormDesigner/FormDesigner.dpr Win64
@@ -173,7 +189,9 @@ A form and its unit belong together, like a DFM and its unit in Delphi:
 | Class | `T` and the name of the form |
 | Embedded form | `MainForm.xml.res`, written by the designer |
 
-- **Ctrl+S** saves all of them. **Save as** gives the copy a new unit name.
+- **Ctrl+S** saves the XML, paired unit and any embedded resource together. **Save as** gives the copy a new unit name.
+  Pick a valid Pascal unit name such as `MainForm.xml`. If a write fails, the designer attempts to restore the previous files.
+- If the XML has changed on disk, the designer asks before overwriting it. Choose **Cancel** and **Save as** to keep both versions.
 - Rename a control, a method or the form in the designer, and the unit follows. Text in strings and comments stays.
   Other units that use the old name do not change.
 - The designer rewrites the list of controls and the line that loads the form. It adds missing methods and leaves your
@@ -239,4 +257,25 @@ image files and `OnResolveAction` when it uses actions.
 - Dialogs in older files that do not say `visible="false"` still show when the form loads. Set **Visible** to false.
 - Comments, unknown elements and unknown attributes are kept when a file is saved.
 
-Run `FormDesigner -self-test` for the automated checks. It uses hidden windows and writes captures beside the program.
+## Testing and packaging
+
+Run `FormDesigner.exe -self-test` to exercise the designer and its previews. Test forms,
+generated code and screenshots go into a temporary directory that is removed on exit.
+For diagnostics, point `PSG_DESIGNER_TEST_OUTPUT` at a dedicated scratch directory.
+Tests replace files with known test names there. `Tests/run-tests.sh Win64` also
+compiles and runs the generated units.
+
+Build a portable ZIP and checksum from the repository root in WSL with the
+SDL3-for-Pascal submodule checked out, Delphi installed and `curl`, `zip`, `unzip`
+and `sha256sum` available. Set `BDS_VERSION` to match your local compiler.
+
+```bash
+BDS_VERSION=37.0 bash Tools/FormDesigner/package-win64.sh
+```
+
+The script verifies upstream DLL archives and dependency notices, builds the
+designer, then runs the extracted ZIP's self-test in the Windows temporary
+directory before copying the artifacts into `Bin/Releases`. When changing
+versions, update the package script, quick start and `FormDesigner.rc`, then
+run the Windows SDK's `rc.exe FormDesigner.rc` in this directory to refresh
+the checked-in resource.

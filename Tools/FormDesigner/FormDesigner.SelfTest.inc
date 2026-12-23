@@ -20,7 +20,7 @@ begin
   if NOT Assigned(Surface) then
     raise Exception.Create(String(SDL_GetError));
   try
-    Path:=UTF8String(ExtractFilePath(ParamStr(0)) + 'FormDesigner-' + AName + '.bmp');
+    Path:=UTF8String(FTestFolder + 'FormDesigner-' + AName + '.bmp');
     if NOT SDL_SaveBMP(Surface, PAnsiChar(Path)) then
       raise Exception.Create(String(SDL_GetError));
   finally
@@ -40,6 +40,8 @@ var
   Loaded: TGuiControl;
   CanClose: Boolean;
   Frame: TGuiFrameStyle;
+  Lock: TFileStream;
+  Original, Snapshot: String;
   GuiEvent: TGuiEvent;
   Menu: TGuiMenuBar;
   Handle: HWND;
@@ -220,23 +222,6 @@ var
     end;
   end;
 
-  { The sample lies beside the sources when the program runs from Bin. }
-  function FindSample: String;
-  var
-    Folder: String;
-    Depth: Integer;
-  begin
-    Folder:=ExtractFilePath(ParamStr(0));
-    for Depth:=0 to 4 do
-    begin
-      Result:=ExpandFileName(Folder + 'Tools\FormDesigner\Settings.xml');
-      if FileExists(Result) then
-        Exit;
-      Folder:=Folder + '..\';
-    end;
-    Result:='';
-  end;
-
   { Clicks a row of the structure. }
   procedure TreeClick(const ACaption: String; AClicks: Integer = 1);
   var
@@ -343,6 +328,15 @@ begin
   {$WARN SYMBOL_PLATFORM ON}
   FHost.Context.UpdateLayout;
   Render;
+
+  FHost.Resize(760, 480);
+  Tick;
+  FHost.Context.UpdateLayout;
+  Check((FTree.Bounds.Height >= 80) AND (FCenter.Bounds.Width >= 300), 'structure and canvas stay reachable at minimum size');
+  FHost.Resize(1320, 820);
+  Tick;
+  FHost.Context.UpdateLayout;
+  Check((FLeft.Bounds.Width = 236) AND (FRight.Bounds.Width = 316) AND (FPalette.Bounds.Height = 370), 'restore preferred pane sizes');
 
   { Placing }
   Panel:=PlaceFromPalette('panel', 40, 40, 360, 240);
@@ -746,7 +740,7 @@ begin
   Node:=PlaceFromPalette('button', 131, 131, 131, 131);
   FSearch.Text:='';
   Check((Node['x'] = '140') AND (Node['y'] = '130'), 'steps of different width and height');
-  FileName:=ExtractFilePath(ParamStr(0)) + 'FormDesigner-options.ini';
+  FileName:=FTestFolder + 'FormDesigner-options.ini';
   FSurface.Options.Save(FileName);
   FSurface.Options.Width:=8;
   FSurface.Options.Load(FileName);
@@ -975,7 +969,7 @@ begin
   Check(NOT FSurface.Scoped AND (FDocument.Root.Count = 2) AND NOT Assigned(FDocument.Find(Node.ID).Parent.Parent.Parent), 'deleting an open dialog returns to the form');
 
   { Files }
-  FileName:=ExtractFilePath(ParamStr(0)) + 'FormDesigner-test.xml';
+  FileName:=FTestFolder + 'FormDesigner-test.xml';
   Xml:='<gui name="Form1" width="500" height="300"><!-- kept --><panel name="Box" custom="stays" x="10" y="10.5" width="200" height="100">' +
     '<edit name="Umlaut" text="Gr' + #$00FC + #$00DF + 'e&#10;zwei"/></panel><unknown a="1"/>' +
     '<richtext name="Rich" width="200" height="80" y="150"><span>Element text</span></richtext></gui>';
@@ -1003,6 +997,31 @@ begin
   Check((FDocument.ToXml = Xml) AND FFailed, 'a failed open keeps the document');
   FFailed:=False;
 
+  { Never overwrite a layout edited in another program without asking. }
+  Original:=TFile.ReadAllText(FileName);
+  TFile.WriteAllText(FileName, Original + '<!-- external -->');
+  SaveFile(FileName);
+  Check((FHost.Context.ModalControl = FOverlay) AND ContainsStr(TFile.ReadAllText(FileName), 'external'), 'detect external XML changes');
+  FPrompt.Close(gmrNo);
+  Tick;
+  Check(ContainsStr(TFile.ReadAllText(FileName), 'external'), 'cancel keeps external XML');
+  SaveFile(FileName);
+  FPrompt.DefaultButton.PerformClick;
+  Tick;
+  Check((TFile.ReadAllText(FileName) = Original) AND NOT FDocument.DiskChanged(FileName), 'confirm XML replacement');
+  SaveFile(ChangeFileExt(FileName, '.pas'));
+  Check(FFailed AND (FFileName = FileName), 'a form cannot overwrite Pascal source');
+
+  Failed:=ChangeFileExt(FileName, '.pas');
+  TFile.WriteAllText(Failed, 'unit Foreign; interface implementation end.');
+  SetUnit('file');
+  SaveFile(FileName);
+  Check(FFailed AND (FUnit.FileName = '') AND (TFile.ReadAllText(Failed) = 'unit Foreign; interface implementation end.'),
+    'adding code to an existing form does not adopt an unrelated sibling unit');
+  DeleteFile(PChar(Failed));
+  OpenFile(FileName);
+  Tick;
+
   { Leaving with changes }
   FDocument.Select(FDocument.Root.Children[1]);
   DeleteSelection;
@@ -1013,8 +1032,23 @@ begin
   FPrompt.Close(gmrNo);
   Check(FDocument.Modified, 'cancel keeps the document');
 
+  FActions['sample.Studio'].Execute;
+  Check(FHost.Context.ModalControl = FOverlay, 'a sample respects unsaved work');
+  FPrompt.DefaultButton.PerformClick;
+  Tick;
+  Check(FSample AND (FFileName = '') AND (FDocument.Root['name'] = 'StudioForm'), 'open Studio as an untitled copy');
+  SaveFile(SampleFile('Studio'));
+  Check(FFailed AND FSample, 'preserve the bundled template');
+  FileName:=FTestFolder + 'SampleCopy.xml';
+  SaveFile(FileName);
+  Check(NOT FFailed AND NOT FSample AND FileExists(FileName) AND (FImages.Resolve('logo.png').Kind = gdkImage),
+    'a sample copy keeps the title bar image');
+  FActions['sample.Settings'].Execute;
+  Tick;
+  Check(FSample AND (FDocument.Root['name'] = 'SettingsForm'), 'the File menu opens Settings');
+
   { Pictures }
-  FileName:=FindSample;
+  FileName:=SampleFile('Settings');
   OpenFile(FileName);
   Tick;
   Check((FileName <> '') AND (FDocument.Root['name'] = 'SettingsForm'), 'open the sample form');
@@ -1026,6 +1060,12 @@ begin
   Capture('Design');
   FActions['view.xml'].Execute;
   Capture('Xml');
+  FActions['selectall'].Execute;
+  Tick;
+  Check(FXml.HasSelection AND FActions['copy'].Enabled AND NOT FActions['delete'].Enabled AND NOT FActions['paste'].Enabled,
+    'XML view offers read-only commands');
+  FActions['delete'].Execute;
+  Check(FDocument.Selected[0]['name'] = 'NameEdit', 'XML commands leave the selected control alone');
   FActions['view.form'].Execute;
   SetPreviewTheme(3);
   Capture('Light');
@@ -1098,7 +1138,7 @@ begin
   Node:=FDocument.Selected[0];
   Check((Node.Parent.Kind = 'titlebar') AND NOT Node.Has('x') AND (Node['align'] <> ''), 'drag into the title bar');
 
-  OpenFile(ExtractFilePath(FindSample) + 'Studio.xml');
+  OpenFile(SampleFile('Studio'));
   Tick;
   Check(FDocument.Root['name'] = 'StudioForm', 'open the title bar sample');
   FDocument.Select(FDocument.Root.Children[0]);
@@ -1141,7 +1181,7 @@ begin
     Check(GetClassLongPtr(Handle, -14 { GCLP_HICON }) <> 0, 'the window shows the icon');
 
   { Events and the Pascal unit }
-  FileName:=ExtractFilePath(ParamStr(0)) + 'GeneratedForm.xml';
+  FileName:=FTestFolder + 'GeneratedForm.xml';
   for Xml IN ['.xml', '.pas', '.xml.res'] do
     DeleteFile(PChar(ChangeFileExt(FileName, Xml)));
   FDocument.LoadFromXml('<gui name="MainForm" width="500" height="300"><menubar name="MainMenu" align="top" height="30"><menu caption="File">' +
@@ -1231,6 +1271,49 @@ begin
   SaveFile(FFileName);
   Check(FileExists(ChangeFileExt(FileName, '.xml.res')) AND NOT Modified, 'write the resource');
 
+  { A failed save must not publish half a form or mark it clean. }
+  Original:=TFile.ReadAllText(FFileName);
+  Snapshot:=TFile.ReadAllText(FileName);
+  FCode.InsertText('{ local }');
+  FDocument.BeginEdit;
+  FDocument.Root['caption']:='Pending';
+  Finish('Caption');
+  Lock:=TFileStream.Create(FFileName, fmOpenRead OR fmShareDenyWrite);
+  try
+    SaveFile(FFileName);
+    Check(FFailed AND Modified AND (TFile.ReadAllText(FileName) = Snapshot) AND (TFile.ReadAllText(FFileName) = Original),
+      'a locked XML file rolls back the unit and keeps pending work');
+  finally
+    Lock.Free;
+  end;
+  OpenFile(FFileName);
+  SetView(fvCode);
+  Tick;
+  Xml:=FDocument.ToXml;
+  FCode.SelectAll;
+  Tick;
+  FActions['cut'].Execute;
+  Tick;
+  SaveFile(FFileName);
+  Check(FFailed AND (FCode.Text = '') AND (FDocument.ToXml = Xml) AND (TFile.ReadAllText(FileName) = Snapshot),
+    'cutting all code does not silently regenerate or replace the unit');
+  FActions['undo'].Execute;
+  Tick;
+  FCode.SetSelection(0, 4);
+  Tick;
+  FActions['delete'].Execute;
+  Tick;
+  Check((Copy(FCode.Text, 1, 4) <> 'unit') AND (FDocument.ToXml = Xml) AND FActions['undo'].Enabled, 'toolbar Delete acts on code');
+  SaveFile(FFileName);
+  Check(FFailed AND Modified AND (TFile.ReadAllText(FileName) = Snapshot) AND (TFile.ReadAllText(FFileName) = Original),
+    'invalid Pascal leaves both files intact');
+  FActions['undo'].Execute;
+  Tick;
+  Check(StartsStr('unit', FCode.Text), 'toolbar Undo restores code');
+  OpenFile(FFileName);
+  SetView(fvCode);
+  Tick;
+
   { Changes from another editor, with text that looks like a method }
   Xml:=TFile.ReadAllText(FileName);
   Failed:=Xml.Replace('  FTitleEdit.Text:=', '  { procedure TMainForm.TitleEditChange } FCount:=FCount + 1;'#13#10'  FTitleEdit.Text:=');
@@ -1287,6 +1370,10 @@ begin
   Check(FFailed AND NOT FileExists(Failed) AND (TFile.ReadAllText(ChangeFileExt(Failed, '.pas')) = 'unit Foreign; interface implementation end.'),
     'other units are left alone');
   DeleteFile(PChar(ChangeFileExt(Failed, '.pas')));
+  TFile.WriteAllText(Failed + '.res', 'foreign');
+  SaveFile(Failed);
+  Check(FFailed AND NOT FileExists(Failed) AND (TFile.ReadAllText(Failed + '.res') = 'foreign'), 'protect unrelated resources');
+  DeleteFile(PChar(Failed + '.res'));
   SaveFile(Failed);
   Check(NOT FFailed AND ContainsStr(TFile.ReadAllText(ChangeFileExt(Failed, '.pas')), 'unit GeneratedCopy;') AND
     ContainsStr(TFile.ReadAllText(ChangeFileExt(Failed, '.pas')), 'FCount + 1'), 'save as copies the unit under the new name');
@@ -1326,17 +1413,17 @@ begin
   FUnit.Clear;
   Applied;
   FFileName:='';
-  FileName:=ExtractFilePath(ParamStr(0)) + 'GeneratedEvents.xml';
+  FileName:=FTestFolder + 'GeneratedEvents.xml';
   DeleteFile(PChar(ChangeFileExt(FileName, '.pas')));
   SaveFile(FileName);
   Check(NOT FFailed AND (Count > 1000), IntToStr(Count) + ' events have a method');
 
-  FDocument.LoadFromFile(FindSample);
-  FFileName:=FindSample;
+  FDocument.LoadFromFile(SampleFile('Settings'));
+  FFileName:=SampleFile('Settings');
   Tick;
 
   { Images, relative to the folder of the form }
-  FImages.Folder:=ExtractFilePath(ParamStr(0));
+  FImages.Folder:=FTestFolder;
   FDocument.Select(FDocument.Root);
   InsertKind('image');
   Tick;
@@ -1357,8 +1444,9 @@ begin
   Count:=FDocument.Root.Count;
   FDocument.Select(FDocument.Root.Children[0]);
   FHost.Context.SetFocus(FSurface);
-  FActions['run'].Execute;
-  Tick;
+  Post(SDL_EVENT_KEY_DOWN, FApp.Window, SDLK_F9);
+  Pump;
+  Check(Assigned(FPreview), 'F9 opens the preview through SDL keyboard input');
   FPreview.Show;
   Pump;
   Check((SDL_GetWindowFlags(FPreview.App.Window) AND SDL_WINDOW_HIDDEN) = 0, 'the preview window shows');
@@ -1375,7 +1463,7 @@ begin
   Check(NOT Assigned(FPreview) AND NOT FApp.CloseRequested, 'closing the preview leaves the designer open');
 
   { The answer of a file dialog, and closing with changes }
-  FileName:=ExtractFilePath(ParamStr(0)) + 'FormDesigner-dialog.xml';
+  FileName:=FTestFolder + 'FormDesigner-dialog.xml';
   DeleteFile(PChar(FileName));
   Path:=UTF8String(ChangeFileExt(FileName, ''));
   List[0]:=PAnsiChar(Path);

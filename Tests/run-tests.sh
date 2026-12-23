@@ -38,7 +38,8 @@ if [[ "$platform" == Win64 ]]; then
   build_and_run Tests/LayoutXmlTests.dpr LayoutXmlTests
   build_and_run Tests/LayoutPropertyTests.dpr LayoutPropertyTests
   # The self-test writes the units that the next test compiles.
-  build_and_run Tools/FormDesigner/FormDesigner.dpr FormDesigner -self-test
+  PSG_DESIGNER_TEST_OUTPUT="$test_output/Win64" WSLENV="$WSLENV:PSG_DESIGNER_TEST_OUTPUT/p" \
+    build_and_run Tools/FormDesigner/FormDesigner.dpr FormDesigner -self-test
   SOURCE_PATHS="Source;Lib/SDL3/units;$test_output/Win64" build_and_run Tests/GeneratedUnitTests.dpr GeneratedUnitTests
 fi
 build_and_run Examples/04_folio/Folio.dpr Folio -self-test

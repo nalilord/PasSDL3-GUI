@@ -57,6 +57,7 @@ type
     FSelection: TList<Integer>;
     FBeforeSelection: TArray<Integer>;
     FSavedXml, FError: String;
+    FDiskBytes: TBytes;
     FOnApply: TFormValidate;
     FLast: TObject;
     FLastTime: UInt64;
@@ -70,7 +71,9 @@ type
     procedure NewForm;
     procedure LoadFromFile(const AFileName: String);
     procedure LoadFromXml(const AXml: String);
-    procedure SaveToFile(const AFileName: String);
+    function DiskChanged(const AFileName: String): Boolean;
+    function SaveBytes: TBytes;
+    procedure Saved(const ABytes: TBytes);
     function ToXml: String;
     { The markup the loader sees while designing. Elements carry their ID. }
     function PreviewXml: String;
@@ -113,7 +116,7 @@ function FormFloat(AValue: Single): String;
 implementation
 
 uses
-  Variants, Xml.XMLDoc, Xml.XMLIntf, Winapi.Windows, FormDesigner.Catalog;
+  Variants, Xml.XMLDoc, Xml.XMLIntf, Winapi.Windows, IOUtils, FormDesigner.Catalog, FormDesigner.Files;
 
 const
   CLIP_KIND = 'clip';
@@ -441,6 +444,7 @@ begin
   FRoot:=ARoot;
   FSelection.Clear;
   FSelection.Add(FRoot.ID);
+  FDiskBytes:=nil;
   FSavedXml:=ToXml;
   FError:='';
 end;
@@ -488,33 +492,40 @@ end;
 procedure TFormDocument.LoadFromFile(const AFileName: String);
 var
   Source: IXMLDocument;
-begin
-  { MSXML honours the encoding declared in the file. }
-  Source:=TXMLDocument.Create(nil);
-  Source.LoadFromFile(AFileName);
-  Source.Active:=True;
-  LoadFromXml(Source.DocumentElement.XML);
-end;
-
-procedure TFormDocument.SaveToFile(const AFileName: String);
-var
-  Stream: TFileStream;
   Bytes: TBytes;
-  Xml, Temporary: String;
+  Stream: TBytesStream;
 begin
-  Xml:=ToXml;
-  Bytes:=TEncoding.UTF8.GetBytes('<?xml version="1.0" encoding="UTF-8"?>' + #10 + Xml);
-  { A failed write must not damage the previous version of the file. }
-  Temporary:=AFileName + '.tmp';
-  Stream:=TFileStream.Create(Temporary, fmCreate);
+  { Keep the exact bytes that MSXML parsed for external change detection. }
+  Bytes:=TFile.ReadAllBytes(AFileName);
+  Stream:=TBytesStream.Create(Bytes);
   try
-    Stream.WriteBuffer(Bytes, Length(Bytes));
+    Source:=TXMLDocument.Create(nil);
+    Source.LoadFromStream(Stream);
+    Source.Active:=True;
+    if NOT Assigned(Source.DocumentElement) then
+      raise EArgumentException.Create('The file has no root element');
+    LoadFromXml(Source.DocumentElement.XML);
+    FDiskBytes:=Bytes;
   finally
     Stream.Free;
   end;
-  if NOT MoveFileEx(PChar(Temporary), PChar(AFileName), MOVEFILE_REPLACE_EXISTING) then
-    RaiseLastOSError;
-  FSavedXml:=Xml;
+end;
+
+function TFormDocument.DiskChanged(const AFileName: String): Boolean;
+begin
+  Result:=(Length(FDiskBytes) > 0) AND FileExists(AFileName) AND NOT SameBytes(TFile.ReadAllBytes(AFileName), FDiskBytes);
+end;
+
+function TFormDocument.SaveBytes: TBytes;
+begin
+  Result:=TEncoding.UTF8.GetBytes('<?xml version="1.0" encoding="UTF-8"?>' + #10 + ToXml);
+end;
+
+procedure TFormDocument.Saved(const ABytes: TBytes);
+begin
+  FDiskBytes:=ABytes;
+  FSavedXml:=ToXml;
+  FLast:=nil;
 end;
 
 function TFormDocument.ToXml: String;

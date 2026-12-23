@@ -63,6 +63,13 @@ and [platform fallbacks](Examples/04_folio/README.md#application-window).
 
 ## Form Designer
 
+[**Download Form Designer 0.1.0 preview for Windows x64**](https://github.com/nalilord/PasSDL3-GUI/releases/download/form-designer-v0.1.0/PasSDL3-FormDesigner-0.1.0-Win64.zip)
+· [Release notes and checksum](https://github.com/nalilord/PasSDL3-GUI/releases/tag/form-designer-v0.1.0)
+
+Extract the ZIP and run `FormDesigner.exe`. Select **File → Try Settings sample**,
+press **F9** to preview it, then **Ctrl+S** to save your own copy.
+The ZIP includes both SDL runtime libraries and two example forms.
+
 [![Form Designer with a settings form, its structure and properties](Docs/images/form-designer.png)](Tools/FormDesigner/README.md)
 
 Draw forms with the mouse instead of writing their layout in code. The [**Form Designer**](Tools/FormDesigner/README.md)
@@ -73,7 +80,8 @@ your event methods beside each form and previews it in a real window.
 bash build-wsl-generic.sh Tools/FormDesigner/FormDesigner.dpr Win64
 ```
 
-The designer and the XML loader require Delphi and run on Windows.
+Designing and previewing forms works without Delphi. Building the designer
+from source and compiling applications with the XML loader require Delphi on Windows.
 
 ## Quick start
 

@@ -65,7 +65,8 @@ type
     procedure Edit(const AText: String);
     { Brings the text up to date with the form. Error tells why it failed. }
     procedure Adapt(ARoot: TFormNode; AControl: TNodeControl; const AUnitName: String; AEmbed: Boolean);
-    procedure Save(const AFileName: String);
+    function SaveBytes: TBytes;
+    procedure Saved(const AFileName: String; const ABytes: TBytes);
     { The offset of the first line in the body of a method, or -1. }
     function BodyOf(const AMethod: String): Integer;
     { Methods of the form class with these parameters. }
@@ -87,16 +88,13 @@ function ElementOwner(ANode: TFormNode; AControl: TGuiControl): TClass;
 { A name that Pascal accepts for a method or a field. }
 function PascalName(const AName: String): Boolean;
 function PascalUnitName(const AName: String): Boolean;
-{ Writes a resource file that holds the XML under the name of the form class. }
-procedure SaveFormResource(const AFileName, AClassName, AXml: String);
-{ Writes a file in one step, so that a failure leaves the old one alone. }
-procedure ReplaceFile(const AFileName: String; const ABytes: TBytes);
+function FormResource(const AClassName, AXml: String): TBytes;
 
 implementation
 
 uses
   Classes, StrUtils, IOUtils, RegularExpressions, Winapi.Windows, PasSDL3.GUI, PasSDL3.GUI.Loader.XML, PasSDL3.GUI.Loader.Properties,
-  FormDesigner.Catalog, FormDesigner.Inspector;
+  FormDesigner.Catalog, FormDesigner.Inspector, FormDesigner.Files;
 
 const
   NL = #10;
@@ -123,14 +121,7 @@ begin
     Result:=Result AND PascalName(Part);
 end;
 
-procedure ReplaceFile(const AFileName: String; const ABytes: TBytes);
-begin
-  TFile.WriteAllBytes(AFileName + '.tmp', ABytes);
-  if NOT MoveFileEx(PChar(AFileName + '.tmp'), PChar(AFileName), MOVEFILE_REPLACE_EXISTING) then
-    RaiseLastOSError;
-end;
-
-procedure SaveFormResource(const AFileName, AClassName, AXml: String);
+function FormResource(const AClassName, AXml: String): TBytes;
 var
   Bytes, Data, Name: TBytes;
 
@@ -162,9 +153,7 @@ begin
   Put([0, $1030, 0, 0]);
   Bytes:=Bytes + Data;
   Pad(Bytes);
-  if FileExists(AFileName) AND (TEncoding.ANSI.GetString(TFile.ReadAllBytes(AFileName)) = TEncoding.ANSI.GetString(Bytes)) then
-    Exit;
-  ReplaceFile(AFileName, Bytes);
+  Result:=Bytes;
 end;
 
 { The text with comments and strings blanked, so that positions still match. }
@@ -630,11 +619,6 @@ begin
   Result:=FText <> FSaved;
 end;
 
-function SameBytes(const A, B: TBytes): Boolean;
-begin
-  Result:=(Length(A) = Length(B)) AND ((Length(A) = 0) OR CompareMem(@A[0], @B[0], Length(A)));
-end;
-
 { Keeps the encoding. Files without a mark are UTF-8 if they can be, else ANSI. }
 procedure TFormUnit.Decode(const ABytes: TBytes);
 var
@@ -745,16 +729,17 @@ begin
   end;
 end;
 
-procedure TFormUnit.Save(const AFileName: String);
-var
-  Bytes: TBytes;
+function TFormUnit.SaveBytes: TBytes;
 begin
-  if Modified OR NOT SameText(AFileName, FFileName) OR NOT FileExists(AFileName) then
-  begin
-    Bytes:=Encode(FText);
-    ReplaceFile(AFileName, Bytes);
-    FBytes:=Bytes;
-  end;
+  if NOT Modified AND (FFileName <> '') then
+    Result:=FBytes
+  else
+    Result:=Encode(FText);
+end;
+
+procedure TFormUnit.Saved(const AFileName: String; const ABytes: TBytes);
+begin
+  FBytes:=ABytes;
   FFileName:=AFileName;
   FBase:=FText;
   FSaved:=FText;
