@@ -260,6 +260,8 @@ type
   TGuiCompareRowsEvent = PasSDL3.GUI.Controls.Lists.TGuiCompareRowsEvent;
   TGuiListView = PasSDL3.GUI.Controls.Lists.TGuiListView;
   TGuiItemTemplate = PasSDL3.GUI.Controls.Lists.TGuiItemTemplate;
+  TGuiComboCell = PasSDL3.GUI.Controls.Lists.TGuiComboCell;
+  TGuiComboCellEvent = PasSDL3.GUI.Controls.Lists.TGuiComboCellEvent;
   TGuiImageComboBox = PasSDL3.GUI.Controls.Lists.TGuiImageComboBox;
   TGuiImageComboDetails = PasSDL3.GUI.Controls.Lists.TGuiImageComboDetails;
   TGuiImageComboDetailsEvent = PasSDL3.GUI.Controls.Lists.TGuiImageComboDetailsEvent;

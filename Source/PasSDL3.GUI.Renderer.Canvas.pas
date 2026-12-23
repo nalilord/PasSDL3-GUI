@@ -92,6 +92,7 @@ type
     procedure DrawImagePart(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); virtual;
     procedure DrawBrush(const ABrush: TGuiBrush; const ARect: TGuiRect); virtual;
     procedure DrawDrawable(const ADrawable: TGuiDrawable; const ARect: TGuiRect); virtual;
+    procedure DrawDrawableTinted(const ADrawable: TGuiDrawable; const ARect: TGuiRect; const ATint: TGuiColor); virtual;
     procedure DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat); virtual;
     procedure DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor; AHorizontalAlign: TGuiHorizontalTextAlign = ghtaLeft;
       AVerticalAlign: TGuiVerticalTextAlign = gvtaCenter); virtual; abstract;
@@ -707,6 +708,27 @@ begin
     gbkTexture:
       DrawImage(ABrush.Texture, ARect);
   end;
+end;
+
+procedure TGuiCanvas.DrawDrawableTinted(const ADrawable: TGuiDrawable; const ARect: TGuiRect; const ATint: TGuiColor);
+var
+  Drawable: TGuiDrawable;
+  Brush: TGuiBrush;
+
+  function Tint(const C: TGuiColor): TGuiColor;
+  begin
+    Result:=GuiColor((C.R * ATint.R + 127) DIV 255, (C.G * ATint.G + 127) DIV 255,
+      (C.B * ATint.B + 127) DIV 255, (C.A * ATint.A + 127) DIV 255);
+  end;
+
+begin
+  if ATint.A = 0 then Exit;
+  Drawable:=ADrawable;
+  Brush:=Drawable.Brush;
+  Brush.Color:=Tint(Brush.Color);
+  Drawable.Brush:=Brush;
+  Drawable.GradientEnd:=Tint(Drawable.GradientEnd);
+  DrawDrawable(Drawable, ARect);
 end;
 
 procedure TGuiCanvas.DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat);

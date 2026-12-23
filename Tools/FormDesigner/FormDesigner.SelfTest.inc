@@ -615,6 +615,21 @@ begin
   { Borders and the window of the form }
   ChooseValue('bevel', 'lowered');
   Check(FSurface.ControlOf(FDocument.Selected[0]).Bevel = gbvLowered, 'a lowered bevel');
+
+  FDocument.LoadFromXml('<gui name="Form1" width="500" height="300"><combobox name="Events" width="300" height="32" ' +
+    'items="Open/File|Copy/Edit" columns="*,100" columnSeparator="/"/></gui>');
+  FDocument.Select(FDocument.Root.Children[0]);
+  FRefresh:=True;
+  Tick;
+  Editor:=TGuiEdit(FInspector.EditorFor('columns'));
+  Check(Assigned(Editor) AND Assigned(FInspector.EditorFor('columnSeparator')) AND Assigned(FInspector.EditorFor('showSelectedIcon')),
+    'combo column and icon options in the inspector');
+  FHost.Context.SetFocus(Editor);
+  Editor.Text:='*,120:right';
+  Key(13);
+  Check(ContainsStr(FDocument.ToXml, 'columns="*,120:right"') AND
+    (TGuiComboBox(FSurface.ControlOf(FDocument.Selected[0])).CellText[1, 1] = 'Edit'), 'edit and preview combo columns');
+
   FDocument.LoadFromXml('<gui name="Form1" width="500" height="300"><panel name="A" x="20" y="20" width="200" height="100" bevel="raised" ' +
     'bevelWidth="2" backgroundColor="#506070" style.cornerRadius="0"/><panel name="B" x="240" y="20" width="200" height="100" bevel="lowered" ' +
     'bevelWidth="2" backgroundColor="#506070" style.cornerRadius="0"/><panel name="C" x="20" y="140" width="200" height="100" bevel="etched" ' +

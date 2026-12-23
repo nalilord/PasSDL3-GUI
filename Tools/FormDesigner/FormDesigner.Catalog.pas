@@ -99,7 +99,8 @@ const
   DATES = ' date minDate=0001-01-01 maxDate=9999-12-31 range:b=false endDate disabledDates:l';
   CHECKS = 'items:l states:l itemEnabled:l selectedIndex:i=-1 itemHeight:f=34 allowGrayed:b=false ' +
     'reorderEnabled:b=false showReorderConnector:b=false editable:b=false';
-  COMBO = 'items:l selectedIndex:i=0 editable:b=false placeholder itemHeight:f dropDownCount:i dropDownWidth:f actionCaption ' +
+  COMBO = 'items:l columns columnSeparator showSelectedIcon:b=true ' +
+    'selectedIndex:i=0 editable:b=false placeholder itemHeight:f dropDownCount:i dropDownWidth:f actionCaption ' +
     'autoComplete:b=false searchCaseSensitive:b=false typeAhead:b=true typeAheadTimeout:i=1000';
   GRID = ' columnLayout:b=false frozenColumns:i=0 frozenRows:i=0';
   PLOT = 'samples history:i minValue:f maxValue:f caption';

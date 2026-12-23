@@ -39,6 +39,7 @@ type
     procedure DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor); override;
     procedure DrawImage(ATexture: TGuiTexture; const ARect: TGuiRect); override;
     procedure DrawImagePart(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); override;
+    procedure DrawDrawableTinted(const ADrawable: TGuiDrawable; const ARect: TGuiRect; const ATint: TGuiColor); override;
     procedure DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat); override;
     procedure FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor); override;
     procedure FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor); override;
@@ -620,6 +621,40 @@ begin
   else if Assigned(FrameStats) then FrameStats.Submit(Started);
 end;
 
+function DrawableTexture(const ADrawable: TGuiDrawable): PSDL_Texture;
+begin
+  Result:=nil;
+  if ADrawable.Kind IN [gdkImage, gdkNineSlice] then Result:=PSDL_Texture(ADrawable.Texture)
+  else if (ADrawable.Kind = gdkBrush) AND (ADrawable.Brush.Kind = gbkTexture) then Result:=PSDL_Texture(ADrawable.Brush.Texture);
+end;
+
+procedure TGuiSDL3Canvas.DrawDrawableTinted(const ADrawable: TGuiDrawable; const ARect: TGuiRect; const ATint: TGuiColor);
+var
+  Texture: PSDL_Texture;
+  R, G, B: Single;
+begin
+  if ATint.A = 0 then Exit;
+  Texture:=DrawableTexture(ADrawable);
+  if Texture = nil then
+  begin
+    inherited;
+    Exit;
+  end;
+  if (ATint.R = 255) AND (ATint.G = 255) AND (ATint.B = 255) then
+  begin
+    DrawDrawableOpacity(ADrawable, ARect, ATint.A / 255);
+    Exit;
+  end;
+  if NOT SDL_GetTextureColorModFloat(Texture, @R, @G, @B) then raise Exception.Create(String(SDL_GetError));
+  try
+    if NOT SDL_SetTextureColorModFloat(Texture, R * ATint.R / 255, G * ATint.G / 255, B * ATint.B / 255) then
+      raise Exception.Create(String(SDL_GetError));
+    DrawDrawableOpacity(ADrawable, ARect, ATint.A / 255);
+  finally
+    SDL_SetTextureColorModFloat(Texture, R, G, B);
+  end;
+end;
+
 procedure TGuiSDL3Canvas.DrawDrawableOpacity(const ADrawable: TGuiDrawable; const ARect: TGuiRect; AOpacity: TGuiFloat);
 var Texture: PSDL_Texture;
     Alpha: Single;
@@ -633,9 +668,7 @@ begin
     DrawDrawable(ADrawable, ARect);
     Exit;
   end;
-  Texture:=nil;
-  if ADrawable.Kind IN [gdkImage, gdkNineSlice] then Texture:=PSDL_Texture(ADrawable.Texture)
-  else if (ADrawable.Kind = gdkBrush) AND (ADrawable.Brush.Kind = gbkTexture) then Texture:=PSDL_Texture(ADrawable.Brush.Texture);
+  Texture:=DrawableTexture(ADrawable);
   if Texture = nil then
   begin
     inherited;

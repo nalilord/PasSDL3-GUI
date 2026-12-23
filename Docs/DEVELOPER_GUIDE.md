@@ -3470,6 +3470,108 @@ and `OnAction` to add a pinned footer. The footer also works with an empty list.
 With the popup open, End highlights the footer, Enter activates it and Escape
 cancels. The action handler can add and select a new item after the popup closes.
 
+### Combo box columns
+
+Use columns in a `TGuiComboBox` or `TGuiImageComboBox` to line up categories,
+shortcuts or other details. The first cell supplies the closed caption,
+`Text`, type-ahead search and editable completion. Clicking any cell selects
+the row. Image combos keep the thumbnail, subtitle and badge in the first
+column.
+
+![Trigger icons and color-coded categories in a two-column combo box](images/test-lab-combo-columns-dark.png)
+
+```pascal
+Combo.AddColumn;
+Combo.AddColumn(118);
+Combo.AddRow(['Any chat message', 'Viewers']);
+Combo.AddRow(['Stream goes live', 'Stream']);
+Combo.AddRow(['Recording starts', 'Studio']);
+Category:=Combo.CellText[Combo.SelectedIndex, 1];
+```
+
+`AddColumn` takes a width in logical pixels and an optional alignment
+(`ghtaLeft`, `ghtaCenter` or `ghtaRight`). Columns with zero or omitted width
+share the remaining space. Long text gets an ellipsis. Narrow popups shrink
+columns and hide trailing details to keep the caption readable. Use
+`DropDownWidth` for a wider popup on a short field.
+
+`AddRow` stores a single string in `Items` using `ColumnSeparator` (tab by
+default). Choose a separator that does not occur inside the cells. The last
+column keeps any remaining delimiters. Missing cells read as empty strings,
+so a plain `AddItem('Choose a trigger...')` works alongside full rows.
+`CellText[Row, Column]` uses zero-based indexes. `ClearColumns` returns to
+single-string display without rewriting the items.
+
+To reuse existing strings, set the exact delimiter including any spaces.
+For example, the following setup displays `Open / File` in two columns.
+
+```pascal
+Combo.ColumnSeparator:=' / ';
+Combo.AddColumn;
+Combo.AddColumn(110, ghtaRight);
+Combo.Items.Add('Open / File');
+```
+
+In XML or the Form Designer, `columns` accepts comma-separated widths with
+optional alignment. Use `*` for flexible space and `columnSeparator` for the
+delimiter within each item. The vertical bar still separates rows.
+
+```xml
+<combobox width="320" height="32" columns="*,110:right"
+          columnSeparator="/" items="Open/File|Copy/Edit|Paste/Edit"/>
+```
+
+#### Icons and colors in combo cells
+
+Assign `Combo.OnGetCell:=TriggerCell` to supply a drawable and colors for
+each visible cell. This works with both combo classes, including a plain
+combo with no explicit columns. The handler receives zero-based row and
+column indexes. It can look up the item in your own model or read
+`TGuiComboBox(Sender).CellText[ARow, AColumn]`.
+
+```pascal
+procedure TEditor.TriggerCell(Sender: TGuiControl; ARow, AColumn: Integer; var ACell: TGuiComboCell);
+begin
+  case AColumn of
+    0:
+    begin
+      ACell.Icon:=Resources.ImageDrawable('event');
+      ACell.IconSize:=GuiSize(16, 16);
+      ACell.IconSpacing:=8;
+    end;
+    1:
+    begin
+      ACell.Icon:=Resources.ImageDrawable('dot');
+      ACell.IconSize:=GuiSize(8, 8);
+      ACell.IconColor:=GuiColor(45, 196, 160);
+      ACell.TextColor:=GuiMixColor(ACell.TextColor, ACell.IconColor, 0.25);
+    end;
+  end;
+end;
+```
+
+- `IconSize` defaults to 16 × 16 logical pixels. Images keep their aspect
+  ratio within the box. `IconSpacing` defaults to 6 pixels.
+- `IconAlignment` defaults to the column alignment. Use `ghtaLeft` or
+  `ghtaRight` to place the icon before or after the text. For a centered
+  status indicator use `Combo.AddColumn(28, ghtaCenter)` and set
+  `ACell.IconOnly:=True`. The cell value remains available to your code.
+- `IconColor` multiplies the drawable's RGBA channels. White preserves
+  the original colors. Use a white icon with transparency for a solid tint.
+  `TextColor` starts with the theme's color for that cell. Disabled and
+  classic highlighted text retain their theme contrast.
+- `ACell.Compact` identifies the selected field, which uses column zero.
+  Set `Combo.ShowSelectedIcon:=False` or XML `showSelectedIcon="false"`
+  to keep cell icons in the popup only. Image combo thumbnails are
+  independent. An editable field keeps the editor's text styling and
+  hides the selected icon while editing a draft.
+
+The combo borrows the drawables. Keep textures alive and reuse loaded
+resources. The callback also runs during editable field measurement, so
+keep it free of changes to the control or its items. The Test Lab's
+[TriggerCell example](../Examples/01_test_lab/TestLab.App.pas) shares
+one texture across all the icons.
+
 ### Separators and combo actions
 
 Use `AddSeparator` in a `TGuiListBox`, `TGuiComboBox` or `TGuiDropDownButton`.

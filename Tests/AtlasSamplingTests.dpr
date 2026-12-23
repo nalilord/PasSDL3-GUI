@@ -87,6 +87,25 @@ begin
         SDL_DestroySurface(Pixels);
       end;
     end;
+    { Render the same atlas region twice to check that tint and alpha stay local to one cell. }
+    SDL_SetRenderDrawColor(Renderer, 0, 0, 0, 255);
+    SDL_RenderClear(Renderer);
+    SDL_SetTextureColorMod(AtlasTexture, 200, 190, 180);
+    Dest:=GuiRect(8, 8, 32, 32);
+    Canvas.DrawDrawableTinted(GuiImageDrawable(AtlasTexture, Source), Dest, GuiColor(255, 128, 255, 128));
+    Dest.Left:=48;
+    Canvas.DrawDrawable(GuiImageDrawable(AtlasTexture, Source), Dest);
+    Pixels:=SDL_RenderReadPixels(Renderer, nil);
+    Check(Assigned(Pixels), 'Read tinted atlas');
+    try
+      Check(SDL_ReadSurfacePixel(Pixels, 24, 24, nil, @Color.G, nil, nil) AND
+        SDL_ReadSurfacePixel(Pixels, 64, 24, nil, @Reference.G, nil, nil), 'Read tinted and normal pixels');
+      Check((Reference.G > 24) AND (Abs(Color.G * 4 - Reference.G) <= 10), 'Texture tint and opacity combine');
+      Check(SDL_GetTextureColorMod(AtlasTexture, @Color.R, @Color.G, @Color.B) AND SDL_GetTextureAlphaMod(AtlasTexture, @Color.A) AND
+        (Color.R = 200) AND (Color.G = 190) AND (Color.B = 180) AND (Color.A = 212), 'Atlas modulation restored');
+    finally
+      SDL_DestroySurface(Pixels);
+    end;
   finally
     SDL_DestroyTexture(StillTexture);
     SDL_DestroyTexture(AtlasTexture);

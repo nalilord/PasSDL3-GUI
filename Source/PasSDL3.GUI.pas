@@ -390,6 +390,8 @@ type
   TGuiEmojiPicker = PasSDL3.GUI.Controls.Emoji.TGuiEmojiPicker;
   TGuiEmojiCategory = PasSDL3.GUI.Controls.Emoji.TGuiEmojiCategory;
   TGuiPropertyInspector = PasSDL3.GUI.Controls.Inspector.TGuiPropertyInspector;
+  TGuiComboCell = PasSDL3.GUI.Controls.Lists.TGuiComboCell;
+  TGuiComboCellEvent = PasSDL3.GUI.Controls.Lists.TGuiComboCellEvent;
   TGuiImageComboBox = PasSDL3.GUI.Controls.Lists.TGuiImageComboBox;
   TGuiImageComboDetails = PasSDL3.GUI.Controls.Lists.TGuiImageComboDetails;
   TGuiImageComboDetailsEvent = PasSDL3.GUI.Controls.Lists.TGuiImageComboDetailsEvent;

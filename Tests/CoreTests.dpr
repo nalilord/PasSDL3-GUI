@@ -63,6 +63,7 @@ type
     property ClosedOnSelect: Boolean read FClosedOnSelect write FClosedOnSelect;
     procedure Selected(Sender: TGuiControl);
     procedure Accepted(Sender: TGuiControl);
+    procedure ComboCell(Sender: TGuiControl; ARow, AColumn: Integer; var ACell: TGuiComboCell);
     procedure ImageDetails(Sender: TGuiControl; AIndex: Integer; var ADetails: TGuiImageComboDetails);
     procedure ReplaceItems(Sender: TGuiControl; const Event: TGuiEvent);
   end;
@@ -412,6 +413,8 @@ type
     property LastFill: TGuiRect read FLastFill write FLastFill;
     property TailHeaderText: TGuiRect read FTailHeaderText write FTailHeaderText;
   private
+    FLastImageRect: TGuiRect;
+    FLastTextInk: TGuiColor;
     FLastTextRect: TGuiRect;
   public
     property LastTextRect: TGuiRect read FLastTextRect write FLastTextRect;
@@ -5106,12 +5109,14 @@ end;
 procedure TTestCanvas.DrawImage(ATexture: TGuiTexture; const ARect: TGuiRect);
 begin
   Inc(FImageCount);
+  FLastImageRect:=ARect;
 end;
 procedure TTestCanvas.DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
   AHorizontal: TGuiHorizontalTextAlign; AVertical: TGuiVerticalTextAlign);
 begin
   LastText:=AText;
   FLastHorizontal:=AHorizontal;
+  FLastTextInk:=AColor;
   Inc(FTextDrawCount);
   LastTextRect:=ARect;
   if AText = 'Tail' then TailHeaderText:=ARect;
@@ -5273,6 +5278,22 @@ begin
   Order:=Order+'A';
   Check(NOT TGuiComboBox(Sender).DroppedDown,'Combo acceptance callback observes closed popup');
   if Mode=4 then Sender.Free;
+end;
+
+procedure TComboStateProbe.ComboCell(Sender: TGuiControl; ARow, AColumn: Integer; var ACell: TGuiComboCell);
+begin
+  if TGuiComboBox(Sender).IsSeparator(ARow) then raise Exception.Create('Requested an icon for a separator');
+  ACell.Icon:=GuiImageDrawable(Pointer(NativeUInt(1)), GuiRect(0, 0, 20, 10));
+  ACell.IconSize:=GuiSize(20, 20);
+  ACell.IconSpacing:=5;
+  ACell.TextColor:=GuiColor(77, 88, 99);
+  if ACell.Compact then Inc(FCalls);
+  if AColumn = 1 then
+  begin
+    ACell.IconOnly:=True;
+    ACell.IconAlignment:=ghtaCenter;
+  end;
+  if AColumn = 2 then ACell.IconAlignment:=ghtaRight;
 end;
 
 procedure TComboStateProbe.ImageDetails(Sender: TGuiControl; AIndex: Integer; var ADetails: TGuiImageComboDetails);
@@ -7525,6 +7546,173 @@ begin
     Combo.PaintOverlay(Canvas);
     Check((Canvas.LastText = 'LIVE') AND (Canvas.LastTextRect.Top > R.Top + Combo.ItemHeight / 2) AND (Canvas.ClipDepth = 0),
       'A narrow image combo stacks its status beneath the text');
+    Combo.AddColumn;
+    Combo.AddColumn(90);
+    Combo.DropDownWidth:=344;
+    Combo.Items[0]:='Live' + #9 + 'Studio';
+    Combo.PaintOverlay(Canvas);
+    Check((Combo.Text = 'Live') AND (Canvas.LastText = 'Studio') AND (Canvas.ClipDepth = 0),
+      'Image combo details stay inside the first column');
+    Combo.OnGetCell:=Probe.ComboCell;
+    Canvas.ImageCount:=0;
+    Combo.PaintOverlay(Canvas);
+    Check((Canvas.ImageCount = 3) AND (Canvas.ClipDepth = 0), 'Per-cell icons coexist with the image combo thumbnail');
+  finally
+    Context.Free;
+    Canvas.Free;
+    Probe.Free;
+  end;
+end;
+
+procedure TestComboColumns;
+var
+  Context: TGuiContext;
+  Canvas: TTestCanvas;
+  Combo: TGuiComboBox;
+  Rejected: Boolean;
+  Edge: TGuiFloat;
+begin
+  Context:=TGuiContext.Create;
+  Canvas:=TTestCanvas.Create;
+  try
+    Context.Resize(540, 360);
+    Combo:=TGuiComboBox.Create;
+    Context.Root.Add(Combo);
+    Combo.Bounds:=GuiRect(10, 10, 420, 32);
+    Combo.AddItem('Message   /   Viewers');
+    Check((Combo.ColumnCount = 0) AND (Combo.Text = Combo.Items[0]), 'Ordinary combos keep literal separators');
+    Combo.ColumnSeparator:='   /   ';
+    Combo.AddColumn;
+    Combo.AddColumn(105, ghtaRight);
+    Check((Combo.Text = 'Message') AND (Combo.CellText[0, 1] = 'Viewers') AND (Combo.FindText('Message') = 0),
+      'Columns parse existing rows and synchronize the main caption');
+    Combo.AddItem('Choose...');
+    Combo.AddSeparator;
+    Combo.AddRow(['A very long caption that needs an ellipsis in its own column', 'Tail']);
+    Check((Combo.CellText[1, 1] = '') AND Combo.IsSeparator(2) AND (Combo.FindPrefix('Viewers') = -1),
+      'Short rows, separators and caption-only searches coexist');
+    Combo.DroppedDown:=True;
+    Combo.PaintOverlay(Canvas);
+    Edge:=Canvas.LastTextRect.Left;
+    Check((Canvas.LastText = 'Tail') AND (Canvas.FLastHorizontal = ghtaRight) AND (Canvas.LastTextRect.Width = 105) AND
+      (Edge > 280) AND (Canvas.ClipDepth = 0), 'Details have their own aligned and clipped column');
+    Combo.AddRow(['One', 'Group']);
+    Combo.PaintOverlay(Canvas);
+    Check((Canvas.LastText = 'Group') AND (Canvas.LastTextRect.Left = Edge), 'Secondary text aligns across rows');
+    Combo.DropDownCount:=3;
+    Combo.SelectedIndex:=4;
+    Combo.PaintOverlay(Canvas);
+    Check((Canvas.LastText = 'Group') AND (Canvas.LastTextRect.Left < Edge), 'Columns only reserve the scrollbar when present');
+    Combo.Bounds:=GuiRect(10, 10, 120, 32);
+    Combo.PaintOverlay(Canvas);
+    Check((Canvas.LastText = 'One') AND (Canvas.ClipDepth = 0), 'Narrow popups give the caption priority');
+    Combo.DroppedDown:=False;
+    Combo.SelectedIndex:=3;
+    Combo.Paint(Canvas);
+    Check((Length(Canvas.LastText) < Length(Combo.CellText[3, 0])) AND (Canvas.LastText <> ''), 'Closed combo fits a long caption');
+    Combo.AddRow(['Message', 'Other']);
+    Combo.SelectedIndex:=5;
+    Combo.Items.Move(5, 1);
+    Check((Combo.SelectedIndex = 1) AND (Combo.CellText[1, 1] = 'Other'), 'Details follow a duplicate caption when moved');
+    Combo.Editable:=True;
+    Combo.AcceptText;
+    Check(Combo.SelectedIndex = 1, 'Accepting an unchanged caption preserves the selected category');
+    Combo.Text:='On';
+    Combo.CaretIndex:=2;
+    Check(Combo.CompleteText AND (Combo.Text = 'One'), 'Completion excludes category text');
+    Combo.AcceptText;
+    Check(Combo.CellText[Combo.SelectedIndex, 1] = 'Group', 'Completed caption resolves to the full row');
+    Combo.ClearColumns;
+    Check((Combo.Text = 'One   /   Group') AND (Combo.ColumnCount = 0), 'Clearing columns restores the original string');
+    Combo.Items.Clear;
+    Combo.ColumnSeparator:=#9;
+    Combo.AddColumn;
+    Combo.AddColumn(90);
+    Combo.AddColumn(80);
+    Combo.AddRow(['Alpha', '', 'A' + #9 + 'B']);
+    Check((Combo.CellText[0, 1] = '') AND (Combo.CellText[0, 2] = 'A' + #9 + 'B'), 'Empty cells and delimiters in the last column survive');
+    Rejected:=False;
+    try
+      Combo.AddColumn(-1);
+    except
+      on EArgumentException do Rejected:=True;
+    end;
+    Check(Rejected AND (Combo.ColumnCount = 3), 'Invalid column widths leave the layout intact');
+  finally
+    Canvas.Free;
+    Context.Free;
+  end;
+end;
+
+procedure TestComboIcons;
+var
+  Context: TGuiContext;
+  Canvas: TTestCanvas;
+  Combo: TGuiComboBox;
+  Probe: TComboStateProbe;
+  R: TGuiRect;
+  E: TGuiEvent;
+begin
+  Context:=TGuiContext.Create;
+  Canvas:=TTestCanvas.Create;
+  Probe:=TComboStateProbe.Create;
+  try
+    Context.Resize(540, 300);
+    Combo:=TGuiComboBox.Create;
+    Context.Root.Add(Combo);
+    Combo.Bounds:=GuiRect(10, 10, 420, 32);
+    Combo.OnGetCell:=Probe.ComboCell;
+    Combo.AddItem('Open');
+    Combo.Paint(Canvas);
+    Check(Combo.ShowSelectedIcon AND (Probe.Calls = 1) AND (Canvas.ImageCount = 1) AND (Canvas.LastText = 'Open') AND
+      (Canvas.FLastTextInk.R = 77), 'Single-column combo requests a compact icon and caption color');
+    R:=Canvas.FLastImageRect;
+    Check((R.Width = 20) AND (R.Height = 10) AND (Canvas.LastTextRect.Left = R.Left + 25), 'Icon preserves aspect and caption spacing');
+    Combo.ShowSelectedIcon:=False;
+    Combo.Paint(Canvas);
+    Check((Canvas.ImageCount = 1) AND (Canvas.LastTextRect.Left = R.Left), 'Hiding the selected icon releases the full text width');
+    Combo.AddColumn;
+    Combo.AddColumn(28);
+    Combo.AddColumn(90);
+    Combo.Items.Clear;
+    Combo.AddRow(['Open', 'Ready', 'File']);
+    Combo.AddSeparator;
+    Combo.DroppedDown:=True;
+    Canvas.TextDrawCount:=0;
+    Combo.PaintOverlay(Canvas);
+    Check((Canvas.ImageCount = 4) AND (Canvas.TextDrawCount = 2) AND (Canvas.LastText = 'File') AND
+      (Canvas.FLastImageRect.Left = Canvas.LastTextRect.Left + Canvas.LastTextRect.Width + 5),
+      'Icon-only and trailing icons share a popup with the selected icon hidden');
+    Combo.Bounds:=GuiRect(10, 10, 140, 32);
+    Canvas.ImageCount:=0;
+    Combo.PaintOverlay(Canvas);
+    Check((Canvas.ImageCount = 2) AND (Canvas.LastText = 'Open') AND (Canvas.ClipDepth = 0) AND
+      (Canvas.FLastImageRect.Left = Combo.PopupBounds.Left + Combo.PopupBounds.Width - 9 - 24),
+      'A narrow icon column stays centered when the last text column collapses');
+    Combo.DroppedDown:=False;
+    Combo.ShowSelectedIcon:=True;
+    Combo.Editable:=True;
+    Combo.CaretIndex:=0;
+    Combo.Paint(Canvas);
+    R:=Combo.TextInputRect(Canvas);
+    Check((R.Left = Canvas.LastTextRect.Left) AND (R.Left = Combo.Bounds.Left + Combo.Padding.Left + 25),
+      'Editable combo reserves the same icon inset for caret and text');
+    E:=Default(TGuiEvent);
+    E.Kind:=gekMouseDown;
+    E.Button:=gmbLeft;
+    E.Position:=GuiPoint(R.Left + 8, Combo.Bounds.Top + 16);
+    Context.ProcessEvent(E);
+    E.Kind:=gekMouseUp;
+    E.Handled:=False;
+    Context.ProcessEvent(E);
+    Check(Combo.CaretIndex = 1, 'Editable combo maps pointer positions past the icon');
+    Combo.Text:='Draft';
+    Canvas.ImageCount:=0;
+    Combo.Paint(Canvas);
+    Check((Canvas.ImageCount = 0) AND (Combo.Text = 'Draft'), 'Free text does not keep a stale selection icon');
+    Canvas.DrawDrawableTinted(GuiColorDrawable(GuiColor(200, 150, 100)), GuiRect(0, 0, 10, 10), GuiColor(255, 0, 128, 128));
+    Check((Canvas.LastColor.R = 200) AND (Canvas.LastColor.G = 0) AND (Canvas.LastColor.B = 50) AND
+      (Canvas.LastColor.A = 128), 'Brush tint multiplies the icon color and alpha');
   finally
     Context.Free;
     Canvas.Free;
@@ -9997,6 +10185,8 @@ begin
     TestSpinModification;
     TestComboState;
     TestComboLayout;
+    TestComboColumns;
+    TestComboIcons;
     TestImageCombo;
     TestItemSeparators;
     TestComboKeyboard;

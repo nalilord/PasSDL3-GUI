@@ -561,8 +561,33 @@ type
     property ThumbPosition[Index: Integer]: TGuiFloat read GetThumbPosition;
   end;
 
+  TGuiComboCell = record
+  private
+    FIcon: TGuiDrawable;
+    FIconSize: TGuiSize;
+    FIconAlignment: TGuiHorizontalTextAlign;
+    FIconSpacing: TGuiFloat;
+    FIconColor, FTextColor: TGuiColor;
+    FIconOnly, FCompact: Boolean;
+  public
+    property Icon: TGuiDrawable read FIcon write FIcon;
+    property IconSize: TGuiSize read FIconSize write FIconSize;
+    property IconAlignment: TGuiHorizontalTextAlign read FIconAlignment write FIconAlignment;
+    property IconSpacing: TGuiFloat read FIconSpacing write FIconSpacing;
+    property IconColor: TGuiColor read FIconColor write FIconColor;
+    property TextColor: TGuiColor read FTextColor write FTextColor;
+    property IconOnly: Boolean read FIconOnly write FIconOnly;
+    property Compact: Boolean read FCompact;
+  end;
+
+  TGuiComboCellEvent = procedure(Sender: TGuiControl; ARow, AColumn: Integer; var ACell: TGuiComboCell) of object;
+
   TGuiComboBox = class(TGuiEdit)
   private type
+    TColumn = record
+      FWidth: TGuiFloat;
+      FAlignment: TGuiHorizontalTextAlign;
+    end;
     PNotifyGuard = ^TNotifyGuard;
     TNotifyGuard = record
     private
@@ -572,6 +597,18 @@ type
       property Previous: PNotifyGuard read FPrevious write FPrevious;
       property Alive: Boolean read FAlive write FAlive;
     end;
+  private
+    FColumns: array of TColumn;
+    FColumnSeparator: String;
+    FOnGetCell: TGuiComboCellEvent;
+    FShowSelectedIcon: Boolean;
+    function GetCell(ARow, AColumn: Integer; const AColor: TGuiColor; ACompact: Boolean): TGuiComboCell;
+    function EditContent(ACanvas: TGuiCanvas): TGuiRect;
+    procedure PaintCell(ACanvas: TGuiCanvas; ARow, AColumn: Integer; const R: TGuiRect; const AColor: TGuiColor; ACompact: Boolean);
+    procedure SetColumnSeparator(const AValue: String);
+    function GetColumnCount: Integer;
+    function GetCellText(ARow, AColumn: Integer): String;
+    procedure PaintComboRow(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect; const AColor: TGuiColor);
   private
     FNotifyGuard: PNotifyGuard;
     FSelectionRevision: UInt64;
@@ -654,6 +691,14 @@ type
     constructor Create; override;
     destructor Destroy; override;
     function AddItem(const AText: String): Integer;
+    function AddColumn(AWidth: TGuiFloat = 0; AAlignment: TGuiHorizontalTextAlign = ghtaLeft): Integer;
+    procedure ClearColumns;
+    function AddRow(const AValues: array of String): Integer;
+    property ColumnCount: Integer read GetColumnCount;
+    property ColumnSeparator: String read FColumnSeparator write SetColumnSeparator;
+    property OnGetCell: TGuiComboCellEvent read FOnGetCell write FOnGetCell;
+    property ShowSelectedIcon: Boolean read FShowSelectedIcon write FShowSelectedIcon;
+    property CellText[ARow, AColumn: Integer]: String read GetCellText;
     function AddSeparator: Integer;
     function IsSeparator(AIndex: Integer): Boolean;
     property SeparatorText: String read FSeparatorText write SetSeparatorText;
@@ -4369,6 +4414,8 @@ begin
   ReadOnly:=True;
   FTypeAhead:=True;
   FTypeAheadTimeout:=1000;
+  FColumnSeparator:=#9;
+  FShowSelectedIcon:=True;
   FItems:=TGuiIdentityStrings.Create;
   FItems.OnChange:=ItemsChanged;
   FSelectedIndex:=-1;
@@ -4527,10 +4574,69 @@ begin
   else Result:=26;
 end;
 
-function TGuiComboBox.TextRect: TGuiRect;
+function TGuiComboBox.GetCell(ARow, AColumn: Integer; const AColor: TGuiColor; ACompact: Boolean): TGuiComboCell;
+begin
+  Result:=Default(TGuiComboCell);
+  Result.FIconSize:=GuiSize(16, 16);
+  Result.FIconSpacing:=6;
+  if AColumn < ColumnCount then Result.FIconAlignment:=FColumns[AColumn].FAlignment;
+  Result.FIconColor:=GuiColor(255, 255, 255);
+  Result.FTextColor:=AColor;
+  Result.FCompact:=ACompact;
+  if Assigned(FOnGetCell) then FOnGetCell(Self, ARow, AColumn, Result);
+  if ACompact AND NOT FShowSelectedIcon then
+  begin
+    Result.FIcon:=GuiEmptyDrawable;
+    Result.FIconOnly:=False;
+  end;
+  if NOT Enabled OR (Style.ClassicEdges AND ((ACompact AND Focused AND NOT DroppedDown) OR
+    (NOT ACompact AND (ARow = PopupHighlight)))) then Result.FTextColor:=AColor;
+end;
+
+{ A nil canvas measures the same inset for the edit caret and pointer hit testing. }
+procedure LayoutComboIcon(ACanvas: TGuiCanvas; const Cell: TGuiComboCell; var Content: TGuiRect);
+var
+  Icon: TGuiRect;
+  Scale, Inset: TGuiFloat;
+begin
+  if (Cell.Icon.Kind = gdkNone) OR (Cell.IconSize.Width <= 0) OR (Cell.IconSize.Height <= 0) OR
+    IsNan(Cell.IconSize.Width) OR IsNan(Cell.IconSize.Height) OR IsInfinite(Cell.IconSize.Width) OR IsInfinite(Cell.IconSize.Height) OR
+    (Content.Width <= 0) OR (Content.Height <= 0) then Exit;
+  Scale:=Min(1.0, Min(Content.Width / Cell.IconSize.Width, Content.Height / Cell.IconSize.Height));
+  Icon:=GuiRect(Content.Left, Content.Top, Cell.IconSize.Width * Scale, Cell.IconSize.Height * Scale);
+  Icon.Top:=Content.Top + Round((Content.Height - Icon.Height) / 2);
+  if Cell.IconAlignment = ghtaRight then Icon.Left:=Content.Left + Content.Width - Icon.Width
+  else if Cell.IconOnly AND (Cell.IconAlignment = ghtaCenter) then Icon.Left:=Content.Left + Round((Content.Width - Icon.Width) / 2);
+  Inset:=Icon.Width;
+  if Assigned(ACanvas) then
+  begin
+    if Cell.Icon.Kind = gdkImage then
+      Icon:=GuiFitRect(GuiSize(Cell.Icon.SourceRect.Width, Cell.Icon.SourceRect.Height), Icon, gifContain);
+    ACanvas.DrawDrawableTinted(Cell.Icon, Icon, Cell.IconColor);
+  end;
+  if (Cell.IconSpacing > 0) AND NOT IsInfinite(Cell.IconSpacing) then Inset:=Inset + Cell.IconSpacing;
+  Inset:=Min(Content.Width, Inset);
+  if Cell.IconAlignment <> ghtaRight then Content.Left:=Content.Left + Inset;
+  Content.Width:=Content.Width - Inset;
+end;
+
+function TGuiComboBox.EditContent(ACanvas: TGuiCanvas): TGuiRect;
+var
+  Cell: TGuiComboCell;
 begin
   Result:=inherited TextRect;
-  Result.Width:=Max(0,Min(Result.Width,AbsoluteBounds.Left+AbsoluteBounds.Width-ArrowWidth-4-Result.Left));
+  Result.Width:=Max(0, Min(Result.Width, AbsoluteBounds.Left + AbsoluteBounds.Width - ArrowWidth - 4 - Result.Left));
+  if Editable AND FShowSelectedIcon AND Assigned(FOnGetCell) AND (FSelectedIndex >= 0) AND NOT FEditing AND (Text = FSelectionText) then
+  begin
+    Cell:=GetCell(FSelectedIndex, 0, Style.TextColor, True);
+    Cell.IconOnly:=False;
+    LayoutComboIcon(ACanvas, Cell, Result);
+  end;
+end;
+
+function TGuiComboBox.TextRect: TGuiRect;
+begin
+  Result:=EditContent(nil);
 end;
 
 function TGuiComboBox.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor;
@@ -4539,10 +4645,82 @@ begin
     (APoint.X<AbsoluteBounds.Left+AbsoluteBounds.Width-ArrowWidth) then Result:=gmcText else Result:=gmcArrow;
 end;
 
+function TGuiComboBox.GetColumnCount: Integer;
+begin
+  Result:=Length(FColumns);
+end;
+
+function TGuiComboBox.AddColumn(AWidth: TGuiFloat; AAlignment: TGuiHorizontalTextAlign): Integer;
+begin
+  if IsNan(AWidth) OR IsInfinite(AWidth) OR (AWidth < 0) then
+    raise EArgumentException.Create('Combo column width must be finite and nonnegative');
+  Result:=ColumnCount;
+  SetLength(FColumns, Result + 1);
+  FColumns[Result].FWidth:=AWidth;
+  FColumns[Result].FAlignment:=AAlignment;
+  if Result = 1 then ItemsChanged(Self);
+end;
+
+procedure TGuiComboBox.ClearColumns;
+begin
+  if ColumnCount = 0 then Exit;
+  FColumns:=nil;
+  ItemsChanged(Self);
+end;
+
+procedure TGuiComboBox.SetColumnSeparator(const AValue: String);
+begin
+  if AValue = '' then raise EArgumentException.Create('Combo column separator cannot be empty');
+  if AValue = FColumnSeparator then Exit;
+  FColumnSeparator:=AValue;
+  if ColumnCount > 1 then ItemsChanged(Self);
+end;
+
+function TGuiComboBox.AddRow(const AValues: array of String): Integer;
+var
+  I: Integer;
+  Row: String;
+begin
+  if (Length(AValues) = 0) OR (Length(AValues) > Max(1, ColumnCount)) then
+    raise EArgumentException.Create('Combo row does not match the configured columns');
+  Row:='';
+  for I:=0 to High(AValues) do
+  begin
+    if (I < ColumnCount - 1) AND (Pos(FColumnSeparator, AValues[I]) > 0) then
+      raise EArgumentException.Create('Combo cell contains the column separator');
+    if I > 0 then Row:=Row + FColumnSeparator;
+    Row:=Row + AValues[I];
+  end;
+  Result:=AddItem(Row);
+end;
+
+function TGuiComboBox.GetCellText(ARow, AColumn: Integer): String;
+var
+  Row: String;
+  I, First, Stop: Integer;
+begin
+  Result:='';
+  if (ARow < 0) OR (ARow >= FItems.Count) OR (AColumn < 0) OR (AColumn >= Max(1, ColumnCount)) then Exit;
+  Row:=FItems[ARow];
+  if ColumnCount < 2 then Exit(Row);
+  First:=1;
+  for I:=1 to AColumn do
+  begin
+    Stop:=Pos(FColumnSeparator, Row, First);
+    if Stop = 0 then Exit;
+    First:=Stop + Length(FColumnSeparator);
+  end;
+  Stop:=0;
+  if AColumn < ColumnCount - 1 then Stop:=Pos(FColumnSeparator, Row, First);
+  if (Stop = 0) AND (First = 1) then Exit(Row);
+  if Stop = 0 then Stop:=Length(Row) + 1;
+  Result:=Copy(Row, First, Stop - First);
+end;
+
 function TGuiComboBox.FindText(const AText: String): Integer;
 var I: Integer;
 begin
-  for I:=0 to FItems.Count-1 do if NOT IsSeparator(I) AND (FItems[I] = AText) then Exit(I);
+  for I:=0 to FItems.Count-1 do if NOT IsSeparator(I) AND (CellText[I, 0] = AText) then Exit(I);
   Result:=-1;
 end;
 
@@ -4555,7 +4733,7 @@ begin
   for I:=Max(0,AStartIndex) to FItems.Count-1 do
   begin
     if IsSeparator(I) then Continue;
-    Prefix:=Copy(FItems[I],1,Length(AText));
+    Prefix:=Copy(CellText[I, 0],1,Length(AText));
     if (FSearchCaseSensitive AND (Prefix=AText)) OR
       (NOT FSearchCaseSensitive AND SameText(Prefix,AText)) then Exit(I);
   end;
@@ -4570,7 +4748,7 @@ begin
     (CaretIndex<>Length(Text)) then Exit;
   Index:=FindPrefix(Text);
   if (Index<0) OR (Index>=Items.Count) then Exit;
-  Candidate:=Items[Index];
+  Candidate:=CellText[Index, 0];
   PrefixLength:=Length(Text);
   if (Length(Candidate)<PrefixLength) OR (Candidate=Text) OR ((MaxLength>0) AND (Length(Candidate)>MaxLength)) OR
     (NormalizeText(Candidate)<>Candidate) then Exit;
@@ -4596,7 +4774,10 @@ end;
 procedure TGuiComboBox.AcceptText;
 begin
   if NOT Editable OR NOT Enabled OR (CompositionText<>'') then Exit;
-  AcceptItem(FindText(Text),Text);
+  if (ColumnCount > 1) AND (FSelectedIndex >= 0) AND (Text = FSelectionText) then
+    AcceptItem(FSelectedIndex)
+  else
+    AcceptItem(FindText(Text), Text);
 end;
 
 function TGuiComboBox.IsSeparator(AIndex: Integer): Boolean;
@@ -4748,7 +4929,7 @@ begin
   Inc(FSelectionRevision);
   AIndex:=EnsureRange(AIndex,-1,FItems.Count-1);
   NewText:=ACustomText;
-  if AIndex>=0 then NewText:=FItems[AIndex];
+  if AIndex>=0 then NewText:=CellText[AIndex, 0];
   Changed:=AIdentityChanged OR (AIndex<>FSelectedIndex) OR (NewText<>FSelectionText);
   Preserve:=APreserveEdit AND Editable AND FEditing AND NOT AIdentityChanged AND (NewText=FSelectionText);
   FSelectedIndex:=AIndex;
@@ -5024,6 +5205,7 @@ begin
   if Editable then
   begin
     inherited PaintSelf(ACanvas);
+    if Assigned(FOnGetCell) then EditContent(ACanvas);
     States:=[gcvsNormal];
     if NOT Enabled then Include(States,gcvsDisabled);
     Rect:=AbsoluteBounds;
@@ -5061,7 +5243,7 @@ begin
     begin
       ACanvas.PushClipRect(Content);
       try
-        PaintComboContent(ACanvas, FSelectedIndex, Content, Ink, True);
+        PaintCell(ACanvas, FSelectedIndex, 0, Content, Ink, True);
       finally
         ACanvas.PopClipRect;
       end;
@@ -5071,7 +5253,7 @@ begin
   end;
   Content:=GuiInflateRect(Rect, GuiBoxLTRB(Padding.Left, Padding.Top, Max(Padding.Right, 30), Padding.Bottom));
   if FSelectedIndex >= 0 then
-    PaintComboContent(ACanvas, FSelectedIndex, Content, GuiResolveTextColor(Style, States), True);
+    PaintCell(ACanvas, FSelectedIndex, 0, Content, GuiResolveTextColor(Style, States), True);
   DrawArrow;
 
   if Focused AND FocusVisible then
@@ -5084,7 +5266,104 @@ end;
 procedure TGuiComboBox.PaintComboContent(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect;
   const AColor: TGuiColor; ACompact: Boolean);
 begin
-  DrawControlText(ACanvas, Items[AIndex], ARect, AColor, ghtaLeft, gvtaCenter);
+  if ColumnCount > 0 then
+    DrawControlText(ACanvas, ACanvas.FitCaption(CellText[AIndex, 0], ARect.Width), ARect, AColor, FColumns[0].FAlignment, gvtaCenter)
+  else if Assigned(FOnGetCell) then
+    DrawControlText(ACanvas, ACanvas.FitCaption(Items[AIndex], ARect.Width), ARect, AColor, ghtaLeft, gvtaCenter)
+  else
+    DrawControlText(ACanvas, Items[AIndex], ARect, AColor, ghtaLeft, gvtaCenter);
+end;
+
+procedure TGuiComboBox.PaintCell(ACanvas: TGuiCanvas; ARow, AColumn: Integer; const R: TGuiRect;
+  const AColor: TGuiColor; ACompact: Boolean);
+var
+  Cell: TGuiComboCell;
+  Content: TGuiRect;
+  Value: String;
+begin
+  if (AColumn = 0) AND NOT Assigned(FOnGetCell) then
+  begin
+    PaintComboContent(ACanvas, ARow, R, AColor, ACompact);
+    Exit;
+  end;
+  Content:=R;
+  Cell:=GetCell(ARow, AColumn, AColor, ACompact);
+  if AColumn > 0 then
+  begin
+    Value:=CellText[ARow, AColumn];
+    if Value = '' then Cell.IconOnly:=True;
+  end;
+  LayoutComboIcon(ACanvas, Cell, Content);
+  if Cell.IconOnly OR (Content.Width <= 0) then Exit;
+  if AColumn = 0 then
+    PaintComboContent(ACanvas, ARow, Content, Cell.TextColor, ACompact)
+  else
+    DrawControlText(ACanvas, ACanvas.FitCaption(Value, Content.Width), Content, Cell.TextColor, FColumns[AColumn].FAlignment, gvtaCenter);
+end;
+
+procedure TGuiComboBox.PaintComboRow(ACanvas: TGuiCanvas; AIndex: Integer; const ARect: TGuiRect; const AColor: TGuiColor);
+const
+  Gap = 16;
+  MinCell = 64;
+var
+  I, Count, Flexible: Integer;
+  Available, Fixed, Share, Scale, X, W, Required: Double;
+  Cell: TGuiRect;
+  Detail: TGuiColor;
+  PreviousFont: String;
+begin
+  if (ColumnCount = 0) AND NOT Assigned(FOnGetCell) then
+  begin
+    PaintComboContent(ACanvas, AIndex, ARect, AColor, False);
+    Exit;
+  end;
+  if ARect.Width <= 0 then Exit;
+  { Drop trailing details before the caption becomes unreadable. Zero widths share free space. }
+  Count:=0;
+  Required:=0;
+  Fixed:=0;
+  Flexible:=0;
+  for I:=0 to ColumnCount - 1 do
+  begin
+    W:=FColumns[I].FWidth;
+    if I > 0 then Required:=Required + Gap;
+    if W = 0 then Required:=Required + MinCell else Required:=Required + Min(W, MinCell);
+    if Required > ARect.Width then Break;
+    Inc(Count);
+    if W = 0 then Inc(Flexible) else Fixed:=Fixed + W;
+  end;
+  Available:=ARect.Width - Max(0, Count - 1) * Gap;
+  Scale:=1;
+  if (Count > 1) AND (Fixed > 0) then Scale:=Min(1.0, (Available - Flexible * MinCell) / Fixed);
+  Share:=(Available - Fixed * Scale) / Max(1, Flexible);
+  Detail:=GuiMixColor(Style.DisabledTextColor, AColor, 0.42);
+  if Style.ClassicEdges AND (AIndex = PopupHighlight) then Detail:=AColor;
+  PreviousFont:=ACanvas.FontName;
+  ACanvas.FontName:=FontName;
+  try
+    if Count < 2 then
+    begin
+      PaintCell(ACanvas, AIndex, 0, ARect, AColor, False);
+      Exit;
+    end;
+    X:=ARect.Left;
+    for I:=0 to Count - 1 do
+    begin
+      if FColumns[I].FWidth = 0 then W:=Share else W:=FColumns[I].FWidth * Scale;
+      Cell:=GuiRect(Round(X), ARect.Top, Round(X + W) - Round(X), ARect.Height);
+      X:=X + W + Gap;
+      if Cell.Width <= 0 then Continue;
+      ACanvas.PushClipRect(Cell);
+      try
+        if I = 0 then PaintCell(ACanvas, AIndex, I, Cell, AColor, False)
+        else PaintCell(ACanvas, AIndex, I, Cell, Detail, False);
+      finally
+        ACanvas.PopClipRect;
+      end;
+    end;
+  finally
+    ACanvas.FontName:=PreviousFont;
+  end;
 end;
 
 constructor TGuiImageComboBox.Create;
@@ -5131,7 +5410,7 @@ begin
     try
       ACanvas.FontName:=FontName;
       TitleHeight:=Max(1, ACanvas.MeasureText('Ag').Height);
-      TextWidth:=ACanvas.MeasureText(Items[AIndex]).Width;
+      TextWidth:=ACanvas.MeasureText(CellText[AIndex, 0]).Width;
       if FDetailFontName <> '' then ACanvas.FontName:=FDetailFontName;
       DetailHeight:=Max(1, ACanvas.MeasureText('Ag').Height);
       if Details.Subtitle <> '' then TextWidth:=Max(TextWidth, ACanvas.MeasureText(Details.Subtitle).Width);
@@ -5143,7 +5422,9 @@ begin
       if (Details.BadgeText <> '') AND NOT BadgeOnRight then GroupHeight:=GroupHeight + BadgeHeight + 2;
       Line:=GuiRect(Content.Left, Round(Content.Top + Max(0, (Content.Height - GroupHeight) / 2)), Content.Width, TitleHeight);
       if BadgeOnRight then Line.Width:=Content.Width - BadgeWidth - 10;
+      ACanvas.FontName:=FontName;
       inherited PaintComboContent(ACanvas, AIndex, Line, AColor, False);
+      if FDetailFontName <> '' then ACanvas.FontName:=FDetailFontName;
       Line.Top:=Line.Top + TitleHeight;
       DetailInk:=GuiMixColor(Style.DisabledTextColor, AColor, 0.24);
       if Style.ClassicEdges AND (AIndex = PopupHighlight) then DetailInk:=AColor;
@@ -5263,7 +5544,7 @@ begin
         try
           if Style.ClassicEdges then TextRect:=GuiInflateRect(TextRect, GuiBoxLTRB(4, 1, 4, 1))
           else TextRect:=GuiInflateRect(TextRect, GuiBoxLTRB(8, 2, 8, 2));
-          PaintComboContent(ACanvas, I, TextRect, Ink, False);
+          PaintComboRow(ACanvas, I, TextRect, Ink);
         finally
           ACanvas.PopClipRect;
         end;

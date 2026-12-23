@@ -170,13 +170,15 @@ var
 begin
   Form:=ALoader.LoadFromString('<gui><edit useDefaultPopup="false" caretBlink="false"/>' +
     '<listbox items="A|-|B" separatorText="-" selectedIndex="2"/>' +
-    '<combobox items="A|-|B" separatorText="-" actionCaption="+ New"/>' +
+    '<combobox items="A/First|-|B/Last" separatorText="-" actionCaption="+ New" columns="*,120:right" columnSeparator="/" showSelectedIcon="false"/>' +
     '<dropdownbutton items="A|-|B" separatorText="-"/></gui>');
   try
     Check(NOT TGuiEdit(Form.Children[0]).UseDefaultPopup AND NOT TGuiEdit(Form.Children[0]).CaretBlink, 'XML edit options');
     Check(TGuiListBox(Form.Children[1]).IsSeparator(1) AND (TGuiListBox(Form.Children[1]).SelectedIndex = 2), 'XML list divider');
     Combo:=TGuiComboBox(Form.Children[2]);
     Check(Combo.IsSeparator(1) AND (Combo.ActionCaption = '+ New'), 'XML combo divider and action');
+    Check(NOT Combo.ShowSelectedIcon, 'XML combo can hide the selected icon');
+    Check((Combo.ColumnCount = 2) AND (Combo.Text = 'A') AND (Combo.CellText[2, 1] = 'Last'), 'XML combo columns and separator');
     Check(TGuiDropDownButton(Form.Children[3]).IsSeparator(1), 'XML dropdown divider');
   finally
     Form.Free;

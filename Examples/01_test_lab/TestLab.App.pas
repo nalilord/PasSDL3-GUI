@@ -28,7 +28,7 @@ type
     FHost: TGuiSDL3Host;
     FFonts: TGuiSDLTTFFontCollection;
     FResources: TGuiResourceCatalog;
-    FAtlas, FSceneAtlas, FStills: PSDL_Texture;
+    FAtlas, FSceneAtlas, FStills, FTriggerIcons: PSDL_Texture;
     FGallery: TTestLabGallery;
     FDesignerDemo: TTestLabDesigner;
     FTransform: TTransformDemo;
@@ -47,7 +47,8 @@ type
     FRotationEdit: TGuiNumericEdit;
     FRotationSlider: TGuiSlider;
     FReorderList: TGuiListBox;
-    FActionCombo: TGuiComboBox;
+    FActionCombo, FColumnCombo: TGuiComboBox;
+    FShowComboIcon: TGuiCheckBox;
     FPages: array[0..LAB_PAGE_COUNT - 1] of TGuiScrollBox;
     FManual: array[0..LAB_PAGE_COUNT - 1] of String;
     FNavigation: TGuiListBox;
@@ -118,6 +119,7 @@ type
     procedure BuildText;
     procedure BuildLists;
     procedure ReorderConnectorChanged(Sender: TGuiControl);
+    procedure ShowComboIconChanged(Sender: TGuiControl);
     procedure BuildRanges;
     procedure BuildLayout;
     procedure BuildMenus;
@@ -131,6 +133,8 @@ type
     procedure BuildLifetime;
     procedure BuildChecks;
     procedure CreateAtlas;
+    procedure CreateTriggerIcons;
+    procedure TriggerCell(Sender: TGuiControl; ARow, AColumn: Integer; var ACell: TGuiComboCell);
     procedure CreateSceneAtlas;
     procedure Changed(Sender: TGuiControl);
     procedure SpinValueModified(Sender: TGuiControl);
@@ -169,7 +173,7 @@ type
 implementation
 
 uses
-  PasSDL3.GUI.Text,
+  PasSDL3.GUI.Text, PasSDL3.GUI.Controls.Bars,
   TestLab.Inspector, TestLab.Workspace,
   {$IFNDEF FPC}
   PasSDL3.GUI.Loader.XML, PasSDL3.GUI.Bindings,
@@ -347,6 +351,7 @@ begin
   FResources:=TGuiResourceCatalog.Create;
   FFonts.AddFont(GuiFontSpec('scene-detail', GuiDefaultFontFile, 12));
   CreateAtlas;
+  CreateTriggerIcons;
   FStills:=LoadTestLabStills(FRenderer, FResources);
   CreateSceneAtlas;
   FQuiet:=True;
@@ -365,6 +370,7 @@ begin
   FFonts.Free;
   FResources.Free;
   if Assigned(FAtlas) then SDL_DestroyTexture(FAtlas);
+  if Assigned(FTriggerIcons) then SDL_DestroyTexture(FTriggerIcons);
   if Assigned(FSceneAtlas) then SDL_DestroyTexture(FSceneAtlas);
   if Assigned(FStills) then SDL_DestroyTexture(FStills);
   if Assigned(FRenderer) then SDL_DestroyRenderer(FRenderer);
@@ -771,6 +777,11 @@ begin
   FReorderList.ShowReorderConnector:=TGuiCheckBox(Sender).Checked;
 end;
 
+procedure TTestLab.ShowComboIconChanged(Sender: TGuiControl);
+begin
+  FColumnCombo.ShowSelectedIcon:=FShowComboIcon.Checked;
+end;
+
 procedure TTestLab.BuildLists;
 var
   P: TGuiPanel;
@@ -826,7 +837,29 @@ begin
   Place(TGuiComboBox, P, 'Empty combo', 330, 170, 280, 36);
   C:=TGuiComboBox(Place(TGuiComboBox, P, 'Single item combo', 660, 170, 280, 36));
   C.AddItem(String(UTF8Encode(UnicodeString(#$D83C#$DFAE + ' Gamepad'))));
-  LabelAt(P, 'Headers: click to sort, drag dividers to resize. Ctrl/Shift selects rows.', 330, 228, 600);
+  C:=TGuiComboBox(Place(TGuiComboBox, P, 'Trigger and category', 330, 228, 492, 36));
+  FColumnCombo:=C;
+  C.OnGetCell:=TriggerCell;
+  C.DropDownCount:=8;
+  C.AddColumn;
+  C.AddColumn(114);
+  C.AddRow(['Any chat message', 'Viewers']);
+  C.AddRow(['A command is waiting', 'Viewers']);
+  C.AddRow(['A viewer joins', 'Viewers']);
+  C.AddRow(['A clip is created', 'Viewers']);
+  C.AddRow(['Stream goes live', 'Stream']);
+  C.AddRow(['Stream ends', 'Stream']);
+  C.AddRow(['Title or category changes', 'Stream']);
+  C.AddRow(['Recording starts', 'Studio']);
+  C.AddRow(['Recording stops', 'Studio']);
+  C.AddRow(['Active scene changes', 'Studio']);
+  C.OnSelect:=Changed;
+  C.Hint:='Choose a trigger by clicking either column. Type to search the first column.';
+  FShowComboIcon:=TGuiCheckBox(Place(TGuiCheckBox, P, 'Field icon', 836, 231, 126, 30));
+  FShowComboIcon.Checked:=C.ShowSelectedIcon;
+  FShowComboIcon.OnChange:=ShowComboIconChanged;
+  FShowComboIcon.Hint:='Show the selected trigger icon in the field. The popup always shows both icon columns.';
+  LabelAt(P, 'Headers: click to sort, drag dividers to resize. Ctrl/Shift selects rows.', 354, 292, 600);
   T:=TGuiTreeView(Place(TGuiTreeView, P, 'Tree', 20, 334, 300, 300));
   T.Editable:=True;
   T.OnSelect:=Changed;
@@ -1513,6 +1546,62 @@ begin
   LabelAt(P, 'Use -self-test for an unattended run; -report=path writes its report; -capture-dir=path saves page BMPs.', 20, 886);
   LabelAt(P, 'Manual notes (included in the report): OS, input method, controller, reproduction steps', 20, 950);
   FNotes:=TGuiMemo(Place(TGuiMemo, P, 'Manual notes', 20, 992, 936, 200));
+end;
+
+procedure TTestLab.CreateTriggerIcons;
+const
+  Glyphs: array[1..9] of TGuiToolGlyph = (gtgWaveform, gtgNew, gtgCut, gtgArrowUp, gtgArrowDown,
+    gtgGrid, gtgTimeline, gtgSave, gtgCopy);
+var
+  OldTarget: PSDL_Texture;
+  Canvas: TGuiCanvas;
+  White: TGuiColor;
+  I: Integer;
+begin
+  FTriggerIcons:=SDL_CreateTexture(FRenderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, 176, 16);
+  if NOT Assigned(FTriggerIcons) then raise Exception.Create(String(SDL_GetError));
+  SDL_SetTextureBlendMode(FTriggerIcons, SDL_BLENDMODE_BLEND);
+  OldTarget:=SDL_GetRenderTarget(FRenderer);
+  if NOT SDL_SetRenderTarget(FRenderer, FTriggerIcons) then raise Exception.Create(String(SDL_GetError));
+  try
+    Canvas:=FHost.Canvas;
+    White:=GuiColor(255, 255, 255);
+    SDL_SetRenderDrawColor(FRenderer, 0, 0, 0, 0);
+    SDL_RenderClear(FRenderer);
+    Canvas.DrawRoundedBorder(GuiRect(1, 2, 14, 10), 2, 1, White);
+    Canvas.DrawLine(GuiPoint(4, 12), GuiPoint(4, 14), 1, White);
+    Canvas.DrawLine(GuiPoint(4, 14), GuiPoint(7, 11), 1, White);
+    for I:=0 to 2 do Canvas.FillRect(GuiRect(4 + I * 3, 6, 2, 2), White);
+    for I:=Low(Glyphs) to High(Glyphs) do
+      GuiDrawToolGlyph(Canvas, Glyphs[I], GuiRect(I * 16, 0, 16, 16), White);
+    Canvas.FillRoundedRect(GuiRect(160, 0, 16, 16), 8, White);
+  finally
+    SDL_SetRenderTarget(FRenderer, OldTarget);
+  end;
+end;
+
+procedure TTestLab.TriggerCell(Sender: TGuiControl; ARow, AColumn: Integer; var ACell: TGuiComboCell);
+var
+  Category: String;
+  Accent: TGuiColor;
+begin
+  Category:=FColumnCombo.CellText[ARow, 1];
+  if Category = 'Viewers' then Accent:=GuiColor(169, 140, 255)
+  else if Category = 'Stream' then Accent:=GuiColor(45, 196, 160)
+  else Accent:=GuiColor(85, 165, 255);
+  if AColumn = 0 then
+  begin
+    ACell.Icon:=GuiImageDrawable(FTriggerIcons, GuiRect(ARow * 16, 0, 16, 16));
+    ACell.IconColor:=GuiMixColor(Accent, ACell.TextColor, 0.38);
+    ACell.IconSpacing:=9;
+  end else
+  begin
+    ACell.Icon:=GuiImageDrawable(FTriggerIcons, GuiRect(160, 0, 16, 16));
+    ACell.IconSize:=GuiSize(8, 8);
+    ACell.IconColor:=Accent;
+    ACell.IconSpacing:=8;
+    ACell.TextColor:=GuiMixColor(ACell.TextColor, Accent, 0.26);
+  end;
 end;
 
 procedure TTestLab.CreateAtlas;
@@ -4161,6 +4250,19 @@ var
     Check((FActionCombo.Items.Count = 22) AND (FActionCombo.SelectedIndex = 21), 'Footer action adds and selects an item');
     FActionCombo.SelectedIndex:=0;
     FActionCombo.Items.Delete(21);
+    R:=FColumnCombo.AbsoluteBounds;
+    ClickAt(R.Left + 20, R.Top + R.Height / 2);
+    Check(FColumnCombo.DroppedDown, 'Multi-column combo opens');
+    if CaptureDir <> '' then CaptureFrame(Format('combo-columns-theme-%d', [J]));
+    R:=FColumnCombo.PopupBounds;
+    ClickAt(R.Left + R.Width - 70, R.Top + FColumnCombo.ItemHeight * 1.5);
+    Check((FColumnCombo.SelectedIndex = 1) AND (FColumnCombo.Text = 'A command is waiting'), 'Category click selects the caption');
+    R:=FShowComboIcon.AbsoluteBounds;
+    ClickAt(R.Left + 10, R.Top + R.Height / 2);
+    Check(NOT FColumnCombo.ShowSelectedIcon AND (FColumnCombo.SelectedIndex = 1), 'Field icon toggle keeps the selection');
+    ClickAt(R.Left + 10, R.Top + R.Height / 2);
+    Check(FColumnCombo.ShowSelectedIcon, 'Restore the selected trigger icon');
+    FColumnCombo.SelectedIndex:=0;
   end;
 begin
   SelfTest:=FindCmdLineSwitch('self-test') OR FindCmdLineSwitch('smoke-test');

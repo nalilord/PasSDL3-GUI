@@ -358,6 +358,27 @@ begin
   ATool.DockTo(Edge);
 end;
 
+procedure LoadComboColumns(ACombo: TGuiComboBox; const ASpec: String);
+var
+  Spec, Width: String;
+  Parts: TArray<String>;
+  Alignment: TGuiHorizontalTextAlign;
+begin
+  if Trim(ASpec) = '' then Exit;
+  for Spec IN ASpec.Split([',']) do
+  begin
+    Parts:=Spec.Split([':']);
+    if (Length(Parts) < 1) OR (Length(Parts) > 2) then
+      raise EArgumentException.CreateFmt('Invalid combo column "%s"', [Spec]);
+    Alignment:=ghtaLeft;
+    if Length(Parts) = 2 then
+      Alignment:=TGuiHorizontalTextAlign(GuiXmlChoice(TypeInfo(TGuiHorizontalTextAlign), Trim(Parts[1])));
+    Width:=Trim(Parts[0]);
+    if Width = '*' then ACombo.AddColumn(0, Alignment)
+    else ACombo.AddColumn(SysUtils.StrToFloat(Width, TFormatSettings.Invariant), Alignment);
+  end;
+end;
+
 procedure TGuiXmlLoader.ApplyCommonAttributes(AControl: TGuiControl; const ANode: IXMLNode);
 var
   AlignValue: String;
@@ -1138,6 +1159,9 @@ begin
   end;
   if AControl IS TGuiComboBox then
   begin
+    TGuiComboBox(AControl).ShowSelectedIcon:=AttrBool(ANode, 'showSelectedIcon', True);
+    TGuiComboBox(AControl).ColumnSeparator:=Attr(ANode, 'columnSeparator', #9);
+    LoadComboColumns(TGuiComboBox(AControl), Attr(ANode, 'columns', ''));
     TGuiComboBox(AControl).SeparatorText:=Attr(ANode, 'separatorText', '');
     TGuiComboBox(AControl).Items.Text:=GuiXmlListText(Attr(ANode,'items',''));
     if ANode.HasAttribute('itemHeight') then TGuiComboBox(AControl).ItemHeight:=StrToFloat(Attr(ANode, 'itemHeight', ''));

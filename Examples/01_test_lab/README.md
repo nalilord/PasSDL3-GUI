@@ -53,7 +53,7 @@ For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 | --- | --- |
 | Buttons & states | Buttons, toggle, checkbox, radio exclusivity, four icon positions, link, enabled/disabled/hidden parent, mouse and keyboard activation, tooltip, hold-to-confirm delay buttons with checked/reset and disabled states, [rich tooltip and status strip](TestLab.Feedback.pas) |
 | Text & editing | Emoji picker, categories, favourites and recent picks, labels and alignment, value label, editable/read-only/password/length-limited edits, multiline memo, clipboard, undo/redo, Unicode sample, native IME |
-| Lists & selection | Drag reordering with insertion marker and optional connector, grouped list/combo/dropdown with separators and combo footer action, empty and single-item combo, tree branches, 100-row list view, standalone header, item template, radio group, scrollable checklist with checked/mixed/disabled rows, switch list with caption toggling and draggable indicators, wrapping hours/minutes wheels, nonwrapping quality wheel, empty and disabled wheels |
+| Lists & selection | Drag reordering with insertion marker and optional connector, grouped list/combo/dropdown with separators and combo footer action, multi-column trigger picker with per-cell icons and colors, empty and single-item combo, tree branches, 100-row list view, standalone header, item template, radio group, scrollable checklist with checked/mixed/disabled rows, switch list with caption toggling and draggable indicators, wrapping hours/minutes wheels, nonwrapping quality wheel, empty and disabled wheels |
 | Ranges & HUD | Both slider orientations, live/deferred/vertical/disabled/coincident two-thumb range sliders, both scrollbar orientations, live/deferred numeric spin editing, single-click/custom-repeat/wrapping variants and separate user-modification logs, zero range, segmented/ticked/threshold progress, reverse vertical progress, dial, animated scope, [plots, histogram and sparklines](TestLab.Plots.pas) |
 | Layout & scrolling | Nested docking, padding/margins, anchors, frame header/footer, stack/grid, horizontal and vertical scrolling, splitter, group box, transparent containers, base classes |
 | Tabs & menus | Standalone tabs, page control/pages and hidden-page focus, command menus with nested submenus, separators, checked/disabled items, grouped icon tools, overflow, [split workspaces and document tabs](TestLab.Docking.pas), workspace/desktop docking, command bar, separator, status bar |
@@ -201,6 +201,15 @@ to a tool, and the search edit beside the toolbar separator.
 In **Studio inspector**, click the **Clip colour** swatch or press F4 in its
 hex field. Drag in the colour square and adjust the Hue and Alpha strips.
 You can also type a hex value and press Enter.
+
+### Combo box columns
+
+On **Lists & selection**, open the **Any chat message** combo next to
+**Field icon**. Each trigger has an icon and each category has a colored dot.
+Scroll and select a category in the second column. The field should show
+the trigger icon and name together. Turn off **Field icon** to hide just
+the selected icon. See [Combo box columns](../../Docs/DEVELOPER_GUIDE.md#combo-box-columns)
+for the Pascal and XML examples.
 
 ### Grouped lists and combo actions
 
@@ -562,7 +571,7 @@ a subshell so the dummy driver stays local to the test.
 A complete Win64 capture produces **569 BMP files**. Each of seven theme
 choices has 30 section images and 51 interaction states. Two additional
 images show the Windows 95 combo box. For example, `page-27-theme-2.bmp`
-shows the Studio LED matrix and `page-29-theme-2.bmp` shows vector animation. Look for `combo-action`, `edit-menu`, `list-insert`, `scene-picker`, `gallery-search`,
+shows the Studio LED matrix and `page-29-theme-2.bmp` shows vector animation. Look for `combo-columns`, `combo-action`, `edit-menu`, `list-insert`, `scene-picker`, `gallery-search`,
 `custom-meters`, `chat-incoming` and `chat-outgoing` to inspect specific states.
 Keep a separate output directory for each run you want to compare.
 
