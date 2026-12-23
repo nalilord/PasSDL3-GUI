@@ -122,6 +122,7 @@ type
   protected
     procedure DoMouseDown(const AEvent: TGuiEvent); override;
   public
+    function IsTopBar: Boolean; override;
     constructor Create; override;
     destructor Destroy; override;
     function AddTab(const ACaption: String; const AKeyTip: String = ''; AContextual: Boolean = False): TGuiRibbonTab;
@@ -643,6 +644,11 @@ begin
   end
   else if AValue AND NOT Assigned(FRibbon.ActiveTab) then FRibbon.ActiveTab:=Self;
   FRibbon.InvalidateLayout;
+end;
+
+function TGuiRibbon.IsTopBar: Boolean;
+begin
+  Result:=Align = gaTop;
 end;
 
 constructor TGuiRibbon.Create;

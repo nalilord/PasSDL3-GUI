@@ -316,6 +316,8 @@ type
     procedure ApplyOverlayScrollBars(AValue: Boolean);
     procedure InvalidateLayout; virtual;
     function LayoutDirty: Boolean; virtual;
+    { Full-width header rows precede edge and client layout, independently of paint order. }
+    function IsTopBar: Boolean; virtual;
     procedure Measure(const AAvailableSize: TGuiSize; out ADesiredSize: TGuiSize); virtual;
     procedure Arrange(const ABounds: TGuiRect); virtual;
     procedure Paint(ACanvas: TGuiCanvas); virtual;
@@ -1150,6 +1152,11 @@ begin
   ADesiredSize:=GuiSize(DesiredBounds.Width, DesiredBounds.Height);
 end;
 
+function TGuiControl.IsTopBar: Boolean;
+begin
+  Result:=False;
+end;
+
 procedure TGuiControl.Arrange(const ABounds: TGuiRect);
 begin
   ArrangeInViewport(ABounds, GuiSize(ABounds.Width, ABounds.Height));
@@ -1157,11 +1164,9 @@ end;
 
 procedure TGuiControl.ArrangeInViewport(const ABounds: TGuiRect; const AClientSize: TGuiSize);
 var
-  I: Integer;
+  I, First: Integer;
   Child: TGuiControl;
   ClientRect: TGuiRect;
-  ChildBounds: TGuiRect;
-  DesiredSize: TGuiSize;
   DeltaWidth: TGuiFloat;
   DeltaHeight: TGuiFloat;
   procedure EnsureNonNegativeRect(var ARect: TGuiRect);
@@ -1172,26 +1177,12 @@ var
     if ARect.Height < 0 then
       ARect.Height:=0;
   end;
-begin
-  DeltaWidth:=0;
-  DeltaHeight:=0;
-  if FHasLastArrangeSize then
-  begin
-    DeltaWidth:=ABounds.Width - FLastArrangeWidth;
-    DeltaHeight:=ABounds.Height - FLastArrangeHeight;
-  end;
 
-  Bounds:=ABounds;
-  FLastArrangeWidth:=Bounds.Width;
-  FLastArrangeHeight:=Bounds.Height;
-  FHasLastArrangeSize:=True;
-  ClientRect:=GuiInflateRect(GuiRect(0, 0, AClientSize.Width, AClientSize.Height), Padding);
-
-  for I:=0 to FChildren.Count - 1 do
+  procedure ArrangeChild(Child: TGuiControl);
+  var
+    ChildBounds: TGuiRect;
+    DesiredSize: TGuiSize;
   begin
-    Child:=TGuiControl(FChildren[I]);
-    if NOT Child.Visible then
-      Continue;
     ChildBounds:=Child.Bounds;
     if Child.AutoSize AND (Child.Align IN [gaNone, gaTop, gaBottom]) then
     begin
@@ -1274,6 +1265,47 @@ begin
       ClientRect.Height:=0;
 
     Child.Arrange(ChildBounds);
+  end;
+
+begin
+  DeltaWidth:=0;
+  DeltaHeight:=0;
+  if FHasLastArrangeSize then
+  begin
+    DeltaWidth:=ABounds.Width - FLastArrangeWidth;
+    DeltaHeight:=ABounds.Height - FLastArrangeHeight;
+  end;
+
+  Bounds:=ABounds;
+  FLastArrangeWidth:=Bounds.Width;
+  FLastArrangeHeight:=Bounds.Height;
+  FHasLastArrangeSize:=True;
+  ClientRect:=GuiInflateRect(GuiRect(0, 0, AClientSize.Width, AClientSize.Height), Padding);
+
+  { Keep the sibling list intact for drawing, focus traversal and saved layouts.
+    Only a side dock or client can consume space needed by a later toolbar. }
+  I:=0;
+  while I < FChildren.Count do
+  begin
+    Child:=TGuiControl(FChildren[I]);
+    if Child.Visible AND (Child.Align IN [gaLeft, gaRight, gaClient]) then
+      Break;
+    if Child.Visible then
+      ArrangeChild(Child);
+    Inc(I);
+  end;
+  First:=I;
+  for I:=First to FChildren.Count - 1 do
+  begin
+    Child:=TGuiControl(FChildren[I]);
+    if Child.Visible AND (Child.Align = gaTop) AND Child.IsTopBar then
+      ArrangeChild(Child);
+  end;
+  for I:=First to FChildren.Count - 1 do
+  begin
+    Child:=TGuiControl(FChildren[I]);
+    if Child.Visible AND NOT ((Child.Align = gaTop) AND Child.IsTopBar) then
+      ArrangeChild(Child);
   end;
 
   FLayoutDirty:=False;

@@ -132,6 +132,8 @@ begin
     Check(Assigned(Tool) AND (Tool.Bounds.Width = 180) AND (Tool.WindowMode = gdwmEmbedded), 'a tool window docks at an edge');
     Tool:=TGuiToolWindow(GuiXmlTool(Form, gaTop));
     Check(Assigned(Tool) AND (Tool.Bounds.Height = 36), 'a tool window without a place stays at the top');
+    Check((Tool.Bounds.Left = 0) AND (Tool.Bounds.Width = 640) AND (GuiXmlTool(Form, gaLeft).Bounds.Top = 36),
+      'a toolbar loaded after a side dock spans the form');
   finally
     Form.Free;
   end;

@@ -46,6 +46,7 @@ type
   protected
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
+    function IsTopBar: Boolean; override;
     constructor Create; override;
   end;
 
@@ -207,6 +208,11 @@ begin
         ACanvas.FillRoundedRect(GripRect, 1, GuiMixColor(Style.BackgroundColor, Style.DisabledTextColor, 0.65));
       end;
   end;
+end;
+
+function TGuiToolBar.IsTopBar: Boolean;
+begin
+  Result:=Align = gaTop;
 end;
 
 constructor TGuiToolBar.Create;

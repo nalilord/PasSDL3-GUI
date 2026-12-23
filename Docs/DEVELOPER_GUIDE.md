@@ -1430,6 +1430,12 @@ the drag. With the grip or title bar focused, Space or Enter toggles between
 floating and the last allowed dock. Applications can call `FloatAt` with
 workspace-local coordinates, or `DockTo` with an allowed edge.
 
+Top-aligned toolbars and top-docked palettes with a grip span the padded
+workspace width. Side panels and their split tools start below the visible
+bars, regardless of docking or restore order. Hiding or floating a toolbar
+releases its row. To limit a toolbar to the center, put it inside the client
+panel.
+
 For a panel such as a mixer or event log, set `Palette.DockedTitleBar:=True`.
 The docked panel then uses its title as the drag handle and retains its
 close button. The button hides the panel and releases its workspace space.

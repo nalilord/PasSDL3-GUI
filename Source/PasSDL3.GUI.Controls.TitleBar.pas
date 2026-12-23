@@ -66,6 +66,7 @@ type
     procedure DoMouseDown(const AEvent: TGuiEvent); override;
     procedure DoMouseUp(const AEvent: TGuiEvent); override;
   public
+    function IsTopBar: Boolean; override;
     constructor Create; override;
     destructor Destroy; override;
     procedure Arrange(const ABounds: TGuiRect); override;
@@ -133,6 +134,11 @@ begin
   if FAppInitial = AValue then Exit;
   FAppInitial:=AValue;
   InvalidateLayout;
+end;
+
+function TGuiTitleBar.IsTopBar: Boolean;
+begin
+  Result:=Align = gaTop;
 end;
 
 constructor TGuiTitleBar.Create;

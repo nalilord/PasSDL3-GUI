@@ -93,6 +93,7 @@ type
     procedure ClosePopup; override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
+    function IsTopBar: Boolean; override;
     constructor Create; override;
     destructor Destroy; override;
     function AddItem(const ACaption: String): Integer;
@@ -1133,6 +1134,11 @@ begin
       ACanvas.PopClipRect;
     end;
   end;
+end;
+
+function TGuiMenuBar.IsTopBar: Boolean;
+begin
+  Result:=Align = gaTop;
 end;
 
 constructor TGuiMenuBar.Create;

@@ -201,6 +201,7 @@ type
     procedure SetDockThickness(AValue: TGuiFloat);
     procedure SetFloatingSize(const AValue: TGuiSize);
     function HostRect: TGuiRect;
+    function SideDockArea(AWorkspace: TGuiControl): TGuiRect;
     function EdgeRect(AWorkspace: TGuiControl; AEdge: TGuiAlign; AThickness: TGuiFloat): TGuiRect;
     function EdgeAt(const APoint: TGuiPoint): TGuiAlign;
     function GripRect: TGuiRect;
@@ -215,6 +216,7 @@ type
       const AFrameColor: TGuiColor); override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
+    function IsTopBar: Boolean; override;
     constructor Create; override;
     function HitTest(const APoint: TGuiPoint): TGuiControl; override;
     function GetWorkspaceDrag(out AStartAlign: TGuiAlign; out AStartBounds: TGuiRect; out AOffset: TGuiPoint): Boolean; override;
@@ -1098,6 +1100,11 @@ begin
   Result:=24;
 end;
 
+function TGuiToolWindow.IsTopBar: Boolean;
+begin
+  Result:=(Align = gaTop) AND NOT FDockedTitleBar;
+end;
+
 constructor TGuiToolWindow.Create;
 begin
   inherited;
@@ -1489,16 +1496,34 @@ begin
   Result:=GuiInflateRect(Parent.AbsoluteBounds, Parent.Padding);
 end;
 
-function TGuiToolWindow.EdgeRect(AWorkspace: TGuiControl; AEdge: TGuiAlign; AThickness: TGuiFloat): TGuiRect;
+function TGuiToolWindow.SideDockArea(AWorkspace: TGuiControl): TGuiRect;
+var
+  I: Integer;
+  Row: TGuiControl;
+  Size: TGuiFloat;
 begin
   Result:=GuiInflateRect(AWorkspace.AbsoluteBounds, AWorkspace.Padding);
+  for I:=0 to AWorkspace.ChildCount - 1 do
+  begin
+    Row:=AWorkspace.Children[I];
+    if (Row = Self) OR NOT Row.Visible OR NOT Row.IsTopBar then Continue;
+    Size:=Min(Result.Height, Max(0, Row.Bounds.Height + Row.Margin.Top + Row.Margin.Bottom));
+    Result.Top:=Result.Top + Size;
+    Result.Height:=Result.Height - Size;
+  end;
+end;
+
+function TGuiToolWindow.EdgeRect(AWorkspace: TGuiControl; AEdge: TGuiAlign; AThickness: TGuiFloat): TGuiRect;
+begin
   if AEdge IN [gaLeft, gaRight] then
   begin
+    Result:=SideDockArea(AWorkspace);
     AThickness:=Min(AThickness, Result.Width);
     if AEdge = gaRight then Result.Left:=Result.Left + Result.Width - AThickness;
     Result.Width:=AThickness;
   end else
   begin
+    Result:=GuiInflateRect(AWorkspace.AbsoluteBounds, AWorkspace.Padding);
     AThickness:=Min(AThickness, Result.Height);
     if AEdge = gaBottom then Result.Top:=Result.Top + Result.Height - AThickness;
     Result.Height:=AThickness;
@@ -1558,6 +1583,7 @@ begin
   R:=GuiInflateRect(AWorkspace.AbsoluteBounds, AWorkspace.Padding);
   if (gaTop IN FAllowedEdges) AND (APoint.Y < R.Top + 18) then Exit(gaTop);
   if (gaBottom IN FAllowedEdges) AND (APoint.Y >= R.Top + R.Height - 18) then Exit(gaBottom);
+  if APoint.Y < SideDockArea(AWorkspace).Top then Exit;
   if (gaLeft IN FAllowedEdges) AND (APoint.X < R.Left + 18) then Exit(gaLeft);
   if (gaRight IN FAllowedEdges) AND (APoint.X >= R.Left + R.Width - 18) then Exit(gaRight);
 end;

@@ -232,14 +232,15 @@ begin
   begin
     Node:=AParent.Children[I];
     Control:=AControlOf(Node);
-    if (Node = ATool) OR NOT Assigned(Control) then
+    if (Node = ATool) OR NOT Assigned(Control) OR NOT Control.Visible then
       Continue;
     R:=Control.AbsoluteBounds;
-    if IsBar(Node) then
+    if IsBar(Node) OR Control.IsTopBar then
     begin
-      Area.Height:=Area.Height - R.Height;
-      if SameText(Node['align'], 'top') then
-        Area.Top:=Area.Top + R.Height;
+      Size:=R.Height + Control.Margin.Top + Control.Margin.Bottom;
+      Area.Height:=Area.Height - Size;
+      if Control.Align = gaTop then
+        Area.Top:=Area.Top + Size;
     end;
     if NOT (Control IS TGuiToolWindow) OR NOT (Control.Align IN [gaLeft, gaRight]) OR NOT GuiRectContains(R, P) OR (R.Height < 128) then
       Continue;
@@ -269,6 +270,7 @@ begin
   Best:=EDGE_BAND;
   for Edge:=gaTop to gaRight do
   begin
+    if (Edge IN [gaLeft, gaRight]) AND (P.Y < Area.Top) then Continue;
     case Edge of
       gaTop: Gap:=P.Y - Area.Top;
       gaBottom: Gap:=Area.Top + Area.Height - P.Y;

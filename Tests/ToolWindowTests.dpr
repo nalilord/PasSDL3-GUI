@@ -29,6 +29,85 @@ begin
   if NOT Condition then raise Exception.Create(Msg);
 end;
 
+procedure TestToolbarPriority;
+var
+  Host, Client: TGuiPanel;
+  Top, Left, Right, Player, Mixer: TGuiToolWindow;
+  Bar: TGuiIconToolBar;
+  SideIndex: Integer;
+
+  function Dock(AEdge: TGuiAlign; ASize: Integer; ACaption: Boolean): TGuiToolWindow;
+  begin
+    Result:=TGuiToolWindow.Create;
+    Host.Add(Result);
+    Result.DockedTitleBar:=ACaption;
+    Result.DockThickness:=ASize;
+    Result.DockTo(AEdge);
+  end;
+
+  procedure Layout(AWidth: Integer);
+  begin
+    Host.Arrange(GuiRect(30, 20, AWidth, 600));
+  end;
+
+begin
+  Host:=TGuiPanel.Create;
+  try
+    Host.Padding:=GuiBox(4);
+    Client:=TGuiPanel.Create;
+    Client.Align:=gaClient;
+    Host.Add(Client);
+    Mixer:=Dock(gaBottom, 100, True);
+    Top:=Dock(gaTop, 50, False);
+    Top.AllowedEdges:=[gaTop, gaBottom];
+    Left:=Dock(gaLeft, 220, True);
+    Right:=Dock(gaRight, 160, True);
+    Player:=TGuiToolWindow.Create;
+    Host.Add(Player);
+    Player.AllowSplitDock:=True;
+    Player.FloatingSize:=GuiSize(230, 120);
+    Check(Player.DockSplit(Left, gaTop), 'Split the left column');
+    SideIndex:=Host.IndexOfChild(Left);
+    Layout(960);
+    Check((Top.Bounds.Left = 4) AND (Top.Bounds.Width = 952), 'Later side docks leave the top toolbar full width');
+    Check((Player.Bounds.Top = 54) AND (Left.Bounds.Top = 174) AND (Right.Bounds.Top = 54), 'Both columns and their splits start below the toolbar');
+    Check((Client.Bounds.Top = 54) AND (Client.Bounds.Width = 572) AND (Mixer.Bounds.Left = 224) AND
+      (Mixer.Bounds.Width = 572), 'Bottom panel retains its position between side docks');
+    Check(Host.IndexOfChild(Left) = SideIndex, 'Layout preserves saved child order');
+    Top.Visible:=False;
+    Layout(960);
+    Check((Player.Bounds.Top = 4) AND (Right.Bounds.Top = 4), 'Hidden toolbar releases the top edge');
+    Top.Visible:=True;
+    Top.DockThickness:=42;
+    Left.DockThickness:=240;
+    Layout(810);
+    Check((Top.Bounds.Width = 802) AND (Player.Bounds.Top = 46) AND (Client.Bounds.Left = 244), 'Resizing preserves the full toolbar span');
+    Top.FloatAt(GuiPoint(120, 90));
+    Layout(810);
+    Check((Player.Bounds.Top = 4) AND (Top.Bounds.Top = 90), 'Floating toolbar frees the row');
+    Top.DockTo(gaTop);
+    Left.DockTo(gaLeft);
+    Layout(810);
+    Check((Top.Bounds.Width = 802) AND (Player.Bounds.Top = 46), 'Redocking a column keeps the toolbar row');
+    Bar:=TGuiIconToolBar.Create;
+    Bar.Align:=gaTop;
+    Bar.Bounds:=GuiRect(0, 0, 0, 32);
+    Bar.Margin:=GuiBoxLTRB(2, 1, 2, 3);
+    Host.Add(Bar);
+    Layout(810);
+    Check((Bar.Bounds.Left = 6) AND (Bar.Bounds.Width = 798) AND (Bar.Bounds.Top = 47) AND
+      (Right.Bounds.Top = 82) AND (Client.Bounds.Top = 82), 'Direct toolbar reserves a second full row with margins');
+    Right.AllowedEdges:=[gaLeft, gaRight];
+    Check((Right.DockEdgeAt(Host, GuiPoint(834, 101)) = gaNone) AND (Right.DockEdgeAt(Host, GuiPoint(834, 102)) = gaRight),
+      'Side targets start below both toolbar rows including margins');
+    Bar.Visible:=False;
+    Layout(810);
+    Check(Right.DockEdgeAt(Host, GuiPoint(834, 101)) = gaRight, 'Hidden bar releases the side target');
+  finally
+    Host.Free;
+  end;
+end;
+
 procedure Run;
 var
   Ctx: TGuiContext;
@@ -318,6 +397,7 @@ begin
 end;
 
 begin
+  TestToolbarPriority;
   Run;
   WriteLn('PASS: icon toolbar overflow, grouped activation, floating window chrome and dock move/resize gestures');
 end.
