@@ -161,6 +161,26 @@ begin
   Check(Failed, 'a missing split host is reported');
 end;
 
+procedure TestInputOptions(ALoader: TGuiXmlLoader);
+var
+  Form: TGuiControl;
+  Combo: TGuiComboBox;
+begin
+  Form:=ALoader.LoadFromString('<gui><edit useDefaultPopup="false" caretBlink="false"/>' +
+    '<listbox items="A|-|B" separatorText="-" selectedIndex="2"/>' +
+    '<combobox items="A|-|B" separatorText="-" actionCaption="+ New"/>' +
+    '<dropdownbutton items="A|-|B" separatorText="-"/></gui>');
+  try
+    Check(NOT TGuiEdit(Form.Children[0]).UseDefaultPopup AND NOT TGuiEdit(Form.Children[0]).CaretBlink, 'XML edit options');
+    Check(TGuiListBox(Form.Children[1]).IsSeparator(1) AND (TGuiListBox(Form.Children[1]).SelectedIndex = 2), 'XML list divider');
+    Combo:=TGuiComboBox(Form.Children[2]);
+    Check(Combo.IsSeparator(1) AND (Combo.ActionCaption = '+ New'), 'XML combo divider and action');
+    Check(TGuiDropDownButton(Form.Children[3]).IsSeparator(1), 'XML dropdown divider');
+  finally
+    Form.Free;
+  end;
+end;
+
 procedure Run;
 var
   Loader: TGuiXmlLoader;
@@ -175,6 +195,7 @@ begin
     TestTitleBar(Loader);
     TestToolWindow(Loader);
     TestSplitTools(Loader);
+    TestInputOptions(Loader);
   finally
     Root.Free;
     Loader.Free;

@@ -9,6 +9,25 @@ program DocumentTests;
 uses
   SysUtils, Math, PasSDL3.GUI.Types, PasSDL3.GUI.Context, PasSDL3.GUI.Controls;
 
+type
+  TTimedEditor = class(TGuiCodeEditor)
+  private
+    FTime: UInt64;
+  public
+    function CaretTime: UInt64; override;
+    function ShowingCaret: Boolean;
+  end;
+
+function TTimedEditor.CaretTime: UInt64;
+begin
+  Result:=FTime;
+end;
+
+function TTimedEditor.ShowingCaret: Boolean;
+begin
+  Result:=CaretVisible;
+end;
+
 procedure Check(AValue: Boolean; const AMessage: String);
 begin
   if NOT AValue then raise Exception.Create(AMessage);
@@ -31,7 +50,7 @@ end;
 
 procedure Run;
 var C: TGuiContext;
-    Editor: TGuiCodeEditor;
+    Editor: TTimedEditor;
     Rich: TGuiRichText;
     P: TGuiPoint;
     S: String;
@@ -40,13 +59,25 @@ begin
   C:=TGuiContext.Create;
   try
     C.Resize(840, 620);
-    Editor:=TGuiCodeEditor.Create;
+    Editor:=TTimedEditor.Create;
     C.Root.Add(Editor);
     Rich:=TGuiRichText.Create;
     Rich.Bounds:=GuiRect(0, 372, 500, 210);
     C.Root.Add(Rich);
     C.UpdateLayout;
     C.SetFocus(Editor);
+    Check(Editor.ShowingCaret, 'Code caret starts visible');
+    Editor.FTime:=Editor.CaretBlinkInterval;
+    Check(NOT Editor.ShowingCaret, 'Code caret hides after a blink interval');
+    Editor.CaretBlink:=False;
+    Check(Editor.ShowingCaret, 'A steady caret is available');
+    Editor.CaretBlink:=True;
+    Editor.InsertText('abc');
+    Check(Editor.ShowingCaret, 'Typing restarts the visible phase');
+    Editor.FTime:=Editor.FTime + Editor.CaretBlinkInterval;
+    Check(NOT Editor.ShowingCaret, 'Caret resumes blinking');
+    Editor.SetSelection(0, 0);
+    Check(Editor.ShowingCaret, 'Moving the caret restarts the visible phase');
     S:='begin'#10'  if A then begin'#10'    WriteLn(''end'', 42); // end'#10'  end;'#10'end.';
     Editor.LoadText(S);
     Check((Editor.Lines.Count = 5) AND (Editor.Lines[4] = 'end.'), 'Silent document load synchronises memo lines');

@@ -101,6 +101,10 @@ begin
     Editor:=List.Editor;
     Check(List.Editing AND (List.EditingIndex = 17) AND Editor.Focused AND (Editor.SelectedText = 'Row 17') AND
       (List.ScrollY > 0) AND (Editor.Bounds.Left + Editor.Bounds.Width <= 188), 'F2 reveals and selects the entire caption clear of the scrollbar');
+    Send(Context, gekKeyDown, $40000065);
+    Check((Editor.ActiveChildPopup <> nil) AND List.Editing AND Editor.Focused, 'Inline menu preserves the live rename');
+    Send(Context, gekKeyDown, 27);
+    Check((Editor.ActiveChildPopup = nil) AND List.Editing AND Editor.HasSelection, 'Escape dismisses only the rename menu');
     Send(Context, gekTextInput, 0, 'New title');
     Check((List.Items[17] = 'Row 17') AND (Editor.Text = 'New title'), 'Typing replaces the selected text in a draft');
     Send(Context, gekKeyDown, 13);

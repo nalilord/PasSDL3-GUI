@@ -604,6 +604,7 @@ end;
 
 procedure TGuiDatePicker.PaintOverlay(ACanvas: TGuiCanvas);
 begin
+  inherited;
   if NOT FOpen then Exit;
   if ReadOnly OR NOT Enabled OR NOT Visible then
   begin
@@ -619,7 +620,7 @@ end;
 
 function TGuiDatePicker.HitTestOverlay(const APoint: TGuiPoint): TGuiControl;
 begin
-  Result:=nil;
+  Result:=inherited;
   if FOpen AND Enabled AND Visible AND NOT ReadOnly AND GuiRectContains(PopupRect, APoint) then Result:=Self;
 end;
 

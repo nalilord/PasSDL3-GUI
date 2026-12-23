@@ -245,6 +245,7 @@ begin
     Chat:=TGuiToolWindow.Create;
     Host.Add(Chat);
     Chat.DockedTitleBar:=True;
+    Check(Chat.DockResizable, 'Captioned panels default to resizable');
     Chat.DockThickness:=140;
     Chat.DockTo(gaLeft);
     Window.Visible:=True;
@@ -256,6 +257,24 @@ begin
     PointerEvent(gekMouseUp, 90, 50);
     Check((Window.SplitHost = Chat) AND (Window.Bounds.Top = 0) AND (Chat.Bounds.Top = 60) AND
       (Chat.Bounds.Height = 160) AND (Client.Bounds.Left = 140), 'Share the top of a side column');
+    PointerEvent(gekMouseMove, 85, 78);
+    Check((Ctx.MouseCursor = gmcSizeNS) AND NOT Window.FloatingResizable, 'Split has its own resize policy');
+    PointerEvent(gekMouseDown, 85, 78);
+    PointerEvent(gekMouseMove, 85, 140);
+    Check((Window.Bounds.Height = 100) AND (Chat.Bounds.Top = 100), 'Split respects the dock maximum');
+    Key(27);
+    PointerEvent(gekMouseUp, 85, 140);
+    Check(Window.Bounds.Height = 60, 'Escape restores split height');
+    PointerEvent(gekMouseDown, 158, 66);
+    PointerEvent(gekMouseMove, 174, 66);
+    Check((Ctx.CapturedControl = Chat) AND (Window.Bounds.Width = 156) AND
+      (Chat.Bounds.Width = 156), 'Outer divider resizes both panels alongside the split');
+    Key(27);
+    PointerEvent(gekMouseUp, 174, 66);
+    Window.DockResizable:=False;
+    PointerEvent(gekMouseMove, 85, 78);
+    Check(Ctx.MouseCursor <> gmcSizeNS, 'Explicit fixed split');
+    Window.DockResizable:=True;
     StartDrag;
     PointerEvent(gekMouseMove, 188, 120);
     Key(27);
@@ -279,6 +298,19 @@ begin
     StartDrag;
     PointerEvent(gekMouseUp, 262, 50);
     Check((Window.SplitHost = Chat) AND (Window.Bounds.Left = 192), 'Right column split');
+    PointerEvent(gekMouseDown, 214, 64);
+    PointerEvent(gekMouseUp, 202, 64);
+    Check((Window.Bounds.Width = 140) AND (Chat.Bounds.Width = 140), 'Split column resizes from its right dock');
+    Window.DockSplit(Chat, gaBottom);
+    Ctx.UpdateLayout;
+    R:=Window.AbsoluteBounds;
+    PointerEvent(gekMouseDown, R.Left + 40, R.Top + 2);
+    PointerEvent(gekMouseUp, R.Left + 40, R.Top - 18);
+    Check((Window.Bounds.Height = 80) AND (Chat.Bounds.Height = 140), 'Bottom slot grows upwards');
+    Window.DockResizable:=False;
+    Window.DockedTitleBar:=False;
+    Window.DockedTitleBar:=True;
+    Check(NOT Window.DockResizable, 'Changing the caption preserves an explicit fixed divider');
   finally
     Ctx.Free;
     Clicks.Free;

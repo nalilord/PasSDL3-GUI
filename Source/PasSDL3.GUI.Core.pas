@@ -17,6 +17,7 @@ uses
 type
   TGuiControl = class;
   TGuiPopupControl = class;
+  TGuiSeparatorTest = function(AIndex: Integer): Boolean of object;
 
   { A non-owning UI-thread reference. The control clears all registered
     references before detaching its subtree during destruction. }
@@ -252,12 +253,14 @@ type
     procedure PaintButtonFace(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
     procedure PaintField(ACanvas: TGuiCanvas; const ARect: TGuiRect; const AStates: TGuiControlVisualStates);
     procedure PaintPopupShadow(ACanvas: TGuiCanvas; const ARect: TGuiRect);
+    procedure PaintItemSeparator(ACanvas: TGuiCanvas; const ARect: TGuiRect);
     procedure PaintItemBackground(ACanvas: TGuiCanvas; const ARect: TGuiRect; ASelected: Boolean); virtual;
     procedure PaintScrollBar(ACanvas: TGuiCanvas; const ATrack, AThumb: TGuiRect;
       AOrientation: TGuiOrientation; ADragging: Boolean; AOverlay: Boolean = False);
     function FullWidthRowRect(const ARect: TGuiRect; AScrolls: Boolean = False): TGuiRect;
     function VerticalScrollTrack(const R: TGuiRect; AInset: TGuiFloat = 2): TGuiRect;
     function ScrollContentRect(AScrolls: Boolean; AReserveText: Boolean = False): TGuiRect;
+    procedure ArrangeInViewport(const ABounds: TGuiRect; const AClientSize: TGuiSize);
     procedure CompleteArrange;
   public
     { Owned by the control. }
@@ -339,6 +342,8 @@ type
     function HandleFocusNavigation(AReverse: Boolean): Boolean; virtual;
     procedure PrepareFocusNavigation(AReverse: Boolean); virtual;
     function ActivateWindow: Boolean; virtual;
+    function OpenDefaultPopup(const APoint: TGuiPoint): Boolean; virtual;
+    function ActiveChildPopup: TGuiPopupControl; virtual;
     function KeepCurrentFocusOnPointerDown: Boolean; virtual;
     function DefinesFocusScope: Boolean; virtual;
     procedure BeforePointerRelease(var AEvent: TGuiEvent); virtual;
@@ -371,6 +376,7 @@ type
     procedure PopupAt(const APoint: TGuiPoint); virtual;
   end;
 
+function GuiSelectableIndex(ATarget, ALast, ADirection: Integer; ASeparator: TGuiSeparatorTest): Integer;
 function GuiScrollThumbLength(AViewportLength, AContentLength, ATrackLength, AMinLength: TGuiFloat): TGuiFloat;
 function GuiScrollOffsetFromThumbDelta(ADelta, ATrackLength, AThumbLength, AMaxScroll: TGuiFloat): TGuiFloat;
 function GuiScrollTrackRect(const ABounds: TGuiRect; AOrientation: TGuiOrientation;
@@ -751,6 +757,40 @@ begin
   end;
 end;
 
+function GuiSelectableIndex(ATarget, ALast, ADirection: Integer; ASeparator: TGuiSeparatorTest): Integer;
+var I: Integer;
+begin
+  Result:=-1;
+  if ALast < 0 then Exit;
+  if ADirection < 0 then ADirection:=-1 else ADirection:=1;
+  ATarget:=EnsureRange(ATarget, 0, ALast);
+  I:=ATarget;
+  while (I >= 0) AND (I <= ALast) do
+  begin
+    if NOT ASeparator(I) then Exit(I);
+    Inc(I, ADirection);
+  end;
+  { At the end of a page, fall back to the last available item. }
+  I:=ATarget - ADirection;
+  while (I >= 0) AND (I <= ALast) do
+  begin
+    if NOT ASeparator(I) then Exit(I);
+    Dec(I, ADirection);
+  end;
+end;
+
+procedure TGuiControl.PaintItemSeparator(ACanvas: TGuiCanvas; const ARect: TGuiRect);
+var R: TGuiRect;
+begin
+  R:=GuiRect(ARect.Left + 10, Floor(ARect.Top + ARect.Height / 2), Max(0, ARect.Width - 20), 1);
+  ACanvas.FillRect(R, GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.22));
+  if Style.ClassicEdges then
+  begin
+    R.Top:=R.Top + 1;
+    ACanvas.FillRect(R, GuiColor(255, 255, 255));
+  end;
+end;
+
 procedure TGuiControl.PaintItemBackground(ACanvas: TGuiCanvas; const ARect: TGuiRect; ASelected: Boolean);
 var Rect: TGuiRect;
 begin
@@ -1111,6 +1151,11 @@ begin
 end;
 
 procedure TGuiControl.Arrange(const ABounds: TGuiRect);
+begin
+  ArrangeInViewport(ABounds, GuiSize(ABounds.Width, ABounds.Height));
+end;
+
+procedure TGuiControl.ArrangeInViewport(const ABounds: TGuiRect; const AClientSize: TGuiSize);
 var
   I: Integer;
   Child: TGuiControl;
@@ -1140,7 +1185,7 @@ begin
   FLastArrangeWidth:=Bounds.Width;
   FLastArrangeHeight:=Bounds.Height;
   FHasLastArrangeSize:=True;
-  ClientRect:=GuiInflateRect(GuiRect(0, 0, Bounds.Width, Bounds.Height), Padding);
+  ClientRect:=GuiInflateRect(GuiRect(0, 0, AClientSize.Width, AClientSize.Height), Padding);
 
   for I:=0 to FChildren.Count - 1 do
   begin
@@ -1649,6 +1694,16 @@ end;
 function TGuiControl.ActivateWindow: Boolean;
 begin
   Result:=False;
+end;
+
+function TGuiControl.OpenDefaultPopup(const APoint: TGuiPoint): Boolean;
+begin
+  Result:=False;
+end;
+
+function TGuiControl.ActiveChildPopup: TGuiPopupControl;
+begin
+  Result:=nil;
 end;
 
 function TGuiControl.KeepCurrentFocusOnPointerDown: Boolean;

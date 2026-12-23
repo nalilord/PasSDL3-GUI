@@ -53,7 +53,7 @@ For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 | --- | --- |
 | Buttons & states | Buttons, toggle, checkbox, radio exclusivity, four icon positions, link, enabled/disabled/hidden parent, mouse and keyboard activation, tooltip, hold-to-confirm delay buttons with checked/reset and disabled states, [rich tooltip and status strip](TestLab.Feedback.pas) |
 | Text & editing | Emoji picker, categories, favourites and recent picks, labels and alignment, value label, editable/read-only/password/length-limited edits, multiline memo, clipboard, undo/redo, Unicode sample, native IME |
-| Lists & selection | Drag reordering with insertion marker and optional connector, 20-item list/combo/dropdown, empty and single-item combo, tree branches, 100-row list view, standalone header, item template, radio group, scrollable checklist with checked/mixed/disabled rows, switch list with caption toggling and draggable indicators, wrapping hours/minutes wheels, nonwrapping quality wheel, empty and disabled wheels |
+| Lists & selection | Drag reordering with insertion marker and optional connector, grouped list/combo/dropdown with separators and combo footer action, empty and single-item combo, tree branches, 100-row list view, standalone header, item template, radio group, scrollable checklist with checked/mixed/disabled rows, switch list with caption toggling and draggable indicators, wrapping hours/minutes wheels, nonwrapping quality wheel, empty and disabled wheels |
 | Ranges & HUD | Both slider orientations, live/deferred/vertical/disabled/coincident two-thumb range sliders, both scrollbar orientations, live/deferred numeric spin editing, single-click/custom-repeat/wrapping variants and separate user-modification logs, zero range, segmented/ticked/threshold progress, reverse vertical progress, dial, animated scope, [plots, histogram and sparklines](TestLab.Plots.pas) |
 | Layout & scrolling | Nested docking, padding/margins, anchors, frame header/footer, stack/grid, horizontal and vertical scrolling, splitter, group box, transparent containers, base classes |
 | Tabs & menus | Standalone tabs, page control/pages and hidden-page focus, command menus with nested submenus, separators, checked/disabled items, grouped icon tools, overflow, [split workspaces and document tabs](TestLab.Docking.pas), workspace/desktop docking, command bar, separator, status bar |
@@ -73,7 +73,7 @@ For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 | Commands & tags | Shortcut capture, tag completion, path overflow and keyboard command search, [console and filtered logs](TestLab.Console.pas) |
 | File browser | Live directory tree, breadcrumb navigation, details and thumbnails |
 | Date, time & fonts | Calendar, date ranges, segmented time and live font preview |
-| Rich text & code | Selectable spans and images, links, Pascal syntax, indentation and folding |
+| Rich text & code | Selectable spans and images, links, Pascal syntax, indentation guides, folding, blinking caret and edit menu |
 | Keyframes | Multi-track diamonds, curve interpolation and timeline scrubbing |
 | Waveform & pan | Generated samples, selection, markers, zoom and stereo balance |
 | Colour & position | HSL wheel, XY pad and two independent gradient lanes |
@@ -202,13 +202,21 @@ In **Studio inspector**, click the **Clip colour** swatch or press F4 in its
 hex field. Drag in the colour square and adjust the Hue and Alpha strips.
 You can also type a hex value and press Enter.
 
+### Grouped lists and combo actions
+
+On **Lists & selection**, try clicking the divider in the first list, combo
+and dropdown. Arrow keys should skip that row. Scroll the combo and click
+**+ New item** in the footer. The new row should become the selection.
+
 ### Docking and tabs
 
 On Tabs & menus, narrow **Workspace width** to move commands into the overflow menu.
 With **Allow desktop floating** checked, drag the dotted grip past the workspace boundary
 to move **Editing tools** as a desktop window. Drag its title bar to another monitor
 or back onto a workspace edge. Clear the checkbox to keep the palette inside the
-workspace. **Restore tools** reopens it at the top.
+workspace. **Restore tools** reopens it at the top. Drag the bottom edge
+of the docked **Editing tools** bar to resize it. Press Escape mid-drag to
+restore its original height.
 
 Scroll to the [audio workspace](TestLab.Docking.pas). Click a cue to select its
 range. Switch between **Editing** and **Mixing** and type in **Review**. Drag
@@ -331,6 +339,9 @@ change the title font, size, bold and italic settings.
 Drag across the notes and copy the selection. The lighthouse has a text description.
 Click **Select the title cue** to jump to the script. Click an arrow in the gutter to
 fold a block. Tab indents, Shift+Tab outdents and Escape leaves the editor.
+Check that the current line follows the caret and the caret blinks when idle.
+Select some code and right-click or press Shift+F10. Try Copy, then reopen
+the menu and press Escape to return to the same selection.
 See [TestLab.Editors.pas](TestLab.Editors.pas) for both desktop examples.
 
 ### Keyframes
@@ -548,10 +559,10 @@ a subshell so the dummy driver stays local to the test.
 )
 ```
 
-A complete Win64 capture produces **555 BMP files**. Each of seven theme
-choices has 30 section images and 49 interaction states. Two additional
+A complete Win64 capture produces **569 BMP files**. Each of seven theme
+choices has 30 section images and 51 interaction states. Two additional
 images show the Windows 95 combo box. For example, `page-27-theme-2.bmp`
-shows the Studio LED matrix and `page-29-theme-2.bmp` shows vector animation. Look for `list-insert`, `scene-picker`, `gallery-search`,
+shows the Studio LED matrix and `page-29-theme-2.bmp` shows vector animation. Look for `combo-action`, `edit-menu`, `list-insert`, `scene-picker`, `gallery-search`,
 `custom-meters`, `chat-incoming` and `chat-outgoing` to inspect specific states.
 Keep a separate output directory for each run you want to compare.
 

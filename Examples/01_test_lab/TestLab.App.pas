@@ -47,6 +47,7 @@ type
     FRotationEdit: TGuiNumericEdit;
     FRotationSlider: TGuiSlider;
     FReorderList: TGuiListBox;
+    FActionCombo: TGuiComboBox;
     FPages: array[0..LAB_PAGE_COUNT - 1] of TGuiScrollBox;
     FManual: array[0..LAB_PAGE_COUNT - 1] of String;
     FNavigation: TGuiListBox;
@@ -133,6 +134,7 @@ type
     procedure CreateSceneAtlas;
     procedure Changed(Sender: TGuiControl);
     procedure SpinValueModified(Sender: TGuiControl);
+    procedure AddComboItem(Sender: TGuiControl);
     procedure ComboAccepted(Sender: TGuiControl);
     procedure ComboTextChanged(Sender: TGuiControl);
     procedure ItemChecked(Sender: TGuiControl; AIndex: Integer);
@@ -800,13 +802,22 @@ begin
   C:=TGuiComboBox(Place(TGuiComboBox, P, 'ComboBox / 20 items', 330, 104, 280, 36));
   C.OnSelect:=Changed;
   C.OnAccept:=ComboAccepted;
-  C.DropDownCount:=4;
+  C.DropDownCount:=6;
+  FActionCombo:=C;
+  C.ActionCaption:='+ New item';
+  C.OnAction:=AddComboItem;
   C.Hint:='Type a label prefix to search; repeated letters cycle matches. ' +
     'F4 opens/closes, Enter accepts a popup preview, Escape cancels. Search resets after one second.';
   D:=TGuiDropDownButton(Place(TGuiDropDownButton, P, 'Dropdown / 20 items', 660, 104, 280, 36));
   D.OnSelect:=Changed;
   for I:=0 to 19 do
   begin
+    if I = 3 then
+    begin
+      L.AddSeparator;
+      C.AddSeparator;
+      D.AddSeparator;
+    end;
     L.AddItem('List item ' + IntToStr(I));
     C.AddItem('Combo item ' + IntToStr(I));
     D.AddItem('Action ' + IntToStr(I));
@@ -1340,6 +1351,9 @@ begin
   DesktopTools.Checked:=True;
   DesktopTools.OnChange:=DesktopToolsChanged;
   FToolWindow.FloatingSize:=GuiSize(144, 60);
+  FToolWindow.DockResizable:=True;
+  FToolWindow.DockThickness:=42;
+  FToolWindow.MinDockThickness:=38;
   FToolWorkspace.Add(FToolWindow);
   FToolWindow.DockTo(gaTop);
   IconBar:=TGuiIconToolBar.Create;
@@ -1638,6 +1652,13 @@ end;
 procedure TTestLab.RangeMoved(Sender: TGuiControl; AThumb: TGuiRangeThumb);
 begin
   Log(Format('%s thumb %d preview=%.2f',[Sender.Name,Ord(AThumb),TGuiRangeSlider(Sender).PreviewValue[AThumb]]));
+end;
+
+procedure TTestLab.AddComboItem(Sender: TGuiControl);
+var Combo: TGuiComboBox;
+begin
+  Combo:=TGuiComboBox(Sender);
+  Combo.SelectedIndex:=Combo.AddItem('Combo item ' + IntToStr(Combo.Items.Count - 1));
 end;
 
 procedure TTestLab.ComboAccepted(Sender: TGuiControl);
@@ -3344,6 +3365,7 @@ var
     FPickers.Fonts.SelectFont('body', 32, True, False);
     Render;
   end;
+  procedure CaptureFrame(const AName: String); forward;
   procedure CheckDocuments;
   var R: TGuiRect;
       Input: TGuiEvent;
@@ -3368,6 +3390,18 @@ var
     ClickAt(R.Left + 6, R.Top + 8);
     Check(FDocs.Code.Focused AND (FDocs.Code.SelectedText = 'Title.Caption'), 'Activate link to source');
     R:=FDocs.Code.AbsoluteBounds;
+    Input:=Default(TGuiEvent);
+    Input.Button:=gmbRight;
+    Input.Kind:=gekMouseDown;
+    Input.Position:=GuiPoint(R.Left + 262, R.Top + 158);
+    FHost.Context.ProcessEvent(Input);
+    Check(FDocs.Code.Focused AND (FDocs.Code.ActiveChildPopup <> nil), 'Default menu keeps the code editor focused');
+    if CaptureDir <> '' then CaptureFrame(Format('edit-menu-theme-%d', [J]));
+    Input:=Default(TGuiEvent);
+    Input.Kind:=gekKeyDown;
+    Input.KeyCode:=27;
+    FHost.Context.ProcessEvent(Input);
+    Check(FDocs.Code.Focused AND FDocs.Code.HasSelection, 'Menu Escape keeps the source selection');
     ClickAt(R.Left + 48, R.Top + FDocs.Code.Padding.Top + 3.5 * FDocs.Code.LineHeight);
     Check(FDocs.Code.IsFolded(3) AND (FDocs.Code.VisualLineCount = 4), 'Fold Pascal source through gutter');
     FDocs.Code.ExpandAll;
@@ -4118,6 +4152,15 @@ var
     if CaptureDir <> '' then CaptureFrame(Format('list-insert-theme-%d', [J]));
     FHost.Context.CancelInput;
     Check(FReorderList.InsertIndex = -1, 'Cancelling the list drag clears its insert marker');
+    R:=FActionCombo.AbsoluteBounds;
+    ClickAt(R.Left + 20, R.Top + R.Height / 2);
+    Check(FActionCombo.DroppedDown AND FActionCombo.IsSeparator(3), 'Standard combo shows grouped items');
+    if CaptureDir <> '' then CaptureFrame(Format('combo-action-theme-%d', [J]));
+    R:=FActionCombo.PopupBounds;
+    ClickAt(R.Left + 30, R.Top + R.Height - 14);
+    Check((FActionCombo.Items.Count = 22) AND (FActionCombo.SelectedIndex = 21), 'Footer action adds and selects an item');
+    FActionCombo.SelectedIndex:=0;
+    FActionCombo.Items.Delete(21);
   end;
 begin
   SelfTest:=FindCmdLineSwitch('self-test') OR FindCmdLineSwitch('smoke-test');

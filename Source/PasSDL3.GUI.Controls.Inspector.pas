@@ -21,6 +21,8 @@ type
     procedure SetLabelWidth(AValue: TGuiFloat);
     procedure SetRowHeight(AValue: TGuiFloat);
     function FindRow(const AKey: String): TGuiControl;
+  protected
+    procedure PrepareViewport(AWidth: TGuiFloat); override;
   public
     constructor Create; override;
     procedure Add(AControl: TGuiControl); override;
@@ -41,7 +43,6 @@ type
     procedure ResetProperty(const AKey: String);
     procedure BeginUpdate;
     procedure EndUpdate;
-    procedure Arrange(const ABounds: TGuiRect); override;
     procedure Paint(ACanvas: TGuiCanvas); override;
     property LabelWidth: TGuiFloat read FLabelWidth write SetLabelWidth;
     property RowHeight: TGuiFloat read FRowHeight write SetRowHeight;
@@ -394,15 +395,13 @@ begin
   Dec(FUpdates);
 end;
 
-procedure TGuiPropertyInspector.Arrange(const ABounds: TGuiRect);
+procedure TGuiPropertyInspector.PrepareViewport(AWidth: TGuiFloat);
 var
   I, J: Integer;
   Section: TGuiExpander;
   Body: TGuiControl;
-  Width, Y: TGuiFloat;
+  Y: TGuiFloat;
 begin
-  Width:=Max(0, ABounds.Width);
-  if NOT OverlayScrollBars then Width:=Max(0, Width - Max(8, Style.ScrollBarSize));
   for I:=0 to ChildCount - 1 do
   begin
     Section:=TGuiExpander(Children[I]);
@@ -412,12 +411,10 @@ begin
     for J:=0 to Body.ChildCount - 1 do
       if (Body.Children[J] IS TPropertyRow) AND Body.Children[J].Visible then
       begin
-        TPropertyRow(Body.Children[J]).Layout(Y, Width, FRowHeight, FLabelWidth);
+        TPropertyRow(Body.Children[J]).Layout(Y, AWidth, FRowHeight, FLabelWidth);
         Y:=Y + FRowHeight;
       end;
-    Section.Margin:=GuiBoxLTRB(0, 0, ABounds.Width - Width, 0);
   end;
-  inherited;
 end;
 
 procedure TGuiPropertyInspector.Paint(ACanvas: TGuiCanvas);

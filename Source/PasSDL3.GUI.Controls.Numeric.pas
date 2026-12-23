@@ -43,6 +43,7 @@ type
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
+    function OpenDefaultPopup(const APoint: TGuiPoint): Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     procedure DetachedFromContext; override;
     function SuppressReleaseClick: Boolean; override;
@@ -247,6 +248,12 @@ function TGuiNumericEdit.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor
 begin
   Result:=inherited MouseCursorAt(APoint);
   if Enabled AND NOT ReadOnly AND NOT Editing AND (Cursor = gmcAuto) then Result:=gmcSizeWE;
+end;
+
+function TGuiNumericEdit.OpenDefaultPopup(const APoint: TGuiPoint): Boolean;
+begin
+  if UseDefaultPopup AND NOT Editing AND NOT ReadOnly then BeginEditing;
+  Result:=inherited;
 end;
 
 procedure TGuiNumericEdit.HandleEvent(var AEvent: TGuiEvent);

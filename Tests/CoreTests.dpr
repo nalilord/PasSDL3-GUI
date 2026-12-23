@@ -4025,6 +4025,7 @@ begin
     P:=TGuiPropertyInspector.Create;
     C.Root.Add(P);
     P.Bounds:=GuiRect(0, 0, 300, 130);
+    P.OverlayScrollBars:=False;
     P.LabelWidth:=72;
     P.RowHeight:=28;
     P.OnChange:=Probe.Changed;
@@ -4039,6 +4040,7 @@ begin
     Check((Probe.Changes = 0) AND (P.FindEditor('Title') = Field) AND (P.FindEditor('absent') = nil), 'Inspector constructs typed rows silently');
     Check((Number.AbsoluteBounds.Left = Mode.AbsoluteBounds.Left) AND (Field.AbsoluteBounds.Top = Number.AbsoluteBounds.Top + 28) AND
       (P.MaxScrollY > 0), 'Inspector aligns labels across sections and scrolls overflowing rows');
+    Check((First.Bounds.Width = P.ViewportWidth) AND (P.MaxScrollX = 0), 'Inspector reserves only the active vertical gutter');
     C.SetFocus(Switch);
     Switch.FocusVisible:=True;
     C.Paint(Canvas);
@@ -4058,6 +4060,7 @@ begin
     First.Expanded:=False;
     C.UpdateLayout;
     Check((Second.AbsoluteBounds.Top = First.HeaderHeight) AND (P.MaxScrollY = 0), 'Collapsing a section updates the scroll range');
+    Check((Second.Bounds.Width = P.Bounds.Width) AND (P.MaxScrollX = 0), 'Inspector reclaims the gutter after collapse');
     First.Expanded:=True;
     P.BeginUpdate;
     P.BeginUpdate;
@@ -7152,6 +7155,103 @@ begin
   end;
 end;
 
+procedure TestItemSeparators;
+var
+  Context: TGuiContext;
+  Probe: TComboStateProbe;
+  List: TGuiCheckListBox;
+  Combo: TGuiComboBox;
+  Drop: TGuiDropDownButton;
+  R: TGuiRect;
+  procedure Key(ACode: Integer);
+  var E: TGuiEvent;
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=gekKeyDown;
+    E.KeyCode:=ACode;
+    Context.ProcessEvent(E);
+  end;
+  procedure Click(X, Y: TGuiFloat);
+  var E: TGuiEvent;
+  begin
+    E:=Default(TGuiEvent);
+    E.Kind:=gekMouseDown;
+    E.Button:=gmbLeft;
+    E.Position:=GuiPoint(X, Y);
+    Context.ProcessEvent(E);
+    E.Handled:=False;
+    E.Kind:=gekMouseUp;
+    Context.ProcessEvent(E);
+  end;
+begin
+  Context:=TGuiContext.Create;
+  Probe:=TComboStateProbe.Create;
+  try
+    Context.Resize(650, 400);
+    List:=TGuiCheckListBox.Create;
+    List.Bounds:=GuiRect(10, 10, 180, 240);
+    List.Editable:=True;
+    List.AddSeparator;
+    List.AddItem('-');
+    List.AddSeparator;
+    List.AddSeparator;
+    List.AddItem('Last');
+    List.AddSeparator;
+    Context.Root.Add(List);
+    Context.SetFocus(List);
+    Check((List.SelectedIndex = 1) AND NOT List.IsSeparator(1), 'Leading divider is skipped and literal dashes still work');
+    Key($40000051);
+    Check(List.SelectedIndex = 4, 'Down skips consecutive dividers');
+    Key($40000052);
+    Check(List.SelectedIndex = 1, 'Up skips consecutive dividers');
+    Key($4000004D);
+    Check(List.SelectedIndex = 4, 'End skips a trailing divider');
+    Click(38, 10 + List.Padding.Top + List.ItemHeight * 2.5);
+    Check((List.SelectedIndex = 4) AND NOT List.Checked[2] AND NOT List.BeginEdit(2), 'Divider cannot toggle, select or rename');
+    Combo:=TGuiComboBox.Create;
+    Context.Root.Add(Combo);
+    Combo.Bounds:=GuiRect(210, 10, 180, 32);
+    Combo.SeparatorText:='-';
+    Combo.AddItem('Alpha');
+    Combo.AddSeparator;
+    Combo.AddItem('Beta');
+    Combo.ActionCaption:='+ New item';
+    Combo.OnAction:=Probe.Accepted;
+    Context.SetFocus(Combo);
+    Key($40000051);
+    Check((Combo.SelectedIndex = 2) AND (Combo.FindPrefix('-') < 0), 'Closed combo skips dividers during navigation and search');
+    Key($4000003D);
+    R:=Combo.PopupBounds;
+    Click(R.Left + 40, R.Top + Combo.ItemHeight * 1.5);
+    Check(Combo.DroppedDown AND (Combo.SelectedIndex = 2), 'Clicking a divider keeps the popup open');
+    Key($40000052);
+    Check((Combo.HighlightedIndex = 0) AND (Combo.SelectedIndex = 2), 'Open combo preview skips dividers');
+    Key($4000004D);
+    Key(13);
+    Check((Probe.Accepts = 1) AND (Combo.SelectedIndex = 2), 'Plain combo footer runs without selecting a row');
+    Combo.Items.Clear;
+    Combo.DroppedDown:=True;
+    R:=Combo.PopupBounds;
+    Click(R.Left + 40, R.Top + R.Height / 2);
+    Check((Probe.Accepts = 2) AND (Combo.SelectedIndex = -1), 'An empty combo still offers its footer action');
+    Drop:=TGuiDropDownButton.Create;
+    Context.Root.Add(Drop);
+    Drop.Bounds:=GuiRect(410, 10, 180, 32);
+    Drop.AddItem('One');
+    Drop.AddSeparator;
+    Drop.AddItem('Two');
+    Click(445, 25);
+    Click(445, 42 + Drop.ItemHeight * 1.5);
+    Check(Drop.DroppedDown AND (Drop.SelectedIndex = 0), 'Dropdown button ignores separator clicks');
+    Key($40000051);
+    Key(13);
+    Check(NOT Drop.DroppedDown AND (Drop.SelectedIndex = 2), 'Keyboard dropdown navigation skips separator rows');
+  finally
+    Context.Free;
+    Probe.Free;
+  end;
+end;
+
 procedure TestComboKeyboard;
 var Context: TGuiContext;
 C: TGuiComboBox;
@@ -7918,6 +8018,13 @@ begin
     SetStyleScrollBarSize(Scroll, 16);
     Scroll.Paint(Canvas);
     Check((Canvas.FirstClip.Width = 84) AND (Canvas.FirstClip.Height = 84), 'Configured scrollbar size affects viewport geometry');
+    Child.Align:=gaTop;
+    Scroll.Arrange(Scroll.Bounds);
+    Check((Child.Bounds.Width = 84) AND (Scroll.MaxScrollX = 0) AND (Scroll.ViewportHeight = 100),
+      'An aligned row shrinks to the active gutter without adding a horizontal scrollbar');
+    Child.Bounds:=GuiRect(0, 0, 84, 40);
+    Scroll.Arrange(Scroll.Bounds);
+    Check((Child.Bounds.Width = 100) AND (Scroll.MaxScrollY = 0), 'Aligned row reclaims the hidden gutter');
     Bar:=TGuiScrollBar.Create;
     Bar.Bounds:=GuiRect(0, 120, 200, 20);
     Bar.Padding:=GuiBox(0);
@@ -8207,6 +8314,44 @@ begin
     Check(Context.FocusedControl = Edit, 'Escape dismisses context menu and restores focus');
     Popup.Free;
     Check(Edit.PopupMenu = nil, 'Removing menu clears non-owning popup references');
+    GuiRegisterClipboardProvider(SpinClipboardText, SpinClipboardWrite);
+    try
+      Edit.LoadText('17');
+      Edit.SetSelection(1, 2);
+      Mouse(gekMouseDown, 30, 150, gmbRight);
+      Mouse(gekMouseUp, 30, 150, gmbRight);
+      Popup:=TGuiPopupMenu(Edit.ActiveChildPopup);
+      Check(Assigned(Popup) AND Edit.Focused AND (Edit.SelectedText = '7'), 'Default edit menu keeps selection and focus');
+      Context.Paint(Canvas);
+      Mouse(gekMouseDown, 76, 252);
+      Mouse(gekMouseUp, 76, 252);
+      Check((Edit.Text = '1') AND Edit.CanUndo AND NOT Popup.PopupOpen AND Edit.Focused, 'Mouse cut is one undoable edit');
+      SendKey($40000043, [gemShift]);
+      Check(Popup.PopupOpen, 'Shift+F10 opens the edit menu');
+      SendKey(Ord('u'));
+      Check((Edit.Text = '17') AND Edit.CanRedo, 'Undo mnemonic restores a cut');
+      SendKey($40000065);
+      SendKey(Ord('v'), [gemCtrl]);
+      Check(Edit.Text = '167', 'Keyboard menu paste replaces restored selection');
+      Edit.ReadOnly:=True;
+      Edit.SelectAll;
+      Mouse(gekMouseDown, 30, 150, gmbRight);
+      Check(Popup.Menu[4].Enabled AND NOT Popup.Menu[3].Enabled AND NOT Popup.Menu[5].Enabled AND
+        NOT Popup.Menu[6].Enabled, 'Read-only menus allow copying without modification');
+      SendKey(27);
+      Check(Edit.Focused AND Edit.HasSelection AND NOT Popup.PopupOpen, 'Menu Escape preserves the selection');
+      Edit.ReadOnly:=False;
+      Edit.PasswordChar:='*';
+      Mouse(gekMouseDown, 30, 150, gmbRight);
+      Check(NOT Popup.Menu[3].Enabled AND NOT Popup.Menu[4].Enabled, 'Password menu prevents clipboard disclosure');
+      SendKey(27);
+      Edit.UseDefaultPopup:=False;
+      Mouse(gekMouseDown, 30, 150, gmbRight);
+      Mouse(gekMouseUp, 30, 150, gmbRight);
+      Check(NOT Popup.PopupOpen, 'An application can disable the default menu');
+    finally
+      GuiRegisterClipboardProvider(nil, nil);
+    end;
     Context.ShowModal(Dialog);
     Dialog.Activate;
     SendKey(Ord('s'), [gemCtrl]);
@@ -9501,6 +9646,22 @@ begin
   Canvas:=TTestCanvas.Create;
   try
     Chat.Bounds:=GuiRect(10, 10, 400, 300);
+    Chat.Padding:=GuiBox(2);
+    Chat.OverlayScrollBars:=False;
+    Chat.AddOutgoing('Short reply');
+    Chat.Paint(Canvas);
+    R:=Chat.MessageRect(0);
+    Check((R.Left + R.Width = 408) AND (Chat.MaxScrollY = 0), 'A short chat uses the full padded width');
+    Chat.Bounds:=GuiRect(10, 10, 400, 32);
+    Chat.Paint(Canvas);
+    R:=Chat.MessageRect(0);
+    Check((R.Left + R.Width < 408) AND (Chat.MaxScrollY > 0), 'Chat reserves the active gutter');
+    Chat.Bounds:=GuiRect(10, 10, 400, 300);
+    Chat.Paint(Canvas);
+    R:=Chat.MessageRect(0);
+    Check(R.Left + R.Width = 408, 'A taller chat releases the gutter');
+    Chat.Clear;
+    Chat.Padding:=GuiBoxLTRB(18, 12, 20, 12);
     GuiApplyTheme(Chat, GuiStudioTheme);
     Check(Chat.Selectable AND Chat.ShowSelection AND (Chat.SelectionColor.A = 0), 'Chat defaults to visible theme selection');
     Chat.AddNotice('Today');
@@ -9837,6 +9998,7 @@ begin
     TestComboState;
     TestComboLayout;
     TestImageCombo;
+    TestItemSeparators;
     TestComboKeyboard;
     TestComboEditing;
     TestComboCompletion;

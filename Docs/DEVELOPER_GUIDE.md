@@ -1436,18 +1436,24 @@ close button. The button hides the panel and releases its workspace space.
 Set `Visible:=True` to reopen it. Leave `DockedTitleBar` at its default
 of `False` for compact toolbars with a grip.
 
-Set `Palette.DockResizable:=True` to let users drag the inside edge of a
-docked panel. The drag updates `DockThickness` without changing the order
-of the panels or the floating size. Escape restores the original thickness.
-Set `MinDockThickness` and `MaxDockThickness` to limit the drag. The default
-minimum is 32 and a maximum of zero uses the workspace extent.
+Docked panels with a title bar and tools in a split dock are resizable by
+default. Compact toolbars with a grip keep a fixed thickness. Set
+`Palette.DockResizable:=True` or `False` to override either default.
+`FloatingResizable` controls floating windows independently.
+
+Drag the inside edge to change `DockThickness`. The order and floating size of
+the panels stay the same. Press Escape during a drag to restore the previous
+size. Use `MinDockThickness` and `MaxDockThickness` to limit the drag. The
+default minimum is 32 and a maximum of zero uses the workspace extent.
 
 Set `Palette.AllowSplitDock:=True` to let a small tool share a left or right
 column with a sibling that has a docked title bar. Drop the tool in the top
 or bottom band of the panel, or call `Palette.DockSplit(Panel, gaBottom)`.
-One tool can share a column. The panel reserves the width, and the tool takes
-its floating height. Hiding the tool releases its space. Both controls keep
-the workspace as their parent. Save the sibling identity and `SplitEdge`
+The column has a slot at each end. Drag the inside edge alongside any of
+the panels to resize the whole column. Drag a horizontal divider to change
+the corresponding tool's preferred height, which it also uses when floating.
+Hiding the tool releases its space. Both controls keep the workspace as
+their parent. Save the sibling identity and `SplitEdge`
 when `SplitHost` is assigned, since the secondary tool has `Align = gaNone`.
 Restore it after docking the host. A custom desktop peer should pass the
 result of `DockEdgeAt` to `DropDockTarget` on release.
@@ -2336,6 +2342,11 @@ a font named `mono` or set `FontName`. Use `LoadText` for a new document
 with a fresh undo history. `Text` and `Lines` always contain the source,
 including hidden lines.
 
+The active line has a tinted background. Indentation guides follow `IndentSize`
+and a folded block shows a compact ellipsis. Syntax colors adapt to light and
+dark backgrounds. Explicit `TokenColors` overrides take precedence. The editor
+shares the [text field](#text-fields) context menu and caret settings.
+
 - Click a line number to select a line, or its arrow to fold a block.
   `CanFold`, `IsFolded` and `ToggleFold` use zero-based lines. `ExpandAll`
   reveals every block. The editor rebuilds fold information on source edits.
@@ -2894,7 +2905,18 @@ alignment and wrapping alongside both editors.
 
 `TGuiEdit` supports selection, clipboard operations, password masking, read-only
 mode, Unicode character boundaries, and a bounded 128-state undo history.
-Ctrl+Z undoes; Ctrl+Y or Ctrl+Shift+Z redoes. Single-line edits strip line breaks.
+Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes. Single-line edits strip line breaks.
+
+Right-click, press Shift+F10 or use the keyboard Menu key to open the edit
+menu without losing the selection. It offers Undo, Redo, Cut, Copy, Paste,
+Delete and Select all. Password fields disable Cut and Copy. Read-only fields
+disable commands that change the text. An assigned `PopupMenu` on the control
+or an ancestor takes precedence. Set `UseDefaultPopup:=False` to opt out.
+
+These settings apply to `TGuiEdit` descendants, including memos, code editors,
+search fields, numeric edits, editable combos and inline caption editors.
+The caret blinks every 500 ms by default. Change `CaretBlinkInterval` in
+milliseconds or set `CaretBlink:=False` for a steady caret.
 
 `TGuiMemo` extends the editor with line breaks, multiline selection/editing,
 up/down and home/end navigation, and scrolling. `Text` and `Lines: TStringList`
@@ -2977,6 +2999,11 @@ only when the state changes.
 in **Buttons & states**.
 
 ### Scroll box input
+
+A scroll box lays out aligned children at full width first. With reserved
+scrollbars it reflows the children when overflow requires a visible bar.
+Overlay bars leave the viewport size unchanged. Short chat histories and
+inspector rows also use the available width when the scrollbar is hidden.
 
 `TGuiScrollBox.ScrollX` and `ScrollY` support both axes. Horizontal wheels and
 Shift+wheel scroll horizontally; horizontal scrollbars support dragging. Combo
@@ -3437,14 +3464,39 @@ and `OnAction` to add a pinned footer. The footer also works with an empty list.
 With the popup open, End highlights the footer, Enter activates it and Escape
 cancels. The action handler can add and select a new item after the popup closes.
 
+### Separators and combo actions
+
+Use `AddSeparator` in a `TGuiListBox`, `TGuiComboBox` or `TGuiDropDownButton`.
+This also works in image, check, switch and radio lists and image combos.
+Each separator occupies one normal row and retains an index in `Items`.
+Mouse and keyboard selection skip it. Use `IsSeparator(Index)` when iterating.
+
+```pascal
+Combo.AddItem('Local');
+Combo.AddSeparator;
+Combo.AddItem('Shared');
+Combo.ActionCaption:='+ New item';
+Combo.OnAction:=AddItem;
+```
+
+The footer button stays below the scrolling rows, even with an empty list.
+It closes the popup and calls `OnAction(Sender: TGuiControl)`. The handler
+can add and select an item. The button itself leaves the selection unchanged.
+Clear `ActionCaption` to hide the button.
+
+`SeparatorText` matches the entire item string. It starts empty, so a literal
+dash is an ordinary caption. The first `AddSeparator` uses `#31` if no marker
+has been set. To designate dashes as dividers in XML, use
+`items="Local|-|Shared" separatorText="-" actionCaption="+ New item"`.
+
 ### Combo box selection and navigation
 
 `TGuiComboBox.Items` supports direct and batched string-list changes. Selection
 follows its row through inserts, deletes, moves, exchanges and sorting, including
 duplicate captions; application `Items.Objects` are untouched. Deleting the selected
 row selects the next row at that position (or the last remaining row). Clearing
-items resets selection to -1 and closes the popup. First population selects row 0;
-an explicit -1 remains deselected when adding to a nonempty list. `Items.Assign`
+items resets selection to -1 and closes the popup. First population selects
+the first selectable row. An explicit -1 remains deselected when adding to a nonempty list. `Items.Assign`
 replaces rows and clamps the old index, without importing another list's selection.
 `OnSelect` reports changes to the selected index, row identity or selected caption;
 unchanged selection does not notify. Item changes cancel pending scrollbar gestures.

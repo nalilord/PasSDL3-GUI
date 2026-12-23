@@ -272,7 +272,7 @@ function TGuiContext.WantsMouse: Boolean;
 begin
   Result:=Assigned(FFileTarget) OR FDragging OR Assigned(FCapturedControl) OR (ModalInputRoot <> nil) OR
     (CanReceiveInput(FHoveredControl) AND NOT (FHoveredControl IS TGuiLayerControl)) OR
-    (CanReceiveInput(FFocusedControl) AND FFocusedControl.PopupOpen);
+    (CanReceiveInput(FFocusedControl) AND (FFocusedControl.PopupOpen OR (FFocusedControl.ActiveChildPopup <> nil)));
 end;
 
 function TGuiContext.WantsKeyboard: Boolean;
@@ -282,7 +282,7 @@ end;
 
 function TGuiContext.WantsTextInput: Boolean;
 begin
-  Result:=CanReceiveInput(FFocusedControl) AND FFocusedControl.WantsTextInput;
+  Result:=CanReceiveInput(FFocusedControl) AND (FFocusedControl.ActiveChildPopup = nil) AND FFocusedControl.WantsTextInput;
 end;
 
 function TGuiContext.MouseCursor: TGuiMouseCursor;
@@ -700,6 +700,7 @@ begin
 
   if Assigned(FFocusedControl) then
   begin
+    if FFocusedControl.ActiveChildPopup <> nil then FFocusedControl.ActiveChildPopup.ClosePopups(nil);
     FFocusedControl.Focused:=False;
     FFocusedControl.FocusVisible:=False;
     DispatchTo(FFocusedControl, Event);
@@ -1411,9 +1412,25 @@ var
   BubbleTarget: TGuiControl;
   AxisState: Integer;
   Modal: TGuiControl;
-  MenuOwner: TGuiControl;
+  Popup: TGuiPopupControl;
   DragData: TGuiDragData;
   PopupActive: Boolean;
+  function ShowContextMenu(const APoint: TGuiPoint): Boolean;
+  var Owner: TGuiControl;
+  begin
+    Result:=False;
+    if NOT CanReceiveInput(Target) then Exit;
+    Owner:=Target;
+    while Assigned(Owner) AND NOT Assigned(Owner.PopupMenu) do Owner:=Owner.Parent;
+    if Assigned(Owner) AND Owner.PopupMenu.HasContext(Self) then
+    begin
+      Owner.PopupMenu.PopupAt(APoint);
+      Result:=Owner.PopupMenu.PopupOpen;
+    end
+    else if CanFocusControl(Target) then Result:=Target.OpenDefaultPopup(APoint);
+    AEvent.Handled:=Result;
+  end;
+
   function DispatchAvailableMenuKey: Boolean;
   var Kind: TGuiLayerKind;
   begin
@@ -1480,20 +1497,7 @@ begin
           Break;
         WindowControl:=WindowControl.Parent;
       end;
-      if AEvent.Button = gmbRight then
-      begin
-        MenuOwner:=Target;
-        while Assigned(MenuOwner) AND NOT Assigned(MenuOwner.PopupMenu) do MenuOwner:=MenuOwner.Parent;
-        if Assigned(MenuOwner) AND MenuOwner.PopupMenu.HasContext(Self) then
-        begin
-          MenuOwner.PopupMenu.PopupAt(AEvent.Position);
-          if MenuOwner.PopupMenu.PopupOpen then
-          begin
-            AEvent.Handled:=True;
-            Exit;
-          end;
-        end;
-      end;
+      if (AEvent.Button = gmbRight) AND ShowContextMenu(AEvent.Position) then Exit;
       Modal:=ModalInputRoot;
       if Assigned(Modal) then
         Modal.ClosePopups(Target)
@@ -1554,6 +1558,20 @@ begin
     gekGamepadAxis: Target:=FFocusedControl;
 
     else Target:=FHoveredControl;
+  end;
+
+  if Assigned(Target) AND (AEvent.Kind IN [gekKeyDown, gekKeyUp, gekTextInput, gekTextEditing]) then
+  begin
+    Popup:=Target.ActiveChildPopup;
+    if Assigned(Popup) then
+    begin
+      if AEvent.Kind = gekKeyDown then DispatchTo(Popup, AEvent);
+      AEvent.Handled:=True;
+      Exit;
+    end;
+    if (AEvent.Kind = gekKeyDown) AND (((AEvent.KeyCode = $40000043) AND (AEvent.Modifiers = [gemShift])) OR
+      (AEvent.KeyCode = $40000065)) AND ShowContextMenu(GuiPoint(Target.AbsoluteBounds.Left + 8,
+      Target.AbsoluteBounds.Top + Min(28, Target.AbsoluteBounds.Height))) then Exit;
   end;
 
   if AEvent.Kind = gekKeyDown then

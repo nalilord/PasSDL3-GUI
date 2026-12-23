@@ -523,6 +523,7 @@ begin
     else if (AlignValue='none') OR (AlignValue='nosnap') then TGuiSlider(AControl).SnapMode:=gsmNoSnap
     else raise EArgumentException.Create('Invalid slider snap mode');
   end;
+  if AControl IS TGuiListBox then TGuiListBox(AControl).SeparatorText:=Attr(ANode, 'separatorText', '');
   if AControl IS TGuiCheckListBox then
   begin
     TGuiCheckListBox(AControl).Items.Text:=GuiXmlListText(Attr(ANode,'items',''));
@@ -843,6 +844,8 @@ begin
     if NOT (AControl IS TGuiSpinEdit) AND NOT (AControl IS TGuiComboBox) AND
       NOT (AControl IS TGuiColorPicker) AND NOT (AControl IS TGuiNumericEdit) AND NOT (AControl IS TGuiDatePicker) then
       TGuiEdit(AControl).Text:=CaptionValue;
+    TGuiEdit(AControl).UseDefaultPopup:=AttrBool(ANode, 'useDefaultPopup', True);
+    TGuiEdit(AControl).CaretBlink:=AttrBool(ANode, 'caretBlink', True);
     TGuiEdit(AControl).ReadOnly:=AttrBool(ANode, 'readOnly', TGuiEdit(AControl).ReadOnly);
     TGuiEdit(AControl).Placeholder:=Attr(ANode, 'placeholder', TGuiEdit(AControl).Placeholder);
   end;
@@ -1114,11 +1117,17 @@ begin
     if (DelayValue<=0) OR (DelayValue>High(Cardinal)) then raise EArgumentException.Create('Invalid spin repeat interval');
     TGuiSpinEdit(AControl).RepeatInterval:=Cardinal(DelayValue);
   end;
-  if AControl IS TGuiImageListBox then
+  if (AControl IS TGuiListBox) AND NOT (AControl IS TGuiCheckListBox) AND NOT (AControl IS TGuiRadioGroup) then
   begin
-    if ANode.HasAttribute('itemHeight') then TGuiImageListBox(AControl).ItemHeight:=StrToFloat(Attr(ANode, 'itemHeight', ''));
-    TGuiImageListBox(AControl).Items.Text:=GuiXmlListText(Attr(ANode, 'items', ''));
-    TGuiImageListBox(AControl).SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '-1'));
+    if ANode.HasAttribute('itemHeight') then TGuiListBox(AControl).ItemHeight:=StrToFloat(Attr(ANode, 'itemHeight', ''));
+    TGuiListBox(AControl).Items.Text:=GuiXmlListText(Attr(ANode, 'items', ''));
+    TGuiListBox(AControl).SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '-1'));
+  end;
+  if AControl IS TGuiDropDownButton then
+  begin
+    TGuiDropDownButton(AControl).SeparatorText:=Attr(ANode, 'separatorText', '');
+    TGuiDropDownButton(AControl).Items.Text:=GuiXmlListText(Attr(ANode, 'items', ''));
+    TGuiDropDownButton(AControl).SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '-1'));
   end;
   if AControl IS TGuiCaptionList then
     TGuiCaptionList(AControl).Editable:=AttrBool(ANode, 'editable', False);
@@ -1129,6 +1138,7 @@ begin
   end;
   if AControl IS TGuiComboBox then
   begin
+    TGuiComboBox(AControl).SeparatorText:=Attr(ANode, 'separatorText', '');
     TGuiComboBox(AControl).Items.Text:=GuiXmlListText(Attr(ANode,'items',''));
     if ANode.HasAttribute('itemHeight') then TGuiComboBox(AControl).ItemHeight:=StrToFloat(Attr(ANode, 'itemHeight', ''));
     if ANode.HasAttribute('dropDownWidth') then TGuiComboBox(AControl).DropDownWidth:=StrToFloat(Attr(ANode, 'dropDownWidth', ''));

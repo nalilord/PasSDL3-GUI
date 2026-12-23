@@ -42,6 +42,7 @@ type
   private
     FBubbles: array of TBubble;
     FCount, FMeasured, FSelected, FUnread: Integer;
+    FFullWidth, FViewHeight: TGuiFloat;
     FScroll, FContentHeight, FWidth, FLine, FMetaLine, FStartY, FStartScroll: TGuiFloat;
     FKey, FDetailFont, FEmojiFont, FSenderFont: String;
     FSenderLine: TGuiFloat;
@@ -230,7 +231,7 @@ end;
 
 function TGuiChatBox.GetMaxScroll: TGuiFloat;
 begin
-  Result:=Max(0, FContentHeight - Max(0, ScrollContentRect(True).Height));
+  Result:=Max(0, FContentHeight - Max(0, ScrollContentRect(False).Height));
 end;
 
 procedure TGuiChatBox.SetScroll(AValue: TGuiFloat);
@@ -253,14 +254,14 @@ end;
 
 function TGuiChatBox.Thumb: TGuiRect;
 begin
-  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(Track, Style.ClassicEdges), ScrollContentRect(True).Height, FContentHeight, FScroll);
+  Result:=GuiVerticalScrollThumbRect(GuiScrollLane(Track, Style.ClassicEdges), ScrollContentRect(False).Height, FContentHeight, FScroll);
 end;
 
 function TGuiChatBox.UnreadRect: TGuiRect;
 var V: TGuiRect;
     W: TGuiFloat;
 begin
-  V:=ScrollContentRect(True);
+  V:=ScrollContentRect(MaxScrollY > 0);
   W:=Min(V.Width, 112);
   Result:=GuiRect(V.Left + (V.Width - W) / 2, V.Top + V.Height - FLine - 16, W, FLine + 10);
 end;
@@ -390,6 +391,8 @@ begin
   finally
     ACanvas.FontName:=FontName;
   end;
+  { Defer scrolling and read receipts until the final width has been measured. }
+  if FWidth <> ScrollContentRect(MaxScrollY > 0).Width then Exit;
   if FRevealSelection then
   begin
     FScroll:=Min(MaxScrollY, FScroll);
@@ -403,7 +406,7 @@ function TGuiChatBox.MessageRect(AIndex: Integer): TGuiRect;
 var V: TGuiRect;
 begin
   if (AIndex < 0) OR (AIndex >= FMeasured) then Exit(GuiRect(0, 0, 0, 0));
-  V:=ScrollContentRect(True);
+  V:=ScrollContentRect(MaxScrollY > 0);
   Result:=FBubbles[AIndex].FRect;
   Result.Left:=Result.Left + V.Left;
   Result.Top:=Result.Top + V.Top - FScroll;
@@ -450,7 +453,7 @@ var I: Integer;
     R, V: TGuiRect;
 begin
   Result:=-1;
-  V:=ScrollContentRect(True);
+  V:=ScrollContentRect(MaxScrollY > 0);
   if (APoint.Y < V.Top) OR (APoint.Y >= V.Top + V.Height) OR NOT GuiRectContains(AbsoluteBounds, APoint) then Exit;
   if (MaxScrollY > 0) AND GuiRectContains(Track, APoint) then Exit;
   if (FUnread > 0) AND GuiRectContains(UnreadRect, APoint) then Exit;
@@ -476,7 +479,7 @@ begin
   FRevealSelection:=(FSelected >= FMeasured);
   if (FSelected < 0) OR FRevealSelection then Exit;
   R:=MessageRect(FSelected);
-  V:=ScrollContentRect(True);
+  V:=ScrollContentRect(MaxScrollY > 0);
   if R.Top < V.Top then SetScroll(FScroll + R.Top - V.Top)
   else if R.Top + R.Height > V.Top + V.Height then
     SetScroll(FScroll + R.Top + Min(R.Height, V.Height) - V.Top - V.Height);
@@ -559,7 +562,7 @@ var
   W, Y: TGuiFloat;
   C: TGuiColor;
 begin
-  V:=ScrollContentRect(True);
+  V:=ScrollContentRect(MaxScrollY > 0);
   W:=Min(72, Floor((V.Width - R.Width) / 2) - 12);
   if W <= 0 then Exit;
   Y:=Round(R.Top + R.Height / 2);
@@ -691,10 +694,20 @@ var
 begin
   ACanvas.DrawSurface(Style.Background, AbsoluteBounds, Style.CornerRadius);
   DrawControlBorder(ACanvas, AbsoluteBounds, Style.BorderColor);
-  V:=ScrollContentRect(True);
+  V:=ScrollContentRect(False);
   if (V.Width <= 0) OR (V.Height <= 0) then Exit;
   if FShowPattern then PaintPattern(ACanvas);
+  { Appending to a long conversation should only measure the new bubbles. }
+  if (FFullWidth = V.Width) AND (FViewHeight = V.Height) AND (FMeasured > 0) AND (MaxScrollY > 0) AND
+    (FWidth = ScrollContentRect(True).Width) then V:=ScrollContentRect(True)
+  else
+  begin
+    FFullWidth:=V.Width;
+    FViewHeight:=V.Height;
+  end;
   Layout(ACanvas, V);
+  V:=ScrollContentRect(MaxScrollY > 0);
+  if FWidth <> V.Width then Layout(ACanvas, V);
   ACanvas.PushClipRect(GuiRect(AbsoluteBounds.Left + 1, V.Top, AbsoluteBounds.Width - 2, V.Height));
   try
     if FCount = 0 then DrawControlText(ACanvas, Caption, V, Style.DisabledTextColor, ghtaCenter);
@@ -729,7 +742,7 @@ var P: TGuiPoint;
 begin
   if AEvent.Kind IN [gekCancel, gekBlur] then FDragging:=False;
   if NOT Enabled then Exit;
-  Page:=Max(1, ScrollContentRect(True).Height);
+  Page:=Max(1, ScrollContentRect(False).Height);
   P:=AEvent.Position;
   if (AEvent.Kind = gekMouseDown) AND (AEvent.Button = gmbLeft) then
   begin

@@ -90,9 +90,10 @@ type
     FCaretBlink: Boolean;
     FCaretBlinkInterval: Cardinal;
     FLastCaretBlinkTime: UInt64;
-    FCaretBlinkVisible: Boolean;
+    FUseDefaultPopup: Boolean;
     FOnChange: TGuiNotifyEvent;
     FOnSubmit: TGuiNotifyEvent;
+    function FindEditMenu: TGuiPopupControl;
     procedure MoveCaretFromPoint(const APoint: TGuiPoint; AExtend: Boolean);
     function TextAlignmentOffset: TGuiFloat;
     function AlignmentOffsetForWidth(AWidth: TGuiFloat): TGuiFloat;
@@ -125,6 +126,8 @@ type
     function PointToCaretIndex(const APoint: TGuiPoint): Integer; virtual;
     procedure DoSubmit;
   protected
+    function CaretTime: UInt64; virtual;
+    function CaretVisible: Boolean;
     function NormalizeText(const AText: String): String;
     function TextRect: TGuiRect; virtual;
     procedure InvalidateTextMetrics;
@@ -178,6 +181,9 @@ type
     property PasswordChar: Char read FPasswordChar write FPasswordChar;
     property MaxLength: Integer read FMaxLength write FMaxLength;
     property ReadOnly: Boolean read FReadOnly write SetReadOnly;
+    function ActiveChildPopup: TGuiPopupControl; override;
+    function OpenDefaultPopup(const APoint: TGuiPoint): Boolean; override;
+    property UseDefaultPopup: Boolean read FUseDefaultPopup write FUseDefaultPopup;
     property CaretBlink: Boolean read FCaretBlink write FCaretBlink;
     property CaretBlinkInterval: Cardinal read FCaretBlinkInterval write FCaretBlinkInterval;
     property OnChange: TGuiNotifyEvent read FOnChange write FOnChange;
@@ -231,6 +237,7 @@ type
     procedure SyncLinesFromText;
     procedure FilterRows(var ARows: TGuiTextRows); virtual;
     procedure InvalidateRows;
+    procedure PaintRowBackground(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; ACurrent: Boolean); virtual;
     procedure PaintRowText(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; const AColor: TGuiColor); virtual;
     procedure DoChange; override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
@@ -335,7 +342,140 @@ type
 
 implementation
 
-uses PasSDL3.GUI.Classic;
+uses PasSDL3.GUI.Classic, PasSDL3.GUI.Controls.Menus;
+
+type
+  TEditPopup = class(TGuiPopupMenu)
+  private
+    procedure EditCommand(Sender: TObject);
+  public
+    function KeepCurrentFocusOnPointerDown: Boolean; override;
+    procedure HandleEvent(var AEvent: TGuiEvent); override;
+    function DispatchShortcut(var AEvent: TGuiEvent): Boolean; override;
+    procedure Prepare(AEdit: TGuiEdit);
+  end;
+
+function TEditPopup.KeepCurrentFocusOnPointerDown: Boolean;
+begin
+  Result:=True;
+end;
+
+procedure TEditPopup.EditCommand(Sender: TObject);
+var
+  E: TGuiEvent;
+  Item: TGuiMenuItem;
+begin
+  if NOT (Parent IS TGuiEdit) then Exit;
+  Item:=TGuiMenuItem(Sender);
+  E:=Default(TGuiEvent);
+  E.Kind:=gekKeyDown;
+  E.KeyCode:=Item.ShortcutKey;
+  E.Modifiers:=Item.ShortcutModifiers;
+  Parent.DispatchEvent(E);
+end;
+
+procedure TEditPopup.HandleEvent(var AEvent: TGuiEvent);
+begin
+  if (AEvent.Kind = gekKeyDown) AND PopupOpen then
+  begin
+    if (AEvent.Modifiers = [gemCtrl]) AND inherited DispatchShortcut(AEvent) then Exit;
+    if (AEvent.Modifiers = []) AND (AEvent.KeyCode = 127) then
+    begin
+      AEvent.Handled:=True;
+      if TGuiEdit(Parent).HasSelection AND NOT TGuiEdit(Parent).ReadOnly then
+      begin
+        ClosePopup;
+        AEvent.Handled:=False;
+        Parent.DispatchEvent(AEvent);
+      end;
+      Exit;
+    end;
+  end;
+  inherited;
+end;
+
+function TEditPopup.DispatchShortcut(var AEvent: TGuiEvent): Boolean;
+begin
+  { These accelerators are local to the open menu. }
+  Result:=False;
+end;
+
+function TGuiEdit.ActiveChildPopup: TGuiPopupControl;
+begin
+  Result:=FindEditMenu;
+  if Assigned(Result) AND NOT Result.PopupOpen then Result:=nil;
+end;
+
+function TGuiEdit.FindEditMenu: TGuiPopupControl;
+var I: Integer;
+begin
+  for I:=0 to ChildCount - 1 do
+    if Children[I] IS TEditPopup then Exit(TGuiPopupControl(Children[I]));
+  Result:=nil;
+end;
+
+procedure TEditPopup.Prepare(AEdit: TGuiEdit);
+var CanCopy: Boolean;
+  procedure Command(const ACaption: String; AKey: Integer; AEnabled: Boolean);
+  var Item: TGuiMenuItem;
+  begin
+    Item:=Menu.Add(ACaption, EditCommand);
+    Item.ShortcutKey:=AKey;
+    if AKey <> 127 then Item.ShortcutModifiers:=[gemCtrl];
+    Item.Enabled:=AEnabled;
+  end;
+begin
+  Style:=AEdit.Style;
+  ClearItems;
+  CanCopy:=AEdit.HasSelection AND (AEdit.PasswordChar = #0);
+  Command('&Undo', Ord('z'), AEdit.CanUndo);
+  Command('&Redo', Ord('y'), AEdit.CanRedo);
+  Menu.AddSeparator;
+  Command('Cu&t', Ord('x'), CanCopy AND NOT AEdit.ReadOnly);
+  Command('&Copy', Ord('c'), CanCopy);
+  Command('&Paste', Ord('v'), NOT AEdit.ReadOnly AND (GuiClipboardGetText <> ''));
+  Command('&Delete', 127, AEdit.HasSelection AND NOT AEdit.ReadOnly);
+  Menu.AddSeparator;
+  Command('Select &all', Ord('a'), AEdit.Text <> '');
+end;
+
+function TGuiEdit.OpenDefaultPopup(const APoint: TGuiPoint): Boolean;
+var
+  Popup: TEditPopup;
+  Guard: TControlGuard;
+begin
+  Result:=False;
+  if NOT FUseDefaultPopup OR NOT Assigned(Context) then Exit;
+  BeginGuard(Guard);
+  try
+    if NOT Context.SetFocus(Self) OR NOT Guard.Alive OR NOT Focused then Exit;
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
+  CancelComposition;
+  Popup:=TEditPopup(FindEditMenu);
+  if Popup = nil then
+  begin
+    Popup:=TEditPopup.Create;
+    Add(Popup);
+  end;
+  Popup.Prepare(Self);
+  Popup.PopupAt(APoint);
+  Result:=Popup.PopupOpen;
+end;
+
+function TGuiEdit.CaretTime: UInt64;
+begin
+  Result:=TThread.GetTickCount64;
+end;
+
+function TGuiEdit.CaretVisible: Boolean;
+var Tick: UInt64;
+begin
+  if NOT FCaretBlink OR (FCaretBlinkInterval = 0) OR (FComposition <> '') then Exit(True);
+  Tick:=CaretTime;
+  Result:=(Tick <= FLastCaretBlinkTime) OR (((Tick - FLastCaretBlinkTime) DIV FCaretBlinkInterval) MOD 2 = 0);
+end;
 
 function GuiEditIsWordChar(AChar: Char): Boolean;
 begin
@@ -465,10 +605,10 @@ begin
   FSelectionStart:=0;
   FSelectionEnd:=0;
   FReadOnly:=False;
+  FUseDefaultPopup:=True;
   FCaretBlink:=True;
   FCaretBlinkInterval:=500;
-  FLastCaretBlinkTime:=TThread.GetTickCount64;
-  FCaretBlinkVisible:=True;
+  FLastCaretBlinkTime:=CaretTime;
   BackgroundColor:=GuiColor(31, 37, 46);
   BorderColor:=GuiColor(78, 92, 112);
   TextColor:=GuiColor(232, 238, 247);
@@ -504,8 +644,6 @@ begin
   ClearSelection;
   InvalidateTextMetrics;
   InvalidateLayout;
-  FLastCaretBlinkTime:=TThread.GetTickCount64;
-  FCaretBlinkVisible:=True;
   DoChange;
 end;
 
@@ -639,6 +777,7 @@ begin
   if AValue > Length(FText) then
     AValue:=Length(FText);
 
+  FLastCaretBlinkTime:=CaretTime;
   FCaretIndex:=FGraphemes.Boundary(FText, AValue);
 end;
 
@@ -1192,7 +1331,6 @@ var
   SelectionLeft: TGuiFloat;
   SelectionRight: TGuiFloat;
   States: TGuiControlVisualStates;
-  NowTime: UInt64;
   CompositionLeft,CompositionRight: TGuiFloat;
   PaintCaretX: TGuiFloat;
 begin
@@ -1274,23 +1412,12 @@ begin
 
     if Focused AND Enabled then
     begin
-      if FCaretBlink then
-      begin
-        NowTime:=TThread.GetTickCount64;
-        if NowTime - FLastCaretBlinkTime >= FCaretBlinkInterval then
-        begin
-          FCaretBlinkVisible:=NOT FCaretBlinkVisible;
-          FLastCaretBlinkTime:=NowTime;
-        end;
-      end else
-        FCaretBlinkVisible:=True;
-
       CaretLeft:=InnerRect.Left + PaintCaretX - FTextOffsetX;
 
       if CaretLeft > InnerRect.Left + InnerRect.Width - 1 then
         CaretLeft:=InnerRect.Left + InnerRect.Width - 1;
 
-      if FCaretBlinkVisible then
+      if CaretVisible then
       begin
         CaretHeight:=Max(0, Min(InnerRect.Height - 2, ACanvas.MeasureText('M').Height));
         ACanvas.FillRect(GuiRect(CaretLeft, InnerRect.Top + (InnerRect.Height - CaretHeight) / 2,
@@ -1330,6 +1457,7 @@ begin
   if AEvent.Kind IN [gekKeyDown, gekTextInput] then SaveUndoSelection;
 
   case AEvent.Kind of
+    gekFocus: FLastCaretBlinkTime:=CaretTime;
     gekBlur, gekCancel: CancelComposition;
     gekTextEditing:
     begin
@@ -1338,8 +1466,7 @@ begin
     end;
     gekMouseDown:
     begin
-      FLastCaretBlinkTime:=TThread.GetTickCount64;
-      FCaretBlinkVisible:=True;
+      FLastCaretBlinkTime:=CaretTime;
       if AEvent.Button <> gmbLeft then Exit;
       if gemShift IN AEvent.Modifiers then MoveCaretFromPoint(AEvent.Position,True)
       else
@@ -1747,7 +1874,7 @@ begin
       Underline(CompositionInsertionStart+CompositionCursor,
         CompositionInsertionStart+CompositionCursor+CompositionSelectionLength,2);
     end;
-    if Focused AND Enabled then ACanvas.FillRect(CaretRect,Style.TextColor);
+    if Focused AND Enabled AND CaretVisible then ACanvas.FillRect(CaretRect,Style.TextColor);
   finally
     ACanvas.PopClipRect;
   end;
@@ -1919,6 +2046,10 @@ begin
   Result:=GuiScrollOffsetFromThumbDelta(ADeltaY, TrackHeight, ThumbRect.Height, MaxScrollY);
 end;
 
+procedure TGuiMemo.PaintRowBackground(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; ACurrent: Boolean);
+begin
+end;
+
 procedure TGuiMemo.PaintRowText(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; const AColor: TGuiColor);
 begin
   DrawControlText(ACanvas, Copy(FText, ARow.StartIndex + 1, ARow.TextLength), ARect, AColor);
@@ -1966,6 +2097,7 @@ begin
     begin
       LineRect:=GuiRect(Rect.Left - FTextOffsetX, Rect.Top + I * Height - FScrollY, Rect.Width + FTextOffsetX, Height);
       if (LineRect.Top + Height < Rect.Top) OR (LineRect.Top > Rect.Top + Rect.Height) then Continue;
+      PaintRowBackground(ACanvas, FVisualRows[I], LineRect, I = Row);
       StartIndex:=FVisualRows[I].StartIndex;
       StopIndex:=StartIndex + FVisualRows[I].TextLength;
       HighlightRect:=GuiRect(0, 0, 0, 0);
@@ -1990,7 +2122,7 @@ begin
         end;
       end;
     end;
-    if Focused AND Enabled then
+    if Focused AND Enabled AND CaretVisible then
     begin
       LeftValue:=Rect.Left + VisualRowX(Row, FCaretIndex) - FTextOffsetX;
       ACanvas.FillRect(GuiRect(LeftValue, Rect.Top + Row * Height - FScrollY, 1, Height), Style.TextColor);
@@ -2659,6 +2791,7 @@ end;
 
 procedure TGuiEdit.DetachedFromContext;
 begin
+  if ActiveChildPopup <> nil then ActiveChildPopup.ClosePopups(nil);
   CancelComposition;
 end;
 

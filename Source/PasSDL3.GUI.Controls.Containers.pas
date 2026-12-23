@@ -117,6 +117,7 @@ type
     function ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
     procedure RecalculateContentHeight;
   protected
+    procedure PrepareViewport(AWidth: TGuiFloat); virtual;
     procedure SetOverlayScrollBars(AValue: Boolean); override;
     function GetChildPaintOffset: TGuiPoint; override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
@@ -883,10 +884,35 @@ begin
   RecalculateContentHeight;
 end;
 
-procedure TGuiScrollBox.Arrange(const ABounds: TGuiRect);
+procedure TGuiScrollBox.PrepareViewport(AWidth: TGuiFloat);
 begin
-  inherited Arrange(ABounds);
-  RecalculateContentHeight;
+end;
+
+procedure TGuiScrollBox.Arrange(const ABounds: TGuiRect);
+var
+  View: TGuiSize;
+  Pass: Integer;
+  function HasAlignedChildren: Boolean;
+  var I: Integer;
+  begin
+    for I:=0 to ChildCount - 1 do
+      if Children[I].Visible AND (Children[I].Align <> gaNone) then Exit(True);
+    Result:=False;
+  end;
+begin
+  View:=GuiSize(ABounds.Width, ABounds.Height);
+  { Measure with no gutters. Only fixed content should force the opposite bar.
+    Reflow aligned children first on the overflowing axis, then on both if needed. }
+  for Pass:=0 to 2 do
+  begin
+    PrepareViewport(Max(0, View.Width - Padding.Left - Padding.Right));
+    ArrangeInViewport(ABounds, View);
+    RecalculateContentHeight;
+    if OverlayScrollBars OR ((FViewportWidth = View.Width) AND (FViewportHeight = View.Height)) OR NOT HasAlignedChildren then Break;
+    if (FContentHeight > View.Height) AND (View.Width > FViewportWidth) then View.Width:=FViewportWidth
+    else if (FContentWidth > View.Width) AND (View.Height > FViewportHeight) then View.Height:=FViewportHeight
+    else Break;
+  end;
 end;
 
 procedure TGuiScrollBox.Paint(ACanvas: TGuiCanvas);

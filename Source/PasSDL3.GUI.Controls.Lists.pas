@@ -51,6 +51,7 @@ type
     FItems: TStringList;
     FSelectedIndex: Integer;
     FPaintingSelected: Boolean;
+    FSeparatorText: String;
     FSelectionRevealPending, FEllipsis: Boolean;
     FItemHeight: TGuiFloat;
     FScrollY, FDragStartY, FDragStartScrollY: TGuiFloat;
@@ -77,6 +78,7 @@ type
     function GetScrollBarRect: TGuiRect;
     function GetScrollThumbRect: TGuiRect;
     procedure EnsureSelectionVisible;
+    procedure SetSeparatorText(const AValue: String);
     procedure SetSelectedIndex(AValue: Integer);
   protected
     FOnSelect: TGuiNotifyEvent;
@@ -101,6 +103,9 @@ type
     constructor Create; override;
     destructor Destroy; override;
     function AddItem(const AText: String): Integer;
+    function AddSeparator: Integer;
+    function IsSeparator(AIndex: Integer): Boolean;
+    property SeparatorText: String read FSeparatorText write SetSeparatorText;
     procedure Arrange(const ABounds: TGuiRect); override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     procedure SetVirtualRows(ACount: Integer; ARead: TGuiReadItemEvent);
@@ -591,6 +596,7 @@ type
     FDropDownCount,FPopupRowCount: Integer;
     FDropDownWidth: TGuiFloat;
     FActionCaption: String;
+    FSeparatorPressed: Boolean;
     FOnAction: TGuiNotifyEvent;
     FPopupLayout: TGuiRect;
     FHasPopupLayout: Boolean;
@@ -625,6 +631,8 @@ type
     FHoveredIndex: Integer;
     FItemHeight: TGuiFloat;
     FOnSelect: TGuiNotifyEvent;
+    FSeparatorText: String;
+    procedure SetSeparatorText(const AValue: String);
     procedure SetSelectedIndex(AValue: Integer);
     function PopupHighlight: Integer;
     function ArrowWidth: TGuiFloat;
@@ -646,6 +654,9 @@ type
     constructor Create; override;
     destructor Destroy; override;
     function AddItem(const AText: String): Integer;
+    function AddSeparator: Integer;
+    function IsSeparator(AIndex: Integer): Boolean;
+    property SeparatorText: String read FSeparatorText write SetSeparatorText;
     procedure AcceptSelection;
     procedure AcceptText;
     procedure CancelEdit;
@@ -659,6 +670,8 @@ type
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
     function WantsTextInput: Boolean; override;
     function PopupOpen: Boolean; override;
+    function OpenDefaultPopup(const APoint: TGuiPoint): Boolean; override;
+    function SuppressReleaseClick: Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
     function HitTest(const APoint: TGuiPoint): TGuiControl; override;
     function HitTestOverlay(const APoint: TGuiPoint): TGuiControl; override;
@@ -778,7 +791,7 @@ end;
 
 function TGuiListBox.CanEditCaption(AIndex: Integer): Boolean;
 begin
-  Result:=NOT Assigned(FReadItem) AND NOT Items.Sorted AND (AIndex >= 0) AND (AIndex < Items.Count);
+  Result:=NOT Assigned(FReadItem) AND NOT Items.Sorted AND (AIndex >= 0) AND (AIndex < Items.Count) AND NOT IsSeparator(AIndex);
 end;
 
 procedure TGuiListBox.RevealCaption(AIndex: Integer);
@@ -816,6 +829,7 @@ end;
 
 function TGuiListBox.SelectionKey(AIndex: Integer): String;
 begin
+  if IsSeparator(AIndex) then Exit('');
   if Assigned(FOnItemKey) then Result:=FOnItemKey(Self, AIndex)
   else if Assigned(FReadItem) then Result:=FReadItem(Self, AIndex).Key
   else Result:=FItems[AIndex];
@@ -855,7 +869,7 @@ end;
 
 function TGuiListBox.IsSelected(AIndex: Integer): Boolean;
 begin
-  Result:=(AIndex >= 0) AND (AIndex < ItemCount) AND FSelectionLink.Selected(AIndex, AIndex = FSelectedIndex);
+  Result:=(AIndex >= 0) AND (AIndex < ItemCount) AND NOT IsSeparator(AIndex) AND FSelectionLink.Selected(AIndex, AIndex = FSelectedIndex);
 end;
 
 constructor TGuiListBox.Create;
@@ -907,12 +921,30 @@ begin
   FListEventGuard:=AGuard.Previous;
 end;
 
+function TGuiListBox.IsSeparator(AIndex: Integer): Boolean;
+begin
+  Result:=(FSeparatorText <> '') AND (AIndex >= 0) AND (AIndex < ItemCount) AND (ItemText[AIndex] = FSeparatorText);
+end;
+
+procedure TGuiListBox.SetSeparatorText(const AValue: String);
+begin
+  if FSeparatorText = AValue then Exit;
+  FSeparatorText:=AValue;
+  ItemsChanged(Self);
+end;
+
+function TGuiListBox.AddSeparator: Integer;
+begin
+  if FSeparatorText = '' then FSeparatorText:=#31;
+  Result:=FItems.Add(FSeparatorText);
+end;
+
 function TGuiListBox.AddItem(const AText: String): Integer;
 begin
   Result:=FItems.Add(AText);
 
   if FSelectedIndex < 0 then
-    FSelectedIndex:=0;
+    FSelectedIndex:=GuiSelectableIndex(0, ItemCount - 1, 1, IsSeparator);
 
   InvalidateLayout;
 end;
@@ -925,6 +957,7 @@ begin
   if AValue >= ItemCount then
     AValue:=ItemCount - 1;
 
+  if IsSeparator(AValue) then Exit;
   if FSelectedIndex = AValue then
   begin
     EnsureSelectionVisible;
@@ -960,6 +993,7 @@ begin
   FSelectionLink.Cancel;
   CancelRowDrag;
   if FSelectedIndex >= ItemCount then FSelectedIndex:=ItemCount - 1;
+  if IsSeparator(FSelectedIndex) then FSelectedIndex:=GuiSelectableIndex(FSelectedIndex, ItemCount - 1, 1, IsSeparator);
   SetScrollY(FScrollY);
   InvalidateLayout;
 end;
@@ -1024,8 +1058,7 @@ begin
 
   Result:=Trunc((APoint.Y - Rect.Top + FScrollY) / Max(1, FItemHeight));
 
-  if (Result < 0) OR (Result >= ItemCount) then
-    Result:=-1;
+  if (Result < 0) OR (Result >= ItemCount) OR IsSeparator(Result) then Result:=-1;
 end;
 
 procedure TGuiListBox.CancelRowDrag;
@@ -1100,10 +1133,10 @@ begin
   if (SourceIndex < 0) OR (DestIndex < 0) OR Items.Sorted then Exit;
   if DestIndex > SourceIndex then Dec(DestIndex);
   if DestIndex = SourceIndex then Exit;
-  Items.Move(SourceIndex, DestIndex);
   if FSelectedIndex = SourceIndex then FSelectedIndex:=DestIndex
   else if (SourceIndex < FSelectedIndex) AND (FSelectedIndex <= DestIndex) then Dec(FSelectedIndex)
   else if (DestIndex <= FSelectedIndex) AND (FSelectedIndex < SourceIndex) then Inc(FSelectedIndex);
+  Items.Move(SourceIndex, DestIndex);
   if Assigned(FOnReorder) then FOnReorder(Self, SourceIndex, DestIndex);
 end;
 
@@ -1170,6 +1203,11 @@ begin
     for I:=First to Last do
     begin
       ItemRect:=GuiRect(Rect.Left, Rect.Top + I * Height - FScrollY, Rect.Width, Height);
+      if IsSeparator(I) then
+      begin
+        PaintItemSeparator(ACanvas, ItemRect);
+        Continue;
+      end;
       if Assigned(FReadItem) then Item:=FReadItem(Self, I);
       if Assigned(FReadItem) AND Assigned(Selection) AND NOT Assigned(FOnItemKey) then
         Selected:=Selection.Contains(Item.Key)
@@ -1249,7 +1287,7 @@ end;
 
 procedure TGuiRadioGroup.ItemsChanged(Sender: TObject);
 begin
-  if (SelectedIndex<0) AND (Items.Count>0) then SelectedIndex:=0
+  if (SelectedIndex<0) AND (Items.Count>0) then SelectedIndex:=GuiSelectableIndex(0, Items.Count - 1, 1, IsSeparator)
   else SelectedIndex:=SelectedIndex;
   inherited;
 end;
@@ -1291,19 +1329,19 @@ begin
     case AEvent.KeyCode of
       13,32:
         begin
-          if (SelectedIndex<0) AND (Items.Count>0) then SelectedIndex:=0;
+          if (SelectedIndex<0) AND (Items.Count>0) then SelectedIndex:=GuiSelectableIndex(0, Items.Count - 1, 1, IsSeparator);
           AEvent.Handled:=True;
           Exit;
         end;
       $40000050:
       begin
-        SelectedIndex:=Max(0,SelectedIndex-1);
+        SelectedIndex:=GuiSelectableIndex(SelectedIndex - 1, Items.Count - 1, -1, IsSeparator);
         AEvent.Handled:=True;
         Exit;
       end;
       $4000004F:
       begin
-        SelectedIndex:=SelectedIndex+1;
+        SelectedIndex:=GuiSelectableIndex(SelectedIndex + 1, Items.Count - 1, 1, IsSeparator);
         AEvent.Handled:=True;
         Exit;
       end;
@@ -1373,6 +1411,12 @@ begin
       end else
       begin
         Index:=ItemIndexAtPoint(AEvent.Position);
+        if (Index < 0) AND (FSeparatorText <> '') AND IsSeparator(Floor((AEvent.Position.Y - GetContentRect.Top + FScrollY) / FItemHeight)) then
+        begin
+          FSuppressRowClick:=True;
+          AEvent.Handled:=True;
+          Exit;
+        end;
         if NOT (FReorderEnabled AND NOT Assigned(FReadItem) AND NOT Items.Sorted) AND NOT (FDragScrollEnabled AND (MaxScrollY > 0)) then
           FSelectionLink.Start(AEvent, GetContentRect, FScrollY);
         if Index >= 0 then
@@ -1486,7 +1530,10 @@ begin
         $4000004E: Index:=Index + Page;
         else Exit;
       end;
-      FSelectionLink.Choose(Min(Index, ItemCount - 1), ItemCount, AEvent);
+      if (AEvent.KeyCode = $40000052) OR (AEvent.KeyCode = $4000004B) OR (AEvent.KeyCode = $4000004D) then
+        Index:=GuiSelectableIndex(Index, ItemCount - 1, -1, IsSeparator)
+      else if Index >= 0 then Index:=GuiSelectableIndex(Index, ItemCount - 1, 1, IsSeparator);
+      FSelectionLink.Choose(Index, ItemCount, AEvent);
       SelectedIndex:=Index;
       AEvent.Handled:=True;
     end;
@@ -3668,7 +3715,7 @@ end;
 
 function TGuiCheckListBox.GetItemEnabled(AIndex: Integer): Boolean;
 begin
-  Result:=(TGuiStateStrings(Items).ItemState[AIndex] AND 4)=0;
+  Result:=NOT IsSeparator(AIndex) AND ((TGuiStateStrings(Items).ItemState[AIndex] AND 4) = 0);
 end;
 
 procedure TGuiCheckListBox.SetItemEnabled(AIndex: Integer; AValue: Boolean);
@@ -4495,7 +4542,7 @@ end;
 function TGuiComboBox.FindText(const AText: String): Integer;
 var I: Integer;
 begin
-  for I:=0 to FItems.Count-1 do if FItems[I]=AText then Exit(I);
+  for I:=0 to FItems.Count-1 do if NOT IsSeparator(I) AND (FItems[I] = AText) then Exit(I);
   Result:=-1;
 end;
 
@@ -4507,6 +4554,7 @@ begin
   if AText='' then Exit;
   for I:=Max(0,AStartIndex) to FItems.Count-1 do
   begin
+    if IsSeparator(I) then Continue;
     Prefix:=Copy(FItems[I],1,Length(AText));
     if (FSearchCaseSensitive AND (Prefix=AText)) OR
       (NOT FSearchCaseSensitive AND SameText(Prefix,AText)) then Exit(I);
@@ -4551,6 +4599,24 @@ begin
   AcceptItem(FindText(Text),Text);
 end;
 
+function TGuiComboBox.IsSeparator(AIndex: Integer): Boolean;
+begin
+  Result:=(FSeparatorText <> '') AND (AIndex >= 0) AND (AIndex < FItems.Count) AND (FItems[AIndex] = FSeparatorText);
+end;
+
+procedure TGuiComboBox.SetSeparatorText(const AValue: String);
+begin
+  if FSeparatorText = AValue then Exit;
+  FSeparatorText:=AValue;
+  ItemsChanged(Self);
+end;
+
+function TGuiComboBox.AddSeparator: Integer;
+begin
+  if FSeparatorText = '' then FSeparatorText:=#31;
+  Result:=FItems.Add(FSeparatorText);
+end;
+
 function TGuiComboBox.AddItem(const AText: String): Integer;
 begin
   Result:=FItems.Add(AText);
@@ -4559,7 +4625,7 @@ end;
 procedure TGuiComboBox.SetSelectedIndex(AValue: Integer);
 begin
   ClearSearch;
-  ApplySelection(AValue,False);
+  if NOT IsSeparator(Min(AValue, FItems.Count - 1)) then ApplySelection(AValue, False);
 end;
 
 procedure TGuiComboBox.EnsureSelectionVisible;
@@ -4612,7 +4678,7 @@ var Guard: TNotifyGuard;
 Revision: UInt64;
 begin
   if NOT Enabled OR NOT Visible OR (AIndex< -1) OR ((AIndex=-1) AND NOT Editable) OR
-    (AIndex>=FItems.Count) OR (CompositionText<>'') then Exit;
+    (AIndex>=FItems.Count) OR IsSeparator(AIndex) OR (CompositionText<>'') then Exit;
   ClosePopup;
   Guard.Previous:=FNotifyGuard;
   Guard.Alive:=True;
@@ -4723,6 +4789,9 @@ begin
     if (FItemsCount=0) AND (FItems.Count>0) AND
       NOT (Editable AND (FEditing OR (FSelectionText<>''))) then NewIndex:=0;
   end;
+  if (NewIndex < 0) AND (FItemsCount > 0) AND (FItems.Count > FItemsCount) AND (FSeparatorText <> '') AND
+    (GuiSelectableIndex(0, FItemsCount - 1, 1, IsSeparator) < 0) AND (FSelectionText = '') AND NOT FEditing then NewIndex:=0;
+  if IsSeparator(NewIndex) then NewIndex:=GuiSelectableIndex(NewIndex, FItems.Count - 1, 1, IsSeparator);
   FItemsCount:=FItems.Count;
   Inc(FItemsRevision);
   FDraggingPopupBar:=False;
@@ -5160,6 +5229,11 @@ begin
       for I:=FFirstVisible to Min(FItems.Count - 1, FFirstVisible + Rows - 1) do
       begin
         ItemRect:=GuiRect(ItemsRect.Left, DropRect.Top + ((I - FFirstVisible) * FItemHeight), ItemsRect.Width, FItemHeight);
+        if IsSeparator(I) then
+        begin
+          PaintItemSeparator(ACanvas, ItemRect);
+          Continue;
+        end;
         Ink:=Style.TextColor;
         if Style.ClassicEdges then
         begin
@@ -5237,11 +5311,30 @@ begin
   Result:=DroppedDown;
 end;
 
+function TGuiComboBox.SuppressReleaseClick: Boolean;
+begin
+  Result:=FSeparatorPressed OR inherited;
+end;
+
+function TGuiComboBox.OpenDefaultPopup(const APoint: TGuiPoint): Boolean;
+begin
+  Result:=Editable AND inherited OpenDefaultPopup(APoint);
+end;
+
 procedure TGuiComboBox.HandleEvent(var AEvent: TGuiEvent);
 var
   Index,Revision: Integer;
   NowValue: UInt64;
+  procedure Navigate(ATarget, ADirection: Integer);
+  var Last, Target: Integer;
+  begin
+    if FDroppedDown then Last:=LastPopupIndex else Last:=FItems.Count - 1;
+    Target:=GuiSelectableIndex(ATarget, Last, ADirection, IsSeparator);
+    if Target < 0 then Exit;
+    if FDroppedDown then MoveHighlight(Target) else SelectedIndex:=Target;
+  end;
 begin
+  if (AEvent.Kind = gekMouseDown) AND (AEvent.Button = gmbLeft) then FSeparatorPressed:=False;
   if AEvent.Kind IN [gekCancel,gekBlur] then
   begin
     FEditingPointer:=False;
@@ -5370,6 +5463,7 @@ begin
       if FDroppedDown then
       begin
         Index:=ItemIndexAtPoint(AEvent.Position);
+        if IsSeparator(Index) then Index:=-1;
         if Index>=0 then
         begin
           FHoveredIndex:=Index;
@@ -5388,6 +5482,8 @@ begin
         if Index >= 0 then
         begin
           AEvent.Handled:=True;
+          FSeparatorPressed:=IsSeparator(Index);
+          if FSeparatorPressed then Exit;
           FHoveredIndex:=Index;
           AcceptSelection;
           Exit;
@@ -5429,35 +5525,18 @@ begin
           AEvent.Handled:=True;
         end;
 
-        $40000052:
+        $40000052, $40000051, $4000004A, $4000004D, $4000004B, $4000004E:
         begin
           AEvent.Handled:=True;
-          if FDroppedDown then MoveHighlight(PopupHighlight-1)
-          else if FItems.Count>0 then SelectedIndex:=Max(0,FSelectedIndex - 1);
-        end;
-
-        $40000051:
-        begin
-          AEvent.Handled:=True;
-          if FDroppedDown then MoveHighlight(PopupHighlight+1) else SelectedIndex:=FSelectedIndex + 1;
-        end;
-        $4000004A:
-        begin
-          AEvent.Handled:=True;
-          if FDroppedDown then MoveHighlight(0) else if FItems.Count>0 then SelectedIndex:=0;
-        end;
-        $4000004D:
-        begin
-          AEvent.Handled:=True;
-          if FDroppedDown then MoveHighlight(LastPopupIndex) else SelectedIndex:=FItems.Count-1;
-        end;
-        $4000004B,$4000004E:
-        begin
-          AEvent.Handled:=True;
-          Index:=Max(1,GetVisibleItemCount);
-          if AEvent.KeyCode=$4000004B then Index:=-Index;
-          if FDroppedDown then MoveHighlight(PopupHighlight+Index)
-          else SelectedIndex:=Max(0,FSelectedIndex+Index);
+          if FDroppedDown then Index:=PopupHighlight else Index:=FSelectedIndex;
+          case AEvent.KeyCode of
+            $40000052: Navigate(Index - 1, -1);
+            $40000051: Navigate(Index + 1, 1);
+            $4000004A: Navigate(0, 1);
+            $4000004D: Navigate(LastPopupIndex, -1);
+            $4000004B: Navigate(Index - Max(1, GetVisibleItemCount), -1);
+            $4000004E: Navigate(Index + Max(1, GetVisibleItemCount), 1);
+          end;
         end;
         $4000003D:
         begin

@@ -299,6 +299,7 @@ var
   Hue, C: TGuiColor;
   LabelText: String;
 begin
+  inherited;
   if NOT FDroppedDown then Exit;
   Popup:=PopupRect;
   if NOT Enabled OR NOT Visible OR ReadOnly OR (PartRect(cpField).Height < 2) OR (PartRect(cpHue).Width < 2) then
@@ -387,7 +388,7 @@ end;
 
 function TGuiColorPicker.HitTestOverlay(const APoint: TGuiPoint): TGuiControl;
 begin
-  Result:=nil;
+  Result:=inherited;
   if FDroppedDown AND Visible AND Enabled AND NOT ReadOnly AND GuiRectContains(PopupRect, APoint) then Result:=Self;
 end;
 

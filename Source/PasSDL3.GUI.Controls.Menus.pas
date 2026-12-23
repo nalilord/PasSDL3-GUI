@@ -66,6 +66,7 @@ type
     FPopupPoint: TGuiPoint;
     procedure ItemsChanged(Sender: TObject);
     procedure PaintOpenMenus(ACanvas: TGuiCanvas);
+    function TryMenuKey(var AEvent: TGuiEvent): Boolean;
     function RootMenu(AIndex: Integer): TGuiMenuItem;
     function PopupRect(ALevel: Integer): TGuiRect;
     function PopupIndex(const APoint: TGuiPoint; out ALevel: Integer): Integer;
@@ -74,7 +75,6 @@ type
     procedure MoveRoot(ADirection: Integer);
     procedure ActivateItem(ALevel, AIndex: Integer);
     procedure MoveItem(ADirection: Integer);
-    function TryMenuKey(var AEvent: TGuiEvent): Boolean;
   private
     FItems: TStringList;
     FSelectedIndex: Integer;
@@ -140,6 +140,10 @@ type
     FHoveredIndex: Integer;
     FItemHeight: TGuiFloat;
     FOnSelect: TGuiNotifyEvent;
+    FSeparatorText: String;
+    FSeparatorPressed: Boolean;
+    procedure ItemsChanged(Sender: TObject);
+    procedure SetSeparatorText(const AValue: String);
     procedure SetSelectedIndex(AValue: Integer);
     function PopupTrackRect: TGuiRect;
     function PopupThumbRect: TGuiRect;
@@ -153,6 +157,10 @@ type
     constructor Create; override;
     destructor Destroy; override;
     function AddItem(const AText: String): Integer;
+    function AddSeparator: Integer;
+    function SuppressReleaseClick: Boolean; override;
+    function IsSeparator(AIndex: Integer): Boolean;
+    property SeparatorText: String read FSeparatorText write SetSeparatorText;
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
     function PopupOpen: Boolean; override;
     procedure HandleEvent(var AEvent: TGuiEvent); override;
@@ -220,6 +228,7 @@ begin
   inherited Create;
   OverlayScrollBars:=True;
   FItems:=TStringList.Create;
+  FItems.OnChange:=ItemsChanged;
   FSelectedIndex:=-1;
   FDroppedDown:=False;
   FHoveredIndex:=-1;
@@ -233,12 +242,35 @@ begin
   inherited Destroy;
 end;
 
+function TGuiDropDownButton.IsSeparator(AIndex: Integer): Boolean;
+begin
+  Result:=(FSeparatorText <> '') AND (AIndex >= 0) AND (AIndex < FItems.Count) AND (FItems[AIndex] = FSeparatorText);
+end;
+
+procedure TGuiDropDownButton.SetSeparatorText(const AValue: String);
+begin
+  if FSeparatorText = AValue then Exit;
+  FSeparatorText:=AValue;
+  ItemsChanged(Self);
+end;
+
+function TGuiDropDownButton.AddSeparator: Integer;
+begin
+  if FSeparatorText = '' then FSeparatorText:=#31;
+  Result:=FItems.Add(FSeparatorText);
+end;
+
 function TGuiDropDownButton.AddItem(const AText: String): Integer;
 begin
   Result:=FItems.Add(AText);
-  if FSelectedIndex < 0 then
-    FSelectedIndex:=0;
+  if FSelectedIndex < 0 then FSelectedIndex:=GuiSelectableIndex(0, FItems.Count - 1, 1, IsSeparator);
+end;
 
+procedure TGuiDropDownButton.ItemsChanged(Sender: TObject);
+begin
+  FHoveredIndex:=-1;
+  FSelectedIndex:=Min(FSelectedIndex, FItems.Count - 1);
+  if IsSeparator(FSelectedIndex) then FSelectedIndex:=GuiSelectableIndex(FSelectedIndex, FItems.Count - 1, 1, IsSeparator);
   InvalidateLayout;
 end;
 
@@ -250,7 +282,7 @@ begin
   if AValue >= FItems.Count then
     AValue:=FItems.Count - 1;
 
-  if FSelectedIndex = AValue then
+  if IsSeparator(AValue) OR (FSelectedIndex = AValue) then
     Exit;
 
   FSelectedIndex:=AValue;
@@ -419,6 +451,11 @@ begin
       for I:=FFirstVisible to Min(FItems.Count - 1, FFirstVisible + 5) do
       begin
         ItemRect:=GuiRect(ItemsRect.Left, DropRect.Top + ((I - FFirstVisible) * FItemHeight), ItemsRect.Width, FItemHeight);
+        if IsSeparator(I) then
+        begin
+          PaintItemSeparator(ACanvas, ItemRect);
+          Continue;
+        end;
         Ink:=Style.TextColor;
         if Style.ClassicEdges then
         begin
@@ -428,7 +465,10 @@ begin
             Ink:=GuiColor(255, 255, 255);
           end;
         end else
+        begin
           PaintItemBackground(ACanvas, ItemRect, I = FSelectedIndex);
+          if (I = FHoveredIndex) AND (I <> FSelectedIndex) then ACanvas.DrawSurface(Style.HoverBackground, ItemRect, 0);
+        end;
 
         TextRect:=ItemRect;
         if FItems.Count > 6 then
@@ -455,11 +495,44 @@ begin
   Result:=DroppedDown;
 end;
 
+function TGuiDropDownButton.SuppressReleaseClick: Boolean;
+begin
+  Result:=FSeparatorPressed OR inherited;
+end;
+
 procedure TGuiDropDownButton.HandleEvent(var AEvent: TGuiEvent);
 var
   Index: Integer;
 begin
+  if (AEvent.Kind = gekMouseDown) AND (AEvent.Button = gmbLeft) then FSeparatorPressed:=False;
   if HandlePopupScroll(AEvent) then Exit;
+  if Enabled AND FDroppedDown AND (AEvent.Kind = gekKeyDown) then
+  begin
+    Index:=FHoveredIndex;
+    if Index < 0 then Index:=FSelectedIndex;
+    case AEvent.KeyCode of
+      $40000052: Index:=GuiSelectableIndex(Index - 1, FItems.Count - 1, -1, IsSeparator);
+      $40000051: Index:=GuiSelectableIndex(Index + 1, FItems.Count - 1, 1, IsSeparator);
+      $4000004A: Index:=GuiSelectableIndex(0, FItems.Count - 1, 1, IsSeparator);
+      $4000004D: Index:=GuiSelectableIndex(FItems.Count - 1, FItems.Count - 1, -1, IsSeparator);
+      13, 32:
+      begin
+        AEvent.Handled:=True;
+        if AEvent.KeyRepeat then Exit;
+        ClosePopup;
+        if Index >= 0 then SelectedIndex:=Index;
+        Exit;
+      end;
+      else Index:=-1;
+    end;
+    if Index >= 0 then
+    begin
+      FHoveredIndex:=Index;
+      FFirstVisible:=EnsureRange(FFirstVisible, Max(0, Index - 5), Index);
+      AEvent.Handled:=True;
+      Exit;
+    end;
+  end;
   inherited HandleEvent(AEvent);
 
   case AEvent.Kind of
@@ -487,26 +560,32 @@ begin
       if FDroppedDown then
       begin
         FHoveredIndex:=ItemIndexAtPoint(AEvent.Position);
+        if IsSeparator(FHoveredIndex) then FHoveredIndex:=-1;
         AEvent.Handled:=True;
       end;
     end;
 
     gekMouseDown:
     begin
+      if AEvent.Button <> gmbLeft then Exit;
       if FDroppedDown then
       begin
         Index:=ItemIndexAtPoint(AEvent.Position);
         if Index >= 0 then
         begin
+          AEvent.Handled:=True;
+          FSeparatorPressed:=IsSeparator(Index);
+          if FSeparatorPressed then Exit;
+          ClosePopup;
           SelectedIndex:=Index;
-          FDroppedDown:=False;
-          FHoveredIndex:=-1;
+          Exit;
         end else
           FDroppedDown:=False;
       end else
       begin
         FDroppedDown:=True;
         FHoveredIndex:=ItemIndexAtPoint(AEvent.Position);
+        if IsSeparator(FHoveredIndex) then FHoveredIndex:=-1;
       end;
 
       AEvent.Handled:=True;
@@ -655,11 +734,12 @@ procedure TGuiPopupMenu.PopupAt(const APoint: TGuiPoint);
 begin
   if NOT Assigned(Context) OR NOT Enabled OR NOT Visible OR NOT FMenu.Enabled OR (FMenu.Count = 0) then Exit;
   if Assigned(Context.ModalControl) AND NOT Context.ControlContains(Context.ModalControl, Self) then Exit;
-  Context.CancelInput;
+  if KeepCurrentFocusOnPointerDown then Context.ClosePopups(Self) else Context.CancelInput;
   FContextPopup:=True;
   FPopupPoint:=APoint;
   FSelectedIndex:=0;
   OpenLevel(0, FMenu);
+  if KeepCurrentFocusOnPointerDown then Exit;
   CanFocus:=True;
   Context.SetFocus(Self);
 end;
@@ -911,7 +991,7 @@ begin
       Link.Action:=Item.Action;
     end;
     ClosePopup;
-    if (Self IS TGuiPopupMenu) AND Assigned(Context) then Context.RestoreFocus;
+    if (Self IS TGuiPopupMenu) AND Assigned(Context) AND (Context.FocusedControl = Self) then Context.RestoreFocus;
     if Assigned(Link) then
     begin
       if Assigned(Link.Action) then Link.Action.Execute;

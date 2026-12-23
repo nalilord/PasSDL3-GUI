@@ -25,6 +25,7 @@ type
     FLines: TLineArray;
     FKeepFolds: Boolean;
     FIndent: Integer;
+    FCustomColors: set of TGuiCodeToken;
     FColors: array[TGuiCodeToken] of TGuiColor;
     procedure Parse;
     function GetLineCount: Integer;
@@ -43,6 +44,7 @@ type
     function LineAt(AOffset: Integer): Integer;
     function SourceLineForRow(ARow: Integer): Integer;
     procedure FilterRows(var ARows: TGuiTextRows); override;
+    procedure PaintRowBackground(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; ACurrent: Boolean); override;
     procedure PaintRowText(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; const AColor: TGuiColor); override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
@@ -105,10 +107,18 @@ end;
 function TGuiCodeEditor.GetColor(AKind: TGuiCodeToken): TGuiColor;
 begin
   Result:=FColors[AKind];
+  if (AKind IN FCustomColors) OR (Style.BackgroundColor.G < 148) then Exit;
+  case AKind of
+    gctKeyword: Result:=GuiColor(32, 81, 169);
+    gctNumber: Result:=GuiColor(116, 56, 160);
+    gctString: Result:=GuiColor(148, 67, 19);
+    gctComment: Result:=GuiColor(35, 115, 77);
+  end;
 end;
 
 procedure TGuiCodeEditor.SetColor(AKind: TGuiCodeToken; const AValue: TGuiColor);
 begin
+  Include(FCustomColors, AKind);
   FColors[AKind]:=AValue;
 end;
 
@@ -371,6 +381,23 @@ begin
   SetLength(ARows, N);
 end;
 
+procedure TGuiCodeEditor.PaintRowBackground(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; ACurrent: Boolean);
+var
+  I: Integer;
+  Guide: TGuiColor;
+begin
+  if ACurrent AND Focused AND Enabled then
+    ACanvas.FillRect(ARect, GuiMixColor(Style.BackgroundColor, Style.FocusedBorderColor, 0.10));
+  Guide:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.15);
+  I:=0;
+  while (I < ARow.TextLength) AND (Text[ARow.StartIndex + I + 1] = ' ') do
+  begin
+    Inc(I);
+    if I MOD FIndent = 0 then
+      ACanvas.FillRect(GuiRect(ARect.Left + ARow.CaretX[I - FIndent], ARect.Top, 1, ARect.Height), Guide);
+  end;
+end;
+
 procedure TGuiCodeEditor.PaintRowText(ACanvas: TGuiCanvas; const ARow: TGuiTextRow; const ARect: TGuiRect; const AColor: TGuiColor);
 var I, J, K, L: Integer;
     Kind: TGuiCodeToken;
@@ -385,7 +412,7 @@ begin
     Kind:=FTokens[K];
     J:=I + 1;
     while (J < ARow.TextLength) AND (FTokens[ARow.StartIndex + J] = Kind) do Inc(J);
-    C:=FColors[Kind];
+    C:=GetColor(Kind);
     if NOT Enabled OR (C.A = 0) then C:=AColor;
     R:=ARect;
     R.Left:=R.Left + ARow.CaretX[I];
@@ -394,12 +421,18 @@ begin
     I:=J;
   end;
   if FLines[L].FFolded then
-    DrawControlText(ACanvas, ' ...', GuiRect(ARect.Left + ARow.Width, ARect.Top, 42, ARect.Height), Style.CheckedBorderColor);
+  begin
+    R:=GuiRect(ARect.Left + ARow.Width + 6, ARect.Top + 2, 26, Max(1, ARect.Height - 4));
+    ACanvas.FillRoundedRect(R, 3, GuiMixColor(Style.BackgroundColor, Style.FocusedBorderColor, 0.19));
+    C:=GuiMixColor(Style.TextColor, Style.FocusedBorderColor, 0.35);
+    for I:=0 to 2 do ACanvas.FillRect(GuiRect(R.Left + 8 + I * 4, Round(R.Top + R.Height / 2) - 1, 2, 2), C);
+  end;
 end;
 
 procedure TGuiCodeEditor.PaintSelf(ACanvas: TGuiCanvas);
 var I, L, Skip: Integer;
     R, B: TGuiRect;
+    X, Y: TGuiFloat;
     C: TGuiColor;
 begin
   EnsureGutter;
@@ -411,6 +444,7 @@ begin
   try
     B.Width:=GUTTER - 8;
     ACanvas.FillRect(B, GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.045));
+    ACanvas.FillRect(GuiRect(B.Left + B.Width - 1, B.Top, 1, B.Height), GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.13));
     R:=GuiRect(B.Left + 2, AbsoluteBounds.Top + Padding.Top - ScrollY, GUTTER - 26, Max(1, LineHeight));
     Skip:=-1;
     L:=LineAt(CaretIndex);
@@ -421,16 +455,28 @@ begin
       if R.Top > B.Top + B.Height then Break;
       if R.Top + R.Height > B.Top then
       begin
-        C:=Style.DisabledTextColor;
-        if I = L then
+        C:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.59);
+        if (I = L) AND Enabled then
         begin
-          ACanvas.DrawSurface(Style.Selection, GuiRect(B.Left, R.Top, B.Width, R.Height), 0);
-          ACanvas.FillRect(GuiRect(B.Left, R.Top, 2, R.Height), Style.FocusedBorderColor);
+          if Focused then
+          begin
+            ACanvas.FillRect(GuiRect(B.Left, R.Top, GUTTER - 2, R.Height), GuiMixColor(Style.BackgroundColor, Style.FocusedBorderColor, 0.10));
+            ACanvas.FillRect(GuiRect(B.Left, R.Top, 2, R.Height), Style.FocusedBorderColor);
+          end;
           C:=Style.TextColor;
         end;
         DrawControlText(ACanvas, IntToStr(I + 1), R, C, ghtaRight);
         if FLines[I].FEndLine > I then
-          ACanvas.DrawChevron(GuiRect(R.Left + R.Width + 5, R.Top + (R.Height - 4) / 2, 8, 4), C, FLines[I].FFolded);
+        begin
+          X:=R.Left + R.Width + 8;
+          Y:=Round(R.Top + R.Height / 2);
+          if FLines[I].FFolded then
+          begin
+            ACanvas.DrawLine(GuiPoint(X - 2, Y - 4), GuiPoint(X + 2, Y), 1.5, C);
+            ACanvas.DrawLine(GuiPoint(X + 2, Y), GuiPoint(X - 2, Y + 4), 1.5, C);
+          end
+          else ACanvas.DrawChevron(GuiRect(X - 4, Y - 2, 8, 4), C);
+        end;
       end;
       R.Top:=R.Top + R.Height;
     end;
