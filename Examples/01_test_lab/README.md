@@ -2,8 +2,8 @@
 
 [Overview](../../README.md) · [Screenshots](../../Docs/GALLERY.md) · [Control index](../../Docs/CONTROLS.md) · [Source](TestLab.dpr)
 
-Test Lab runs the framework inside an SDL window. Its **30 sections** exercise
-**122 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark**, **System** and **Windows 95**.
+Test Lab runs the framework inside an SDL window. Its **31 sections** exercise
+**123 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark**, **System** and **Windows 95**.
 Use the sidebar to switch examples and the event log to see how controls respond.
 
 [Start it](#start-it) · [Section map](#section-map) · [Interaction checks](#interaction-checks) · [Editor checks](#interactive-editor-and-notification-checks) · [Capture and test](#unattended-runs) · [Limitations](#interpreting-failures-and-limitations)
@@ -45,7 +45,7 @@ and scrolls horizontally when the window is narrow.
 
 ## Section map
 
-The order below matches the capture numbers, from `page-00` through `page-28`.
+The order below matches the capture numbers, from `page-00` through `page-30`.
 For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 **Composition designer** and change a layer in the inspector.
 
@@ -81,6 +81,7 @@ For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 | LED matrix | Text, clipping, alignment, colour, shape, column count, brightness, glow, size, speed, inactive LEDs, lamp test and scrolling |
 | Desktop ribbon | Title regions, shared actions, gallery previews, three ribbon modes, collapsed groups and keyboard navigation |
 | Vector animation | [Nine animated polygons](TestLab.VectorAnimation.pas), palette and size controls, light sweep, frame presets, scrubbing and replay |
+| Markdown | [All elements and Field notes](TestLab.Editors.pas), heading navigation, live source and preview editing, [formatting shortcuts](../../Docs/DEVELOPER_GUIDE.md#markdown) |
 
 Select a section in the left sidebar. The manual checklist stays below
 the sidebar, beside the event log. The log shows activation, value changes
@@ -102,9 +103,24 @@ event sender from its callback.
 
 ## Interaction checks
 
+### Markdown
+
+**All elements** opens with two photos from the Test Lab gallery. Compare the
+inline and reference image syntax on the left with the rendered images on the
+right. Ctrl+click the first footnote in **Visual edit** to jump to its definition.
+
+Use **Jump to heading** to move both panes. Try **Lists and tasks** to toggle
+a checkbox or **Tables** to compare column alignment. **Code** shows inline,
+fenced and indented examples. The remaining sections cover links, image
+fallbacks, escapes, entities, quotes, rules and all six heading levels.
+Edit a heading to update the menu.
+
+Switch to **Field notes** for a shorter document. Each sample keeps its own
+edits until you close Test Lab. Switching samples starts a fresh undo history.
+
 ### Vector animation
 
-Select **Vector animation** at the bottom of the sidebar. **Replay** brings
+Select **Vector animation** near the bottom of the sidebar. **Replay** brings
 three tiles into place. Drag the timeline to pause or use the arrow keys
 on the focused slider to step by 10 ms. **Play** resumes from the chosen
 frame. Once the tiles settle, only the final two seconds repeat.
@@ -568,8 +584,8 @@ a subshell so the dummy driver stays local to the test.
 )
 ```
 
-A complete Win64 capture produces **569 BMP files**. Each of seven theme
-choices has 30 section images and 51 interaction states. Two additional
+A complete Win64 capture produces **583 BMP files**. Each of seven theme
+choices has 31 section images and 52 interaction states. Two additional
 images show the Windows 95 combo box. For example, `page-27-theme-2.bmp`
 shows the Studio LED matrix and `page-29-theme-2.bmp` shows vector animation. Look for `combo-columns`, `combo-action`, `edit-menu`, `list-insert`, `scene-picker`, `gallery-search`,
 `custom-meters`, `chat-incoming` and `chat-outgoing` to inspect specific states.
@@ -577,9 +593,9 @@ Keep a separate output directory for each run you want to compare.
 
 `-self-test` (also accepted as `-smoke-test`) runs:
 
-1. Gallery coverage checks against an explicit catalog of 122 visual classes.
+1. Gallery coverage checks against an explicit catalog of 123 visual classes.
 2. Isolated input/ownership/layout/editing/selection/range/data/modal scenarios.
-3. Host-routed mouse navigation through all 30 sections under all seven theme choices.
+3. Host-routed mouse navigation through all 31 sections under all seven theme choices.
 4. Frame submission for each section; optional BMP captures for inspection.
 5. Creation/rendering/removal of 1,000 controls and nested modal operations.
 6. XML tree loading on Delphi, or an explicit SKIP on FPC.

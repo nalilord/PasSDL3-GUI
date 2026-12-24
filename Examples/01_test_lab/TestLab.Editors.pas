@@ -27,6 +27,27 @@ type
     property Fonts: TGuiFontPicker read FFont;
   end;
 
+  TTestLabMarkdown = class(TGuiPanel)
+  private
+    FSource, FPreview: TGuiMarkdown;
+    FModes, FSamples: TGuiSegmentedButton;
+    FHeadings: TGuiComboBox;
+    FDrafts: array[0..1] of String;
+    FStatus: TGuiLabel;
+    procedure SwitchSample(Sender: TGuiControl);
+    procedure ListHeadings;
+    procedure JumpToHeading(Sender: TGuiControl);
+    procedure Sync(Sender: TGuiControl);
+    procedure SwitchMode(Sender: TGuiControl);
+    procedure Follow(Sender: TGuiControl; const ATarget: String);
+  public
+    constructor CreateMarkdown(AFonts: TGuiSDLTTFFontCollection; AResources: TGuiResourceCatalog);
+    property Samples: TGuiSegmentedButton read FSamples;
+    property Headings: TGuiComboBox read FHeadings;
+    property Preview: TGuiMarkdown read FPreview;
+    property Source: TGuiMarkdown read FSource;
+  end;
+
   TTestLabDocuments = class(TGuiPanel)
   private
     FCode: TGuiCodeEditor;
@@ -156,6 +177,224 @@ begin
   FCode.SetSelection(I - 1, I + 12);
   Context.SetFocus(FCode);
   FStatus.Caption:='Selected Title.Caption in the source.';
+end;
+
+const
+  ALL_ELEMENTS = '# A day on the coast'#10 +
+    '![Beacon](light) ![Cliffs][coast]'#10 +
+    '**Lighthouse** and *Headland* at low tide.[^1]'#10#10 +
+    '## Text styles'#10 +
+    '**Bold**, *italic* and ***both together***.'#10 +
+    '__Strong__ and _emphasis_ with underscores.'#10 +
+    '~~Postponed~~  ==Confirmed==  `Take 04`'#10 +
+    '> Wait for the beam to cross the water.'#10 +
+    '> > Then roll the camera.'#10#10 +
+    '---'#10#10 +
+    '## Lists and tasks'#10 +
+    '1. Scout the headland.'#10 +
+    '2. Pack the camera bag.'#10 +
+    '  - Wide lens'#10 +
+    '  + Spare batteries'#10 +
+    '  * Filters'#10 +
+    '    - Polarizer'#10 +
+    '1) Set up the tripod.'#10 +
+    '2) Check the framing.'#10 +
+    '- [x] Record the foghorn'#10 +
+    '- [ ] Film the returning boats'#10#10 +
+    '## Tables'#10 +
+    '| Subject | Lens | Takes |'#10 +
+    '| :--- | :---: | ---: |'#10 +
+    '| **Beacon** | 85 mm | 4 |'#10 +
+    '| Pier \| dusk | 35 mm | 12 |'#10 +
+    '| *Waves* | `50 mm` | 3 |'#10#10 +
+    '## Code'#10 +
+    'Inline code keeps `**stars**` literal.'#10 +
+    'Double backticks can hold ``a ` mark``.'#10#10 +
+    '```pascal'#10 +
+    'for Frame:=1 to 48 do'#10 +
+    '  FadeTitle(Frame);'#10 +
+    '```'#10#10 +
+    '~~~text'#10 +
+    '# This stays inside the fence.'#10 +
+    '~~~'#10#10 +
+    '    Four spaces start an indented block.'#10#10 +
+    '## Links and images'#10 +
+    '[Open the cue sheet](cue "Scene 08")'#10 +
+    '[Full reference][map] and [tides][].'#10 +
+    'Shortcut reference to the [crew].'#10 +
+    '<https://example.org/coast>'#10 +
+    'https://example.org/weather'#10 +
+    '<crew@example.org>'#10#10 +
+    '[![View the lighthouse](light)](cue)'#10 +
+    '![Alt text for a missing still](missing)'#10#10 +
+    '## Escapes and entities'#10 +
+    '\*Literal stars\* and \[brackets\]'#10 +
+    'A hard break after this line\'#10 +
+    'puts these words on the next line.'#10 +
+    '&#169; 2026 &#x2014; Wind &amp; waves'#10 +
+    '&copy; Ada&apos;s log &ndash; 6&nbsp;AM'#10 +
+    '&lt;shore&gt; &quot;Dawn&quot; &hellip;'#10 +
+    '<b>HTML tags stay visible.</b>'#10#10 +
+    '## Heading levels'#10 +
+    '### Level 3'#10 +
+    '#### Level 4'#10 +
+    '##### Level 5'#10 +
+    '###### Level 6'#10#10 +
+    'Setext level 1'#10 +
+    '=============='#10#10 +
+    'Setext level 2'#10 +
+    '--------------'#10#10 +
+    '***'#10#10 +
+    '## Footnotes'#10 +
+    'The beacon flashed twice.[^2]'#10#10 +
+    '[^1]: Both photos are in the gallery.'#10 +
+    '[^2]: The flashes were *six seconds* apart.'#10#10 +
+    '[coast]: headland'#10 +
+    '[map]: location "West coast"'#10 +
+    '[tides]: tides'#10 +
+    '[crew]: mailto:crew@example.org';
+
+constructor TTestLabMarkdown.CreateMarkdown(AFonts: TGuiSDLTTFFontCollection; AResources: TGuiResourceCatalog);
+begin
+  inherited Create;
+  Bounds:=GuiRect(18, 82, 972, 504);
+  FSamples:=TGuiSegmentedButton.Create;
+  FSamples.Bounds:=GuiRect(14, 10, 248, 32);
+  FSamples.AddItem('All elements');
+  FSamples.AddItem('Field notes');
+  FSamples.SelectedIndex:=0;
+  Add(FSamples);
+  FHeadings:=TGuiComboBox.Create;
+  FHeadings.Bounds:=GuiRect(272, 10, 196, 32);
+  FHeadings.DropDownCount:=10;
+  FHeadings.DropDownWidth:=240;
+  FHeadings.OnAccept:=JumpToHeading;
+  Add(FHeadings);
+  FModes:=TGuiSegmentedButton.Create;
+  FModes.Bounds:=GuiRect(482, 10, 474, 32);
+  FModes.AddItem('Static');
+  FModes.AddItem('Text');
+  FModes.AddItem('Element');
+  FModes.AddItem('Visual edit');
+  FModes.SelectedIndex:=3;
+  FModes.OnChange:=SwitchMode;
+  Add(FModes);
+  FSource:=TGuiMarkdown.Create;
+  FSource.Bounds:=GuiRect(14, 54, 454, 396);
+  FSource.Mode:=gmmSource;
+  FSource.FontName:='mono';
+  FDrafts[0]:=ALL_ELEMENTS;
+  FDrafts[1]:='# Northern Lights'#10 +
+    '## Day 3 / West coast'#10 +
+    'Meet **by the pier** at *blue hour*.'#10 +
+    '> Keep the horizon level.'#10#10 +
+    '| Shot | Lens | Take |'#10 +
+    '| :--- | :---: | ---: |'#10 +
+    '| Lighthouse | 35 mm | 2 |'#10 +
+    '| Fishing boats | 50 mm | 4 |'#10#10 +
+    '- [x] Check the tide'#10 +
+    '- [ ] Record ambient sound'#10 +
+    'Open the [cue sheet](cue) for `Scene 08`.';
+  Add(FSource);
+  FPreview:=TGuiMarkdown.Create;
+  FPreview.Bounds:=GuiRect(482, 54, 474, 396);
+  FPreview.FontName:='body';
+  FPreview.OnResolveFont:=AFonts.ResolveFont;
+  FPreview.Mode:=gmmVisual;
+  FPreview.RegisterImage('light', AResources.ImageDrawable('Lighthouse'), 192, 108);
+  FPreview.RegisterImage('headland', AResources.ImageDrawable('Headland'), 192, 108);
+  FPreview.OnLink:=Follow;
+  Add(FPreview);
+  FSource.OnChange:=Sync;
+  FPreview.OnChange:=Sync;
+  FStatus:=DemoLabel(Self, '', 16, 462, 934);
+  FSamples.OnChange:=SwitchSample;
+  SwitchSample(Self);
+end;
+
+procedure TTestLabMarkdown.SwitchSample(Sender: TGuiControl);
+begin
+  FSource.LoadText(FDrafts[FSamples.SelectedIndex]);
+  FPreview.LoadText(FSource.Text);
+  ListHeadings;
+  SwitchMode(Self);
+end;
+
+procedure TTestLabMarkdown.ListHeadings;
+var I: Integer;
+    E: TGuiMarkdownElement;
+begin
+  FHeadings.Items.BeginUpdate;
+  try
+    FHeadings.Items.Clear;
+    FHeadings.AddItem('Jump to heading');
+    for I:=0 to FPreview.ElementCount - 1 do
+    begin
+      E:=FPreview.Elements[I];
+      if E.Kind = gmkHeading then
+        FHeadings.AddItem(Copy(FPreview.Text, E.ContentStart + 1, E.ContentStop - E.ContentStart));
+    end;
+  finally
+    FHeadings.Items.EndUpdate;
+  end;
+  FHeadings.SelectedIndex:=0;
+end;
+
+procedure TTestLabMarkdown.JumpToHeading(Sender: TGuiControl);
+var I, N, Line, Offset: Integer;
+    E: TGuiMarkdownElement;
+begin
+  N:=FHeadings.SelectedIndex;
+  if N <= 0 then Exit;
+  for I:=0 to FPreview.ElementCount - 1 do
+  begin
+    E:=FPreview.Elements[I];
+    if E.Kind <> gmkHeading then Continue;
+    Dec(N);
+    if N <> 0 then Continue;
+    Line:=0;
+    for Offset:=1 to E.Start do
+      if FSource.Text[Offset] = #10 then Inc(Line);
+    FSource.SetSelection(E.Start, E.Start);
+    if FPreview.Mode = gmmElement then FPreview.SelectElement(I)
+    else if FPreview.Mode <> gmmStatic then FPreview.SetSelection(E.ContentStart, E.ContentStart);
+    FSource.ScrollY:=Line * FSource.LineHeight;
+    FPreview.ScrollY:=FPreview.ElementRect(I).Top - FPreview.ElementRect(0).Top;
+    Exit;
+  end;
+end;
+
+procedure TTestLabMarkdown.Sync(Sender: TGuiControl);
+var Other: TGuiMarkdown;
+    Scroll: TGuiFloat;
+begin
+  if Sender = FSource then Other:=FPreview else Other:=FSource;
+  FDrafts[FSamples.SelectedIndex]:=TGuiMarkdown(Sender).Text;
+  Scroll:=Other.ScrollY;
+  Other.LoadText(FDrafts[FSamples.SelectedIndex]);
+  Other.ScrollY:=Scroll;
+  ListHeadings;
+end;
+
+procedure TTestLabMarkdown.SwitchMode(Sender: TGuiControl);
+begin
+  case FModes.SelectedIndex of
+    0: FPreview.Mode:=gmmStatic;
+    1: FPreview.Mode:=gmmText;
+    2: FPreview.Mode:=gmmElement;
+    3: FPreview.Mode:=gmmVisual;
+  end;
+  case FPreview.Mode of
+    gmmStatic: FStatus.Caption:='Edit the source on the left. The preview ignores clicks.';
+    gmmText: FStatus.Caption:='Drag to select rendered text, press Ctrl+C to copy or follow a link.';
+    gmmElement: FStatus.Caption:='Click a heading, paragraph or table row. Move between elements with the arrow keys.';
+    gmmVisual: FStatus.Caption:='Select text and try Ctrl+B, Ctrl+I or Ctrl+E. Click a task to toggle it. Ctrl+click a link or footnote.';
+  end;
+end;
+
+procedure TTestLabMarkdown.Follow(Sender: TGuiControl; const ATarget: String);
+begin
+  FStatus.Caption:='Link target "' + ATarget + '" received by the application.';
 end;
 
 end.

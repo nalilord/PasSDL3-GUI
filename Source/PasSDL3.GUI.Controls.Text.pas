@@ -101,7 +101,6 @@ type
     function CompositionPixelX(ACanvas: TGuiCanvas; AOffset: Integer): TGuiFloat;
     procedure SaveUndoSelection;
     procedure SetComposition(const AEvent: TGuiEvent);
-    procedure SetReadOnly(AValue: Boolean);
     function GetCompositionCursor: Integer;
     function GetCompositionSelectionLength: Integer;
     function CompositionInsertionStart: Integer;
@@ -135,11 +134,14 @@ type
       AIndex: Integer): Boolean;
     procedure AssignTextSilently(const AValue: String);
     procedure ResetEditBuffer(const AValue: String);
-    procedure DeleteSelection;
+    procedure SetReadOnly(AValue: Boolean); virtual;
+    procedure DeleteSelection; virtual;
+    function ReplaceRange(AStart, AStop: Integer; const AValue: String; AAnchor, ACaret: Integer): Boolean;
     procedure RecordChange;
     procedure DoChange; virtual;
     procedure DoUserChange; virtual;
     procedure DoTextInserted; virtual;
+    procedure HandleEditEvent(var AEvent: TGuiEvent);
     procedure HandleControlEvent(var AEvent: TGuiEvent);
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
@@ -149,7 +151,7 @@ type
     procedure DetachedFromContext; override;
     function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; override;
     function HasSelection: Boolean;
-    function SelectedText: String;
+    function SelectedText: String; virtual;
     procedure ClearSelection;
     procedure SetSelection(AAnchor, ACaret: Integer);
     procedure SelectAll;
@@ -160,7 +162,7 @@ type
     function CaretAtPoint(const APoint: TGuiPoint): Integer;
     procedure CopySelectionToClipboard;
     procedure CutSelectionToClipboard;
-    function InsertText(const AText: String): Boolean;
+    function InsertText(const AText: String): Boolean; virtual;
     procedure PasteFromClipboard;
     procedure Undo;
     procedure Redo;
@@ -213,6 +215,7 @@ type
     function VisualCaretRow: Integer;
     function VisualRowX(ARow, AIndex: Integer): TGuiFloat;
     function VisualRowIndex(ARow: Integer; AX: TGuiFloat): Integer;
+  protected
     function PointToCaretIndex(const APoint: TGuiPoint): Integer; override;
   private
     FSyncLines: Boolean;
@@ -229,11 +232,14 @@ type
     function IndexAtPoint(const APoint: TGuiPoint): Integer;
     procedure SetScrollY(AValue: TGuiFloat);
     function GetMaxScrollY: TGuiFloat;
+  protected
+    function DocumentHeight: TGuiFloat; virtual;
+    function HandleScrollEvent(var AEvent: TGuiEvent): Boolean;
+    property DraggingScrollBar: Boolean read FDraggingScrollBar;
     function GetContentRect: TGuiRect;
     function GetScrollBarRect: TGuiRect;
     function GetScrollThumbRect: TGuiRect;
     function ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
-  protected
     procedure SyncLinesFromText;
     procedure FilterRows(var ARows: TGuiTextRows); virtual;
     procedure InvalidateRows;
@@ -995,6 +1001,24 @@ begin
   MoveCaret(PointToCaretIndex(APoint),AExtend);
 end;
 
+{ A structured edit can replace a wider range than the visible selection.
+  Save the original selection for undo and publish the final caret once. }
+function TGuiEdit.ReplaceRange(AStart, AStop: Integer; const AValue: String; AAnchor, ACaret: Integer): Boolean;
+var Value: String;
+begin
+  Result:=False;
+  if FReadOnly OR NOT Enabled OR (AStart < 0) OR (AStop < AStart) OR (AStop > Length(FText)) then Exit;
+  Value:=NormalizeText(AValue);
+  if (FMaxLength > 0) AND (Length(FText) - AStop + AStart + Length(Value) > FMaxLength) then Exit;
+  CancelComposition;
+  SaveUndoSelection;
+  FText:=Copy(FText, 1, AStart) + Value + Copy(FText, AStop + 1, MaxInt);
+  SetSelection(AAnchor, ACaret);
+  InvalidateTextMetrics;
+  Result:=True;
+  DoUserChange;
+end;
+
 function TGuiEdit.InsertText(const AText: String): Boolean;
 var
   InsertMap: TGuiGraphemeMap;
@@ -1443,6 +1467,11 @@ begin
 end;
 
 procedure TGuiEdit.HandleEvent(var AEvent: TGuiEvent);
+begin
+  HandleEditEvent(AEvent);
+end;
+
+procedure TGuiEdit.HandleEditEvent(var AEvent: TGuiEvent);
 var
   Rect: TGuiRect;
 begin
@@ -1999,18 +2028,17 @@ begin
   FScrollY:=AValue;
 end;
 
-function TGuiMemo.GetMaxScrollY: TGuiFloat;
-var
-  Rect: TGuiRect;
+function TGuiMemo.DocumentHeight: TGuiFloat;
 begin
   UpdateVisualRows(nil);
-  Rect:=GuiInflateRect(Bounds, Padding);
-  if HasCompositionRows then Result:=Length(FPreviewRows)*Max(1,FLineHeight)-Rect.Height
-  else Result:=(Length(FVisualRows) * Max(1, FLineHeight)) - Rect.Height;
-  if (FText = '') AND NOT HasCompositionRows then Result:=0;
+  if HasCompositionRows then Result:=Length(FPreviewRows) * Max(1, FLineHeight)
+  else if FText = '' then Result:=0
+  else Result:=Length(FVisualRows) * Max(1, FLineHeight);
+end;
 
-  if Result < 0 then
-    Result:=0;
+function TGuiMemo.GetMaxScrollY: TGuiFloat;
+begin
+  Result:=Max(0, DocumentHeight - GuiInflateRect(Bounds, Padding).Height);
 end;
 
 function TGuiMemo.GetContentRect: TGuiRect;
@@ -2026,7 +2054,7 @@ end;
 function TGuiMemo.GetScrollThumbRect: TGuiRect;
 begin
   Result:=GuiVerticalScrollThumbRect(GuiScrollLane(GetScrollBarRect, Style.ClassicEdges),
-    GetContentRect.Height, VisualLineCount * Max(1, FLineHeight), FScrollY);
+    GetContentRect.Height, DocumentHeight, FScrollY);
 end;
 
 function TGuiMemo.ScrollFromThumbDelta(ADeltaY: TGuiFloat): TGuiFloat;
@@ -2137,18 +2165,10 @@ begin
   if Focused AND FocusVisible AND NOT Style.ClassicEdges then GuiPaintFocusIndicator(ACanvas, AbsoluteBounds, Style);
 end;
 
-procedure TGuiMemo.HandleEvent(var AEvent: TGuiEvent);
-var Row, Index, Page: Integer;
-Height, OldScroll: TGuiFloat;
+function TGuiMemo.HandleScrollEvent(var AEvent: TGuiEvent): Boolean;
+var Height, OldScroll: TGuiFloat;
 begin
-  if NOT Enabled then Exit;
-  if (FComposition<>'') AND (AEvent.Kind=gekKeyDown) AND (AEvent.KeyCode<>27) then
-  begin
-    AEvent.Handled:=True;
-    Exit;
-  end;
-  if AEvent.Kind=gekMouseDown then CancelComposition;
-  UpdateVisualRows(nil);
+  Result:=True;
   Height:=Max(1, FLineHeight);
   if AEvent.Kind = gekCancel then FDraggingScrollBar:=False;
   if (AEvent.Kind = gekMouseDown) AND (AEvent.Button = gmbLeft) AND
@@ -2192,6 +2212,24 @@ begin
     AEvent.Handled:=OldScroll <> FScrollY;
     Exit;
   end;
+  Result:=False;
+end;
+
+procedure TGuiMemo.HandleEvent(var AEvent: TGuiEvent);
+var Row, Index, Page: Integer;
+    Height: TGuiFloat;
+    Guard: TControlGuard;
+begin
+  if NOT Enabled then Exit;
+  if (FComposition<>'') AND (AEvent.Kind=gekKeyDown) AND (AEvent.KeyCode<>27) then
+  begin
+    AEvent.Handled:=True;
+    Exit;
+  end;
+  if AEvent.Kind=gekMouseDown then CancelComposition;
+  UpdateVisualRows(nil);
+  Height:=Max(1, FLineHeight);
+  if HandleScrollEvent(AEvent) then Exit;
   if AEvent.Kind = gekKeyDown then
   begin
     SaveUndoSelection;
@@ -2200,8 +2238,8 @@ begin
     case AEvent.KeyCode of
       13:
       begin
-        InsertText(#10);
         FDesiredX:=-1;
+        InsertText(#10);
         AEvent.Handled:=True;
         Exit;
       end;
@@ -2250,8 +2288,13 @@ begin
     FDesiredX:=-1;
     FPreferredRow:=-1;
   end;
-  inherited HandleEvent(AEvent);
-  if FWordWrap then FTextOffsetX:=0;
+  BeginGuard(Guard);
+  try
+    inherited HandleEvent(AEvent);
+    if Guard.Alive AND FWordWrap then FTextOffsetX:=0;
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
 end;
 
 constructor TGuiSpinEdit.Create;

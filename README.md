@@ -24,7 +24,7 @@ PasSDL3-GUI draws a retained control tree into your SDL renderer. Create control
 connect their events and let parents manage their children. Your application keeps its
 event loop and decides where the UI fits into each frame.
 
-[Explore **122 public visual classes**](Docs/CONTROLS.md) across [**30 interactive
+[Explore **123 public visual classes**](Docs/CONTROLS.md) across [**31 interactive
 Test Lab sections**](Examples/01_test_lab/README.md#section-map). Choose Dark, Reactor,
 Studio, Win11 Light, Win11 Dark or [Windows 95](Docs/images/folio-win95.png).
 You can also follow the system appearance.
@@ -34,6 +34,7 @@ You can also follow the system appearance.
 | [Folio](Examples/04_folio/README.md) | Build a desktop notebook with a custom window, adaptive ribbon and keyboard shortcuts. |
 | [Basic Window](Examples/00_basic_window/BasicWindow.dpr) | [Add controls to an existing SDL renderer](#add-a-control-to-your-sdl-application) and keep your event loop. |
 | [Test Lab](Examples/01_test_lab/README.md) | Rearrange a docking workspace, inspect live controls and switch themes while editing. |
+| [Markdown](Docs/DEVELOPER_GUIDE.md#markdown) | Render a document, select text or whole elements and edit the source or the formatted preview. |
 | [Shop Menu](Examples/02_shop_menu/ShopMenu.dpr) · [Reactor HUD](Examples/03_reactor_hud/ReactorHud.dpr) | Try a game interface or overlay with the same controls. |
 
 ## Desktop applications

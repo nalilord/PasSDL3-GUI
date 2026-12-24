@@ -43,6 +43,7 @@ uses
   PasSDL3.GUI.Controls.FontPicker,
   PasSDL3.GUI.Controls.Code,
   PasSDL3.GUI.Controls.Chat,
+  PasSDL3.GUI.Controls.Markdown,
   PasSDL3.GUI.Controls.RichText,
   PasSDL3.GUI.Controls.Keyframes,
   PasSDL3.GUI.Controls.Waveform,
@@ -860,12 +861,19 @@ begin
       raise EArgumentException.Create('Invalid activity frame interval');
     TGuiActivityIndicator(AControl).FrameInterval:=Cardinal(DelayValue);
   end;
+  if AControl IS TGuiMarkdown then
+  begin
+    if ANode.HasAttribute('mode') then
+      TGuiMarkdown(AControl).Mode:=TGuiMarkdownMode(GuiXmlChoice(TypeInfo(TGuiMarkdownMode), Attr(ANode, 'mode', 'text')))
+    else if NOT AttrBool(ANode, 'readOnly', True) then TGuiMarkdown(AControl).Mode:=gmmVisual;
+    CaptionValue:=Attr(ANode, 'text', Attr(ANode, 'caption', ANode.Text));
+  end;
   if AControl IS TGuiEdit then
   begin
     if NOT (AControl IS TGuiSpinEdit) AND NOT (AControl IS TGuiComboBox) AND
       NOT (AControl IS TGuiColorPicker) AND NOT (AControl IS TGuiNumericEdit) AND NOT (AControl IS TGuiDatePicker) then
       TGuiEdit(AControl).Text:=CaptionValue;
-    TGuiEdit(AControl).UseDefaultPopup:=AttrBool(ANode, 'useDefaultPopup', True);
+    TGuiEdit(AControl).UseDefaultPopup:=AttrBool(ANode, 'useDefaultPopup', TGuiEdit(AControl).UseDefaultPopup);
     TGuiEdit(AControl).CaretBlink:=AttrBool(ANode, 'caretBlink', True);
     TGuiEdit(AControl).ReadOnly:=AttrBool(ANode, 'readOnly', TGuiEdit(AControl).ReadOnly);
     TGuiEdit(AControl).Placeholder:=Attr(ANode, 'placeholder', TGuiEdit(AControl).Placeholder);
@@ -1250,7 +1258,7 @@ begin
 end;
 
 const
-  ELEMENTS: array[0..116] of TGuiXmlLoader.TElement = (
+  ELEMENTS: array[0..117] of TGuiXmlLoader.TElement = (
     (FName: 'gui'; FControl: TGuiForm),
     (FName: 'root'; FControl: TGuiForm),
     (FName: 'panel'; FControl: TGuiPanel),
@@ -1285,6 +1293,7 @@ const
     (FName: 'fontpicker'; FControl: TGuiFontPicker),
     (FName: 'codeeditor'; FControl: TGuiCodeEditor),
     (FName: 'chatbox'; FControl: TGuiChatBox),
+    (FName: 'markdown'; FControl: TGuiMarkdown),
     (FName: 'richtext'; FControl: TGuiRichText),
     (FName: 'keyframeeditor'; FControl: TGuiKeyframeEditor),
     (FName: 'waveform'; FControl: TGuiWaveform),

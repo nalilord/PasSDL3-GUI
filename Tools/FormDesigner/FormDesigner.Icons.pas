@@ -27,7 +27,7 @@ const
   { Shapes on a grid of 16 by 16. Lower case draws in the text color, upper case
     in the accent color: r x,y,w,h frame, f filled rectangle, l x1,y1,x2,y2 line,
     c x,y,radius circle, d disc, o x,y,w,h,radius rounded frame. }
-  ICONS_SOURCE: array[0..151] of String = (
+  ICONS_SOURCE: array[0..152] of String = (
     'gui=r1,2,14,12 F1,2,14,3',
     'root=r1,2,14,12 F1,2,14,3',
     'label=l3,13,8,3 l8,3,13,13 L5,10,11,10',
@@ -133,6 +133,7 @@ const
     'richtooltip=o1,2,14,9,2 l6,11,8,14 l8,14,10,11 L4,5,12,5 l4,8,10,8',
     'notificationcenter=l4,11,4,7 l4,7,8,3 l8,3,12,7 l12,7,12,11 l2,11,14,11 D8,13,1.5',
     'commandpalette=r1,2,14,12 L3,5,5,7 L5,7,3,9 l7,9,12,9',
+    'markdown=r1,3,14,10 L3,10,3,6 L3,6,6,9 L6,9,9,6 L9,6,9,10 l12,6,12,10 l10,8,12,10 l12,10,14,8',
     'richtext=L2,3,8,3 L5,3,5,8 l10,4,14,4 l10,8,14,8 l2,11,14,11 l2,14,10,14',
     'chatbox=o1,1,10,6,2 O5,9,10,6,2',
     'logview=r1,2,14,12 D4,5,1 l6,5,12,5 d4,8,1 l6,8,13,8 d4,11,1 l6,11,11,11',

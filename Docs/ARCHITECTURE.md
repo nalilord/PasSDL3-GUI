@@ -13,6 +13,7 @@ loop, resource lifetime and parent ownership rules.
 | --- | --- |
 | `PasSDL3.GUI.Types` | Geometry, color, brush, drawable, style, and input-event value types |
 | `PasSDL3.GUI.Text` / `.Grapheme` | Text helpers, Unicode boundaries and grapheme navigation |
+| `PasSDL3.GUI.Markdown` | Markdown block and inline parser, rendered text and source offsets |
 | `PasSDL3.GUI.StateStrings` | Per-row state kept separate from application objects |
 | `PasSDL3.GUI.Renderer.Canvas` / `.Renderer.SDL3` | Canvas drawing contract and SDL rendering backend |
 | `PasSDL3.GUI.Resources` | Named images, atlas regions and drawables |
@@ -58,6 +59,7 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Controls.Dates` | Inline calendar, popup date picker and segmented time picker |
 | `PasSDL3.GUI.Controls.FontPicker` | Font family, size, style selection and live preview |
 | `PasSDL3.GUI.Controls.Chat` | Message history, bubble layout, selection, unread count and delivery states |
+| `PasSDL3.GUI.Controls.Markdown` | Themed Markdown viewer and source and visual editing over the memo |
 | `PasSDL3.GUI.Controls.RichText` | Selectable styled text, links and inline drawables |
 | `PasSDL3.GUI.Controls.Code` | Pascal highlighting, indentation, gutter and folding over the memo |
 | `PasSDL3.GUI.Controls.Keyframes` | Keyframe tracks, timeline positions and shared curve editing |

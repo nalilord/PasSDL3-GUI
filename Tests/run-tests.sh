@@ -66,6 +66,7 @@ build_and_run Tests/NavigationTests.dpr NavigationTests
 build_and_run Tests/FileBrowserTests.dpr FileBrowserTests
 build_and_run Tests/PickerTests.dpr PickerTests
 build_and_run Tests/DocumentTests.dpr DocumentTests
+build_and_run Tests/MarkdownTests.dpr MarkdownTests
 build_and_run Tests/MediaEditorTests.dpr MediaEditorTests
 build_and_run Tests/CreativeTests.dpr CreativeTests
 build_and_run Tests/DragDropTests.dpr DragDropTests

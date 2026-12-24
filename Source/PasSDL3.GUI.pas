@@ -43,6 +43,8 @@ uses
   PasSDL3.GUI.Controls.FontPicker,
   PasSDL3.GUI.Controls.Code,
   PasSDL3.GUI.Controls.Chat,
+  PasSDL3.GUI.Markdown,
+  PasSDL3.GUI.Controls.Markdown,
   PasSDL3.GUI.Controls.RichText,
   PasSDL3.GUI.Controls.Keyframes,
   PasSDL3.GUI.Controls.Waveform,
@@ -371,6 +373,16 @@ type
   TGuiChatMessage = PasSDL3.GUI.Controls.Chat.TGuiChatMessage;
   TGuiChatDirection = PasSDL3.GUI.Controls.Chat.TGuiChatDirection;
   TGuiChatStatus = PasSDL3.GUI.Controls.Chat.TGuiChatStatus;
+  TGuiMarkdownOption = PasSDL3.GUI.Markdown.TGuiMarkdownOption;
+  TGuiMarkdownOptions = PasSDL3.GUI.Markdown.TGuiMarkdownOptions;
+  TGuiMarkdownKind = PasSDL3.GUI.Markdown.TGuiMarkdownKind;
+  TGuiMarkdownStyle = PasSDL3.GUI.Markdown.TGuiMarkdownStyle;
+  TGuiMarkdownStyles = PasSDL3.GUI.Markdown.TGuiMarkdownStyles;
+  TGuiMarkdownRun = PasSDL3.GUI.Markdown.TGuiMarkdownRun;
+  TGuiMarkdownElement = PasSDL3.GUI.Markdown.TGuiMarkdownElement;
+  TGuiMarkdownDocument = PasSDL3.GUI.Markdown.TGuiMarkdownDocument;
+  TGuiMarkdown = PasSDL3.GUI.Controls.Markdown.TGuiMarkdown;
+  TGuiMarkdownMode = PasSDL3.GUI.Controls.Markdown.TGuiMarkdownMode;
   TGuiRichText = PasSDL3.GUI.Controls.RichText.TGuiRichText;
   TGuiRichLinkEvent = PasSDL3.GUI.Controls.RichText.TGuiRichLinkEvent;
   TGuiKeyframeEditor = PasSDL3.GUI.Controls.Keyframes.TGuiKeyframeEditor;
@@ -467,6 +479,36 @@ const
   gtpHour = PasSDL3.GUI.Controls.Dates.gtpHour;
   gtpMinute = PasSDL3.GUI.Controls.Dates.gtpMinute;
   gtpSecond = PasSDL3.GUI.Controls.Dates.gtpSecond;
+  gmoTables = PasSDL3.GUI.Markdown.gmoTables;
+  gmoTasks = PasSDL3.GUI.Markdown.gmoTasks;
+  gmoStrike = PasSDL3.GUI.Markdown.gmoStrike;
+  gmoAutoLinks = PasSDL3.GUI.Markdown.gmoAutoLinks;
+  gmoImages = PasSDL3.GUI.Markdown.gmoImages;
+  gmoLinks = PasSDL3.GUI.Markdown.gmoLinks;
+  gmoFootnotes = PasSDL3.GUI.Markdown.gmoFootnotes;
+  gmoHighlight = PasSDL3.GUI.Markdown.gmoHighlight;
+  gmkParagraph = PasSDL3.GUI.Markdown.gmkParagraph;
+  gmkHeading = PasSDL3.GUI.Markdown.gmkHeading;
+  gmkQuote = PasSDL3.GUI.Markdown.gmkQuote;
+  gmkList = PasSDL3.GUI.Markdown.gmkList;
+  gmkTask = PasSDL3.GUI.Markdown.gmkTask;
+  gmkCode = PasSDL3.GUI.Markdown.gmkCode;
+  gmkRule = PasSDL3.GUI.Markdown.gmkRule;
+  gmkTableHeader = PasSDL3.GUI.Markdown.gmkTableHeader;
+  gmkFootnote = PasSDL3.GUI.Markdown.gmkFootnote;
+  gmkTableRow = PasSDL3.GUI.Markdown.gmkTableRow;
+  gmsBold = PasSDL3.GUI.Markdown.gmsBold;
+  gmsItalic = PasSDL3.GUI.Markdown.gmsItalic;
+  gmsStrike = PasSDL3.GUI.Markdown.gmsStrike;
+  gmsCode = PasSDL3.GUI.Markdown.gmsCode;
+  gmsHighlight = PasSDL3.GUI.Markdown.gmsHighlight;
+  gmsImage = PasSDL3.GUI.Markdown.gmsImage;
+  gmsMarker = PasSDL3.GUI.Markdown.gmsMarker;
+  gmmStatic = PasSDL3.GUI.Controls.Markdown.gmmStatic;
+  gmmText = PasSDL3.GUI.Controls.Markdown.gmmText;
+  gmmElement = PasSDL3.GUI.Controls.Markdown.gmmElement;
+  gmmSource = PasSDL3.GUI.Controls.Markdown.gmmSource;
+  gmmVisual = PasSDL3.GUI.Controls.Markdown.gmmVisual;
   gctPlain = PasSDL3.GUI.Controls.Code.gctPlain;
   gctKeyword = PasSDL3.GUI.Controls.Code.gctKeyword;
   gctNumber = PasSDL3.GUI.Controls.Code.gctNumber;

@@ -17,7 +17,7 @@ uses
   TestLab.Console, TestLab.Textures, TestLab.Prompts, TestLab.Feedback, TestLab.Ribbon, TestLab.VectorAnimation;
 
 const
-  LAB_PAGE_COUNT = 30;
+  LAB_PAGE_COUNT = 31;
 
 type
   TLabControlClass = class of TGuiControl;
@@ -73,6 +73,7 @@ type
     FCommandDemo: TTestLabCommands;
     FFileDemo: TTestLabFiles;
     FPickers: TTestLabPickers;
+    FMarkdown: TTestLabMarkdown;
     FDocs: TTestLabDocuments;
     FAnimation: TTestLabAnimation;
     FAudioDemo: TTestLabAudio;
@@ -233,7 +234,7 @@ const
     'Lifetime & stress', 'Checks & reports', 'Studio inspector', 'VU meters & mixer', 'Timeline editor', 'Composition designer',
     'Segment displays', 'Thumbnail gallery', 'Curve editor', 'Node editor', 'Data grid', 'Commands & tags', 'File browser',
     'Date, time & fonts', 'Text & code', 'Keyframes', 'Waveform & pan', 'Colour & position', 'Chat & emoji', 'LED matrix', 'Desktop ribbon',
-    'Vector animation');
+    'Vector animation', 'Markdown');
   EXPECTED_CLASSES = 'TGuiControl,TGuiContainer,TGuiLayerControl,TGuiPanel,TGuiFrame,TGuiStackPanel,TGuiGridPanel,' +
     'TGuiScrollBox,TGuiLabel,TGuiLinkLabel,TGuiImage,TGuiIcon,TGuiValueLabel,TGuiEdit,TGuiMemo,TGuiListBox,TGuiImageListBox,TGuiThumbnailList,' +
     'TGuiTreeView,TGuiHeaderControl,TGuiListView,TGuiItemTemplate,TGuiButton,TGuiToggleButton,TGuiCheckBox,' +
@@ -264,7 +265,7 @@ const
     'TGuiTimePicker,' +
     'TGuiFontPicker,' +
     'TGuiCodeEditor,' +
-    'TGuiRichText,TGuiChatBox,' +
+    'TGuiRichText,TGuiMarkdown,TGuiChatBox,' +
     'TGuiKeyframeEditor,' +
     'TGuiWaveform,' +
     'TGuiXYPad,' +
@@ -579,6 +580,9 @@ begin
   FVectorDemo:=TVectorDemo.Create;
   MakePage(29, 'Vector animation',
     'Replay the entrance, switch palettes or jump to a frame. Only the light sweep repeats after the tiles settle.', 610).Add(FVectorDemo);
+  FMarkdown:=TTestLabMarkdown.CreateMarkdown(FFonts, FResources);
+  MakePage(30, 'Markdown',
+    'Pick a heading to explore the syntax. Edit the source on the left or try the preview modes on the right.', 610).Add(FMarkdown);
 end;
 
 procedure TTestLab.BuildButtons;
@@ -1907,6 +1911,7 @@ begin
     23: Lines:=Lines + 'Drag diamonds' + #10 + 'Scrub timeline' + #10 + 'Change interpolation' + #10 + 'Move curve point';
     24: Lines:=Lines + 'Seek / select' + #10 + 'Add markers' + #10 + 'Zoom / pan' + #10 + 'Centre balance';
     29: Lines:=Lines + 'Replay / pause' + #10 + 'Scrub and resume' + #10 + 'Change palette and size' + #10 + 'Toggle light sweep';
+    30: Lines:=Lines + 'Jump to a heading' + #10 + 'Edit both panes' + #10 + 'Toggle a task' + #10 + 'Switch samples';
     28: Lines:=Lines + 'Drag width slider' + #10 + 'Try all three modes' + #10 + 'Save and revert' + #10 + 'Alt, H, 1, Enter';
     27: Lines:=Lines + 'Edit the sign' + #10 + 'Change shape and glow' + #10 + 'Scroll a long message' + #10 + 'Test every LED';
     26: Lines:=Lines + 'Send / Enter' + #10 + 'Insert emoji' + #10 + 'Select / copy' + #10 + 'Scroll up / simulate reply';
@@ -2482,6 +2487,12 @@ begin
           C.Free;
         end;
         RejectTabXml('<chatbox><outgoing status="unknown"/></chatbox>', 'Reject invalid chat delivery state');
+        C:=Loader.LoadFromString('<markdown mode="visual"># **Hello**</markdown>');
+        try
+          Check((TGuiMarkdown(C).PlainText = 'Hello') AND NOT TGuiMarkdown(C).ReadOnly, 'XML editable Markdown');
+        finally
+          C.Free;
+        end;
         C:=Loader.LoadFromString('<richtext><span text="Hello"/><br/><span link="x">World</span></richtext>');
         try
           Check(TGuiRichText(C).PlainText = 'Hello'#10'World', 'XML rich text runs');
@@ -3455,6 +3466,63 @@ var
     Render;
   end;
   procedure CaptureFrame(const AName: String); forward;
+  procedure CheckMarkdown;
+  var
+    Preview: TGuiMarkdown;
+    Kinds: set of TGuiMarkdownKind;
+    Styles: TGuiMarkdownStyles;
+    Levels: set of 1..6;
+    Block: TGuiMarkdownElement;
+    Run: TGuiMarkdownRun;
+    Index, Part, Task, Photos: Integer;
+    R: TGuiRect;
+    Original: String;
+  begin
+    Preview:=FMarkdown.Preview;
+    Kinds:=[];
+    Styles:=[];
+    Levels:=[];
+    Task:=-1;
+    Photos:=0;
+    for Index:=0 to Preview.ElementCount - 1 do
+    begin
+      Block:=Preview.Elements[Index];
+      Include(Kinds, Block.Kind);
+      if Block.Kind = gmkHeading then Include(Levels, Block.Level);
+      if Block.Kind = gmkTask then Task:=Index;
+      for Part:=Block.FirstRun to Block.FirstRun + Block.RunCount - 1 do
+      begin
+        Run:=Preview.Runs[Part];
+        Styles:=Styles + Run.Styles;
+        if (Run.Image <> '') AND (Preview.RunRect(Part).Height = 108) then Inc(Photos);
+      end;
+    end;
+    Check(Kinds = [Low(TGuiMarkdownKind)..High(TGuiMarkdownKind)], 'All Markdown block types in the sample');
+    Check((Levels = [1..6]) AND (Styles = [Low(TGuiMarkdownStyle)..High(TGuiMarkdownStyle)]), 'All heading levels and inline styles');
+    Check((Photos = 3) AND (Pos('Alt text for a missing still', Preview.PlainText) > 0), 'Inline, reference and linked images with alt text');
+    R:=FMarkdown.Headings.AbsoluteBounds;
+    ClickAt(R.Left + R.Width - 12, R.Top + R.Height / 2);
+    Check(FMarkdown.Headings.DroppedDown, 'Open the Markdown heading menu');
+    Index:=FMarkdown.Headings.Items.IndexOf('Lists and tasks');
+    R:=FMarkdown.Headings.PopupBounds;
+    ClickAt(R.Left + 18, R.Top + (Index + 0.5) * FMarkdown.Headings.ItemHeight);
+    Render;
+    Check((FMarkdown.Source.ScrollY > 0) AND (Preview.ScrollY > 0), 'Jump to a heading in both panes');
+    Original:=Preview.Text;
+    Check((Task >= 0) AND Preview.ToggleTask(Task) AND (Preview.Text = FMarkdown.Source.Text), 'Markdown task synchronizes with source');
+    Preview.Undo;
+    Check((Preview.Text = Original) AND (Preview.Text = FMarkdown.Source.Text), 'Markdown preview undo synchronizes with source');
+    FMarkdown.Source.SetSelection(0, 0);
+    FMarkdown.Source.InsertText('## Draft'#10);
+    Check(FMarkdown.Headings.Items.IndexOf('Draft') = 1, 'Editing the source updates the heading menu');
+    R:=FMarkdown.Samples.SegmentRect(1);
+    ClickAt(R.Left + R.Width / 2, R.Top + R.Height / 2);
+    Check(Pos('# Northern Lights', Preview.Text) = 1, 'Field notes remain available');
+    FMarkdown.Samples.SelectedIndex:=0;
+    Check((Preview.Text = '## Draft'#10 + Original) AND (FMarkdown.Source.Text = Preview.Text), 'Switch samples without losing edits');
+    FMarkdown.Source.Text:=Original;
+    Render;
+  end;
   procedure CheckDocuments;
   var R: TGuiRect;
       Input: TGuiEvent;
@@ -4391,6 +4459,7 @@ begin
         if I = 25 then CheckGrading;
         if I = 26 then CheckChat;
         if I = 29 then CheckVectorAnimation;
+        if I = 30 then CheckMarkdown;
         if I = 3 then
         begin
           FPages[3].ScrollY:=FPages[3].MaxScrollY;

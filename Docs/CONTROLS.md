@@ -1,6 +1,6 @@
 # Control index
 
-Browse the **122 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
+Browse the **123 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
 
 Choose a task to open the developer guide, a class to open its implementation or a Test Lab section to see the example code. Some examples combine several controls. For instance, the chat page adds a composer and emoji picker to the message history.
 
@@ -58,6 +58,7 @@ Choose a task to open the developer guide, a class to open its implementation or
 | [Preview font styles](DEVELOPER_GUIDE.md#font-picker) | [`TGuiFontPicker`](../Source/PasSDL3.GUI.Controls.FontPicker.pas) | [Date, time & fonts](../Examples/01_test_lab/TestLab.Editors.pas) |
 | [Pick an emoji](DEVELOPER_GUIDE.md#emoji-picker) | [`TGuiEmojiPicker`](../Source/PasSDL3.GUI.Controls.Emoji.pas) | [Text & editing](../Examples/01_test_lab/TestLab.App.pas) |
 | [Group and select messages](DEVELOPER_GUIDE.md#chat-box) | [`TGuiChatBox`](../Source/PasSDL3.GUI.Controls.Chat.pas) | [Chat & emoji](../Examples/01_test_lab/TestLab.Chat.pas) |
+| [Display and edit Markdown](DEVELOPER_GUIDE.md#markdown) | [`TGuiMarkdown`](../Source/PasSDL3.GUI.Controls.Markdown.pas) | [Markdown](../Examples/01_test_lab/TestLab.Editors.pas) |
 | [Mix styled text, links and images](DEVELOPER_GUIDE.md#rich-text) | [`TGuiRichText`](../Source/PasSDL3.GUI.Controls.RichText.pas) | [Rich text & code](../Examples/01_test_lab/TestLab.Editors.pas) |
 | [Edit and fold Pascal code](DEVELOPER_GUIDE.md#code-editor) | [`TGuiCodeEditor`](../Source/PasSDL3.GUI.Controls.Code.pas) | [Rich text & code](../Examples/01_test_lab/TestLab.Editors.pas) |
 

@@ -108,7 +108,7 @@ const
   { group;kind;title;width;height;role;initial attributes;properties
     Roles: - control, c container, f flow container, p part. An empty group keeps
     the element out of the palette. }
-  KINDS: array[0..150] of String = (
+  KINDS: array[0..151] of String = (
     ';gui;Form;640;440;c;;caption unit:e(file,embed)=none',
     ';root;Form;640;440;c;;caption unit:e(file,embed)=none',
     'Standard;label;Label;120;24;-;caption=Label;caption',
@@ -229,6 +229,7 @@ const
     'Display;waveform;Waveform;300;100;-;samples=0,0.4,-0.4,0.8,-0.8,0.3,-0.3,0;samples sampleRate:i=48000',
     'Display;textureviewer;Texture viewer;260;200;-;;showGrid:b=true channel:e(rgba,red,green,blue,alpha)=rgba',
 
+    'Editors;markdown;Markdown;380;240;-;text=# Markdown;text mode:e(static,text,element,source,visual)=text',
     'Editors;richtext;Rich text;300;160;-;;',
     'Editors;chatbox;Chat box;300;260;-;;selectable:b=true showSelection:b=true showTails:b=true showAvatars:b=true ' +
       'showPattern:b=false selectionColor:c incomingColor:c outgoingColor:c senderFont detailFont emojiFont',

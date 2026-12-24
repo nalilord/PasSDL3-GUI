@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Control index](CONTROLS.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Run Test Lab](../Examples/01_test_lab/README.md#start-it)
 
-Explore all 30 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
+Explore all 31 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
 The captions suggest an interaction to try in the running example.
 
 [Design](#design-and-animation) · [Audio](#audio-and-displays) · [Editing](#browsing-and-editing) · [Controls](#application-controls) · [Diagnostics](#diagnostics) · [Standalone examples](#standalone-examples)
@@ -39,6 +39,11 @@ The captions suggest an interaction to try in the running example.
 
 
 ## Browsing and editing
+
+[![Markdown source beside two coastal photos, formatted text and nested quotes](images/test-lab-markdown-studio.png)](images/test-lab-markdown-studio.png)
+
+In [Markdown](../Examples/01_test_lab/README.md#markdown), choose **Lists and tasks** from **Jump to heading** and check a task in the preview.
+Try [Dark](images/test-lab-markdown-dark.png) or [Reactor](images/test-lab-markdown-reactor.png).
 
 | [Thumbnail gallery](../Examples/01_test_lab/TestLab.Gallery.pas) | [File browser](../Examples/01_test_lab/TestLab.Desktop.pas) |
 | :---: | :---: |

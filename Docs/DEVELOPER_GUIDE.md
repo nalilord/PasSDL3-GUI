@@ -22,7 +22,7 @@ Linux64 use SDL3 and SDL3_ttf. The optional [XML loader](#xml-layouts) requires 
 
 `uses PasSDL3.GUI;` exposes the visual classes, context, public control enums
 and geometry, colour and style factories. The [public API test](../Tests/AllPublicApiTests.dpr)
-constructs all 122 visual classes through the facade. Import individual units
+constructs all 123 visual classes through the facade. Import individual units
 for services such as themes and font rendering.
 
 ### Basic Window
@@ -53,7 +53,7 @@ Set `PASSDL3_GUI_EMOJI_FONT` separately to choose an [emoji face](#emoji-font-fa
 
 For a comprehensive interactive gallery, build
 [`Examples/01_test_lab/TestLab.dpr`](../Examples/01_test_lab/TestLab.dpr).
-The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 30 sections, manual checklists, automated scenarios, screenshots, and reports.
+The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 31 sections, manual checklists, automated scenarios, screenshots, and reports.
 
 ```sh
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
@@ -2339,6 +2339,114 @@ Supply image drawables from the host with `AddImage`.
   <span link="cue" color="#6cb7fc" underline="true">Select the title cue</span>
 </richtext>
 ```
+
+## Markdown
+
+Open [Markdown in Test Lab](../Examples/01_test_lab/README.md#markdown) and use
+**Jump to heading** in **All elements** to compare syntax and output. Switch to
+**Field notes** for a shorter [two-pane example](../Examples/01_test_lab/TestLab.Editors.pas).
+A single `TGuiMarkdown` can also switch between
+source and rendered views without replacing the document or losing undo history.
+
+```pascal
+Notes:=TGuiMarkdown.Create;
+Parent.Add(Notes);
+Notes.Bounds:=GuiRect(16, 16, 520, 360);
+Notes.FontName:='body';
+Notes.OnResolveFont:=Fonts.ResolveFont;
+Notes.Mode:=gmmVisual;
+Notes.LoadText('# Field notes'#10'Meet **at the pier**.'#10'- [ ] Check the tide');
+Notes.OnChange:=NotesChanged;
+```
+
+The parent owns the control. `Text` and `Lines` always contain the Markdown
+source. Save `Text` to preserve the markup. `LoadText` normalizes line endings to
+LF, resets undo and scroll state, and skips `OnChange`. Assigning `Text` or
+editing interactively refreshes `PlainText` and `Elements` before `OnChange`.
+For a live preview, call `Preview.LoadText(Source.Text)` from the source
+control's change handler. The example uses a second handler for edits in the
+preview. Loading the other pane silently prevents a notification loop.
+
+| Mode | Interaction |
+| --- | --- |
+| `gmmStatic` | Display and scroll without tab focus, selection or link activation. |
+| `gmmText` (default) | Drag, extend with Shift and the arrow keys, copy rendered text or follow a link. |
+| `gmmElement` | Click a block or move with Up and Down. Ctrl+C copies the block. Escape clears it. |
+| `gmmSource` | Use the memo editor on the raw Markdown. Set `FontName` to `mono` for a fixed-width editor. |
+| `gmmVisual` | Edit the rendered text, click a checkbox or Ctrl+click a link. Enter continues a list at the end of an item. Enter again leaves an empty item. |
+
+Switching mode sets `ReadOnly` according to the table. Set it after selecting an
+editing mode to lock that view. In visual mode, select text and use **Ctrl+B**
+for bold, **Ctrl+I** for italics, **Ctrl+E** for inline code or **Ctrl+Shift+S**
+for strikethrough. **Ctrl+1** through **Ctrl+6** set the current heading level
+and **Ctrl+0** returns to a paragraph. Toolbar handlers can call
+`FormatSelection(gmsHighlight)`, `FormatBlock(gmkTask)`, `ToggleTask(Index)`
+or `SetLink(Target)`. Select a full link label and call `SetLink('')` to remove
+its destination. These functions return whether the edit was applied.
+Use Ctrl+Z and Ctrl+Y to undo and redo.
+
+`SetSelection`, `CaretIndex` and element and run source ranges use zero-based
+native string offsets with an exclusive end. `SetPlainSelection` accepts
+offsets into the rendered `PlainText`. Both respect grapheme boundaries.
+`SelectedText` returns the visible selection except in source mode, where it
+includes the syntax. Table cells copy as tab-separated text. Images copy as
+their alternative text.
+
+Inspect `Elements[0..ElementCount-1]` for kind, heading or list level, source
+range and task location. Each element covers one displayed source line,
+including a table row or a line of fenced code. Wrapped lines stay together.
+`SelectedElement` is -1 without an element selection. Pass an index to
+`SelectElement` or inspect `Runs[Elements[I].FirstRun + J]` for inline style,
+destination and image name, with J from zero through `RunCount - 1`.
+`ElementRect` and `RunRect` give screen coordinates after layout. The latter
+returns the first fragment. Requery indices and bounds after changes.
+
+### Markdown syntax and resources
+
+The parser handles ATX and Setext headings, quotes, numbered and bulleted
+lists, indentation, rules, fenced and indented code, emphasis, strong text,
+inline code, escapes, numeric and common named entities. It preserves line
+breaks. These extensions and resource options start enabled. Remove any set
+member to reparse the current document, for example
+`Notes.Options:=Notes.Options - [gmoAutoLinks, gmoHighlight]`.
+
+| Option | Effect |
+| --- | --- |
+| `gmoTables` | Pipe tables with left, center and right alignment |
+| `gmoTasks` | Checked and unchecked list items |
+| `gmoStrike`, `gmoHighlight` | Double tilde and double equals spans |
+| `gmoLinks`, `gmoAutoLinks` | Inline, reference and angle-bracket links, plus optional bare HTTP and HTTPS links |
+| `gmoImages` | Inline and reference images supplied by the host |
+| `gmoFootnotes` | Jump from `[^id]` to the corresponding single-line `[^id]: …` definition |
+
+Register image names with `Notes.RegisterImage('harbor', Drawable, 320, 180)`
+and use `![Harbor](harbor)`. Keep the texture alive while the control can
+draw it. `ClearImages` releases registrations. Missing images show alt text.
+The control never downloads resources or launches URLs. Handle `OnLink` to
+validate and route destinations. Keep the event receivers alive while attached.
+
+With an SDL_ttf font collection, register `body` and `mono` and assign
+`OnResolveFont` as above to resolve size, weight and slant. `FontSize` defaults
+to 15. Without a resolver the control asks the canvas for `large`, `bold`,
+`italic` and `mono` font roles.
+
+This is a line-oriented Markdown dialect. Inline styles do not span lines.
+It does not implement every CommonMark or GitHub Flavored Markdown rule,
+HTML rendering, math typesetting or diagrams. HTML tags display as text.
+Visual edits modify the underlying source, so typing Markdown can introduce
+formatting. Use source mode for structural changes to tables, fences and
+nested blocks.
+
+In Delphi XML, supply the source in the element body or the `text` attribute.
+Use `mode="static"`, `"text"`, `"element"`, `"source"` or `"visual"`.
+With no mode, `readOnly="false"` selects visual editing.
+
+```xml
+<markdown mode="visual" width="520" height="360"># Field notes
+- [ ] Check the tide</markdown>
+```
+
+[Dark](images/test-lab-markdown-dark.png) · [Reactor](images/test-lab-markdown-reactor.png) · [Studio](images/test-lab-markdown-studio.png)
 
 ## Code editor
 

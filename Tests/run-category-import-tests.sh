@@ -38,6 +38,7 @@ projects=(
   CodeImportTests
   ChatImportTests
   RichTextImportTests
+  MarkdownImportTests
   KeyframesImportTests
   WaveformImportTests
   PadsImportTests
