@@ -40,10 +40,11 @@ The captions suggest an interaction to try in the running example.
 
 ## Browsing and editing
 
-[![Markdown source beside two coastal photos, formatted text and nested quotes](images/test-lab-markdown-studio.png)](images/test-lab-markdown-studio.png)
+[![Markdown source beside two coastal photos, formatted text and a footnote](images/test-lab-markdown-studio.png)](images/test-lab-markdown-studio.png)
 
 In [Markdown](../Examples/01_test_lab/README.md#markdown), choose **Lists and tasks** from **Jump to heading** and check a task in the preview.
 Try [Dark](images/test-lab-markdown-dark.png) or [Reactor](images/test-lab-markdown-reactor.png).
+Compare the [table alignment](images/test-lab-markdown-table-studio.png) and [Pascal syntax colors](images/test-lab-markdown-code-studio.png) in Studio.
 
 | [Thumbnail gallery](../Examples/01_test_lab/TestLab.Gallery.pas) | [File browser](../Examples/01_test_lab/TestLab.Desktop.pas) |
 | :---: | :---: |

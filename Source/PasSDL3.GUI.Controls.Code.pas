@@ -12,6 +12,14 @@ uses
 type
   TGuiCodeToken = (gctPlain, gctKeyword, gctNumber, gctString, gctComment);
 
+  TGuiPascalScanner = record
+  private
+    FMode: Integer;
+  public
+    // Start with a zeroed scanner. Next advances the one-based index and retains block comments across lines.
+    function Next(const ASource: String; var I: Integer; out WordText: String): TGuiCodeToken;
+  end;
+
   TGuiCodeEditor = class(TGuiMemo)
   private type
     TLine = record
@@ -63,6 +71,8 @@ type
     property TokenColors[AKind: TGuiCodeToken]: TGuiColor read GetColor write SetColor;
   end;
 
+function GuiCodeTokenColor(AKind: TGuiCodeToken; const ABackground: TGuiColor): TGuiColor;
+
 implementation
 
 uses SysUtils, Math;
@@ -80,10 +90,6 @@ begin
   FontName:='mono';
   Bounds:=GuiRect(0, 0, 580, 360);
   FIndent:=2;
-  FColors[gctKeyword]:=GuiColor(127, 185, 255);
-  FColors[gctNumber]:=GuiColor(212, 178, 255);
-  FColors[gctString]:=GuiColor(233, 179, 116);
-  FColors[gctComment]:=GuiColor(113, 183, 142);
   EnsureGutter;
 end;
 
@@ -106,8 +112,21 @@ end;
 
 function TGuiCodeEditor.GetColor(AKind: TGuiCodeToken): TGuiColor;
 begin
-  Result:=FColors[AKind];
-  if (AKind IN FCustomColors) OR (Style.BackgroundColor.G < 148) then Exit;
+  if AKind IN FCustomColors then Result:=FColors[AKind]
+  else Result:=GuiCodeTokenColor(AKind, Style.BackgroundColor);
+end;
+
+function GuiCodeTokenColor(AKind: TGuiCodeToken; const ABackground: TGuiColor): TGuiColor;
+begin
+  Result:=Default(TGuiColor);
+  if ABackground.G < 148 then
+    case AKind of
+      gctKeyword: Result:=GuiColor(127, 185, 255);
+      gctNumber: Result:=GuiColor(212, 178, 255);
+      gctString: Result:=GuiColor(233, 179, 116);
+      gctComment: Result:=GuiColor(113, 183, 142);
+    end
+  else
   case AKind of
     gctKeyword: Result:=GuiColor(32, 81, 169);
     gctNumber: Result:=GuiColor(116, 56, 160);
@@ -127,8 +146,80 @@ begin
   Result:=CharInSet(C, ['A'..'Z', 'a'..'z', '0'..'9', '_']) OR (Ord(C) > 127);
 end;
 
+function TGuiPascalScanner.Next(const ASource: String; var I: Integer; out WordText: String): TGuiCodeToken;
+var Start, N: Integer;
+    C: Char;
+begin
+  N:=Length(ASource);
+  WordText:='';
+  if (I < 1) OR (I > N) then Exit(gctPlain);
+  Start:=I;
+  C:=ASource[I];
+  if C = #10 then
+  begin
+    Inc(I);
+    Exit(gctPlain);
+  end;
+  Result:=gctPlain;
+  if (FMode <> 0) OR (C = '{') OR ((C = '(') AND (I < N) AND (ASource[I + 1] = '*')) then
+  begin
+    Result:=gctComment;
+    if FMode = 0 then
+    begin
+      if C = '{' then FMode:=1 else FMode:=2;
+      Inc(I, FMode);
+    end;
+    while (I <= N) AND (ASource[I] <> #10) do
+    begin
+      if (FMode = 1) AND (ASource[I] = '}') then
+      begin
+        Inc(I);
+        FMode:=0;
+        Break;
+      end;
+      if (FMode = 2) AND (ASource[I] = '*') AND (I < N) AND (ASource[I + 1] = ')') then
+      begin
+        Inc(I, 2);
+        FMode:=0;
+        Break;
+      end;
+      Inc(I);
+    end;
+  end
+  else if (C = '/') AND (I < N) AND (ASource[I + 1] = '/') then
+  begin
+    Result:=gctComment;
+    while (I <= N) AND (ASource[I] <> #10) do Inc(I);
+  end
+  else if C = #39 then
+  begin
+    Result:=gctString;
+    Inc(I);
+    while (I <= N) AND (ASource[I] <> #10) do
+    begin
+      Inc(I);
+      if ASource[I - 1] = #39 then
+        if (I <= N) AND (ASource[I] = #39) then Inc(I) else Break;
+    end;
+  end
+  else if CharInSet(C, ['0'..'9', '$']) then
+  begin
+    Result:=gctNumber;
+    Inc(I);
+    while (I <= N) AND CharInSet(ASource[I], ['0'..'9', 'a'..'f', 'A'..'F', '.']) do Inc(I);
+  end
+  else if Ident(C) then
+  begin
+    while (I <= N) AND Ident(ASource[I]) do Inc(I);
+    WordText:=LowerCase(Copy(ASource, Start, I - Start));
+    if Pos(' ' + WordText + ' ', KEYWORDS) > 0 then Result:=gctKeyword;
+  end
+  else Inc(I);
+end;
+
 procedure TGuiCodeEditor.Parse;
-var I, J, N, Start, L, Depth, OpenLine, Mode: Integer;
+var I, J, N, Start, L, Depth, OpenLine: Integer;
+    Scanner: TGuiPascalScanner;
     WordText, Previous: String;
     OldLines: TLineArray;
     Stack: array of Integer;
@@ -155,7 +246,7 @@ begin
   SetLength(Stack, 16);
   L:=0;
   Depth:=0;
-  Mode:=0;
+  Scanner:=Default(TGuiPascalScanner);
   I:=1;
   while I <= N do
   begin
@@ -169,59 +260,9 @@ begin
       Continue;
     end;
     Start:=I;
-    Kind:=gctPlain;
-    if (Mode <> 0) OR (C = '{') OR ((C = '(') AND (I < N) AND (FSource[I + 1] = '*')) then
+    Kind:=Scanner.Next(FSource, I, WordText);
+    if WordText <> '' then
     begin
-      Kind:=gctComment;
-      if Mode = 0 then
-      begin
-        if C = '{' then Mode:=1 else Mode:=2;
-        Inc(I, Mode);
-      end;
-      while (I <= N) AND (FSource[I] <> #10) do
-      begin
-        if (Mode = 1) AND (FSource[I] = '}') then
-        begin
-          Inc(I);
-          Mode:=0;
-          Break;
-        end;
-        if (Mode = 2) AND (FSource[I] = '*') AND (I < N) AND (FSource[I + 1] = ')') then
-        begin
-          Inc(I, 2);
-          Mode:=0;
-          Break;
-        end;
-        Inc(I);
-      end;
-    end
-    else if (C = '/') AND (I < N) AND (FSource[I + 1] = '/') then
-    begin
-      Kind:=gctComment;
-      while (I <= N) AND (FSource[I] <> #10) do Inc(I);
-    end
-    else if C = #39 then
-    begin
-      Kind:=gctString;
-      Inc(I);
-      while (I <= N) AND (FSource[I] <> #10) do
-      begin
-        Inc(I);
-        if FSource[I - 1] = #39 then
-          if (I <= N) AND (FSource[I] = #39) then Inc(I) else Break;
-      end;
-    end
-    else if CharInSet(C, ['0'..'9', '$']) then
-    begin
-      Kind:=gctNumber;
-      Inc(I);
-      while (I <= N) AND CharInSet(FSource[I], ['0'..'9', 'a'..'f', 'A'..'F', '.']) do Inc(I);
-    end
-    else if Ident(C) then
-    begin
-      while (I <= N) AND Ident(FSource[I]) do Inc(I);
-      WordText:=LowerCase(Copy(FSource, Start, I - Start));
-      if Pos(' ' + WordText + ' ', KEYWORDS) > 0 then Kind:=gctKeyword;
       if (WordText = 'begin') OR (WordText = 'case') OR (WordText = 'try') OR (WordText = 'repeat') OR (WordText = 'record') OR
         (WordText = 'asm') OR ((WordText = 'class') AND (Trim(Copy(FSource, FLines[L].FStart + 1, Start - FLines[L].FStart - 1)) <> '')) then
       begin
@@ -236,8 +277,7 @@ begin
         OpenLine:=Stack[Depth];
         if L > OpenLine then FLines[OpenLine].FEndLine:=L;
       end;
-    end
-    else Inc(I);
+    end;
     for J:=Start to I - 1 do FTokens[J - 1]:=Kind;
   end;
   FLines[L].FStop:=N;

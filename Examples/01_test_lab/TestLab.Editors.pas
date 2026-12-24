@@ -186,7 +186,7 @@ const
     '## Text styles'#10 +
     '**Bold**, *italic* and ***both together***.'#10 +
     '__Strong__ and _emphasis_ with underscores.'#10 +
-    '~~Postponed~~  ==Confirmed==  `Take 04`'#10 +
+    '~~Postponed~~  ==Confirmed==  `Take 04`'#10#10 +
     '> Wait for the beam to cross the water.'#10 +
     '> > Then roll the camera.'#10#10 +
     '---'#10#10 +
@@ -259,19 +259,19 @@ begin
   inherited Create;
   Bounds:=GuiRect(18, 82, 972, 504);
   FSamples:=TGuiSegmentedButton.Create;
-  FSamples.Bounds:=GuiRect(14, 10, 248, 32);
+  FSamples.Bounds:=GuiRect(14, 10, 220, 32);
   FSamples.AddItem('All elements');
   FSamples.AddItem('Field notes');
   FSamples.SelectedIndex:=0;
   Add(FSamples);
   FHeadings:=TGuiComboBox.Create;
-  FHeadings.Bounds:=GuiRect(272, 10, 196, 32);
+  FHeadings.Bounds:=GuiRect(244, 10, 176, 32);
   FHeadings.DropDownCount:=10;
   FHeadings.DropDownWidth:=240;
   FHeadings.OnAccept:=JumpToHeading;
   Add(FHeadings);
   FModes:=TGuiSegmentedButton.Create;
-  FModes.Bounds:=GuiRect(482, 10, 474, 32);
+  FModes.Bounds:=GuiRect(434, 10, 522, 32);
   FModes.AddItem('Static');
   FModes.AddItem('Text');
   FModes.AddItem('Element');
@@ -280,9 +280,9 @@ begin
   FModes.OnChange:=SwitchMode;
   Add(FModes);
   FSource:=TGuiMarkdown.Create;
-  FSource.Bounds:=GuiRect(14, 54, 454, 396);
+  FSource.Bounds:=GuiRect(14, 54, 406, 396);
   FSource.Mode:=gmmSource;
-  FSource.FontName:='mono';
+  FSource.FontName:='lab-output';
   FDrafts[0]:=ALL_ELEMENTS;
   FDrafts[1]:='# Northern Lights'#10 +
     '## Day 3 / West coast'#10 +
@@ -297,12 +297,12 @@ begin
     'Open the [cue sheet](cue) for `Scene 08`.';
   Add(FSource);
   FPreview:=TGuiMarkdown.Create;
-  FPreview.Bounds:=GuiRect(482, 54, 474, 396);
+  FPreview.Bounds:=GuiRect(434, 54, 522, 396);
   FPreview.FontName:='body';
   FPreview.OnResolveFont:=AFonts.ResolveFont;
   FPreview.Mode:=gmmVisual;
-  FPreview.RegisterImage('light', AResources.ImageDrawable('Lighthouse'), 192, 108);
-  FPreview.RegisterImage('headland', AResources.ImageDrawable('Headland'), 192, 108);
+  FPreview.RegisterImage('light', AResources.ImageDrawable('Lighthouse'), 232, 130.5);
+  FPreview.RegisterImage('headland', AResources.ImageDrawable('Headland'), 232, 130.5);
   FPreview.OnLink:=Follow;
   Add(FPreview);
   FSource.OnChange:=Sync;

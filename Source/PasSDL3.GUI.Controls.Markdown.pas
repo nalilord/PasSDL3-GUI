@@ -8,7 +8,8 @@ interface
 
 uses
   PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Renderer.Canvas, PasSDL3.GUI.Grapheme,
-  PasSDL3.GUI.Markdown, PasSDL3.GUI.Controls.Text, PasSDL3.GUI.Controls.RichText, PasSDL3.GUI.Controls.FontPicker;
+  PasSDL3.GUI.Markdown, PasSDL3.GUI.Controls.Text, PasSDL3.GUI.Controls.RichText, PasSDL3.GUI.Controls.FontPicker,
+  PasSDL3.GUI.Controls.Code;
 
 type
   TGuiMarkdownMode = (gmmStatic, gmmText, gmmElement, gmmSource, gmmVisual);
@@ -31,6 +32,7 @@ type
     FOptions: TGuiMarkdownOptions;
     FDoc: TGuiMarkdownDocument;
     FMap: TGuiGraphemeMap;
+    FTokens: array of TGuiCodeToken;
     FImages: array of TImage;
     FParts: array of TPart;
     FRects: array of TGuiRect;
@@ -45,12 +47,16 @@ type
     procedure SetResolve(AValue: TGuiResolveFontEvent);
     procedure SetFontSize(AValue: Integer);
     procedure Rebuild;
+    procedure HighlightCode;
     function GetPlainText: String;
     function GetElementCount: Integer;
     function GetElement(AIndex: Integer): TGuiMarkdownElement;
     function GetRun(AIndex: Integer): TGuiMarkdownRun;
     function FindImage(const AName: String): Integer;
+    function IsFootnoteReference(const R: TGuiMarkdownRun): Boolean;
     function ResolveFont(const E: TGuiMarkdownElement; const R: TGuiMarkdownRun): String;
+    function JoinsPrevious(AIndex: Integer): Boolean;
+    procedure DrawBlock(ACanvas: TGuiCanvas; AIndex: Integer; const B: TGuiRect);
     function EnsureLayout(ACanvas: TGuiCanvas): Boolean;
     function Layout(ACanvas: TGuiCanvas; AWidth: TGuiFloat; var AGuard: TGuiControl.TControlGuard): Boolean;
     procedure DrawPart(ACanvas: TGuiCanvas; AIndex, AStart, AStop: Integer);
@@ -175,6 +181,7 @@ begin
   Doc:=TGuiMarkdownDocument.Create(Text, FOptions);
   FDoc.Free;
   FDoc:=Doc;
+  HighlightCode;
   FDirty:=True;
   FCount:=0;
   FRects:=nil;
@@ -182,6 +189,33 @@ begin
   FPressedPart:=-1;
   FSelecting:=False;
   FSelected:=-1;
+end;
+
+procedure TGuiMarkdown.HighlightCode;
+var I, J, Start, P: Integer;
+    E: TGuiMarkdownElement;
+    R: TGuiMarkdownRun;
+    Scanner: TGuiPascalScanner;
+    Token: TGuiCodeToken;
+    WordText: String;
+begin
+  FTokens:=nil;
+  for I:=0 to ElementCount - 1 do
+  begin
+    E:=Elements[I];
+    if E.Kind <> gmkCode then Continue;
+    if NOT (SameText(E.Language, 'pascal') OR SameText(E.Language, 'delphi') OR SameText(E.Language, 'pas')) then Continue;
+    if NOT JoinsPrevious(I) then Scanner:=Default(TGuiPascalScanner);
+    if Length(FTokens) = 0 then SetLength(FTokens, Length(PlainText));
+    R:=Runs[E.FirstRun];
+    P:=R.PlainStart + 1;
+    while P <= R.PlainStop do
+    begin
+      Start:=P;
+      Token:=Scanner.Next(PlainText, P, WordText);
+      for J:=Start to P - 1 do FTokens[J - 1]:=Token;
+    end;
+  end;
 end;
 
 procedure TGuiMarkdown.LoadText(const AValue: String);
@@ -249,9 +283,14 @@ begin
   FDirty:=True;
 end;
 
+function TGuiMarkdown.IsFootnoteReference(const R: TGuiMarkdownRun): Boolean;
+begin
+  Result:=(Copy(R.Target, 1, 4) = '#fn-') AND (Copy(Text, R.Start + 1, 2) = '[^');
+end;
+
 function TGuiMarkdown.ResolveFont(const E: TGuiMarkdownElement; const R: TGuiMarkdownRun): String;
 const
-  SCALE: array[1..6] of Integer = (180, 155, 135, 120, 110, 100);
+  SCALE: array[1..6] of Integer = (210, 160, 135, 120, 110, 100);
 var Size: Integer;
 begin
   Result:=FontName;
@@ -260,7 +299,9 @@ begin
   begin
     if Result = '' then Result:='body';
     Size:=FFontSize;
-    if E.Kind = gmkHeading then Size:=Max(1, Size * SCALE[E.Level] DIV 100);
+    if E.Kind = gmkHeading then Size:=Max(1, Size * SCALE[E.Level] DIV 100)
+    else if IsFootnoteReference(R) then Size:=Max(1, Size * 4 DIV 5)
+    else if (gmsCode IN R.Styles) OR (E.Kind = gmkFootnote) then Size:=Max(1, Size - 1);
     Result:=FOnResolve(Result, Size, gmsBold IN R.Styles, gmsItalic IN R.Styles);
   end else
   if E.Kind = gmkHeading then Result:='large'
@@ -273,20 +314,61 @@ begin
   if FMode = gmmSource then Result:=inherited DocumentHeight else Result:=FHeight;
 end;
 
+function TGuiMarkdown.JoinsPrevious(AIndex: Integer): Boolean;
+var E, Prev: TGuiMarkdownElement;
+begin
+  Result:=False;
+  if (AIndex <= 0) OR (AIndex >= ElementCount) then Exit;
+  E:=Elements[AIndex];
+  Prev:=Elements[AIndex - 1];
+  case E.Kind of
+    gmkCode: Result:=(Prev.Kind = gmkCode) AND (Prev.Stop + 1 = E.Start) AND (Prev.Language = E.Language);
+    gmkQuote: Result:=Prev.Kind = gmkQuote;
+    gmkTableRow: Result:=Prev.Kind IN [gmkTableHeader, gmkTableRow];
+  end;
+end;
+
 function TGuiMarkdown.Layout(ACanvas: TGuiCanvas; AWidth: TGuiFloat; var AGuard: TGuiControl.TControlGuard): Boolean;
 var Doc: TGuiMarkdownDocument;
     E: TGuiMarkdownElement;
     R: TGuiMarkdownRun;
     I, J, K, First, Col, ImageIndex, Start, Stop, Row: Integer;
-    X, Y, H, Left, Right, Cell, Bottom, Top, FontHeight, W, Scale, Gap: TGuiFloat;
+    X, Y, H, Left, Right, Cell, Bottom, Top, FontHeight, W, Scale, Gap, Inset, Pad, Before, After, ImageScale: TGuiFloat;
     Rows: TGuiTextRows;
     S: String;
+  // A line of local images can share the available width. Keep inline images in the normal text flow.
+  function FitImages: TGuiFloat;
+  var Index, Picture, Spaces: Integer;
+      Width: TGuiFloat;
+      Run: TGuiMarkdownRun;
+  begin
+    Result:=0;
+    if (E.Kind <> gmkParagraph) OR (Length(FImages) = 0) OR (E.RunCount = 0) then Exit;
+    if NOT (gmsImage IN Runs[E.FirstRun].Styles) then Exit;
+    Width:=0;
+    Spaces:=0;
+    for Index:=E.FirstRun to E.FirstRun + E.RunCount - 1 do
+    begin
+      Run:=Runs[Index];
+      if gmsImage IN Run.Styles then
+      begin
+        Picture:=FindImage(Run.Image);
+        if Picture < 0 then Exit;
+        Width:=Width + FImages[Picture].FWidth;
+      end else
+      if Trim(Copy(PlainText, Run.PlainStart + 1, Run.PlainStop - Run.PlainStart)) = '' then Inc(Spaces)
+      else Exit;
+    end;
+    if Width > 0 then Result:=Min(1.0, (AWidth - Spaces * 12) / Width);
+    if Result < 0.5 then Result:=0;
+  end;
   procedure FinishLine;
   var Index: Integer;
       Shift: TGuiFloat;
   begin
     Shift:=0;
-    if Col > 0 then
+    if ImageScale > 0 then Shift:=Max(0, (Right - X) / 2)
+    else if Col > 0 then
       case E.Alignment[Col] of
         'C': Shift:=Max(0, (Right - X) / 2);
         'R': Shift:=Max(0, Right - X);
@@ -297,14 +379,14 @@ var Doc: TGuiMarkdownDocument;
       FParts[Index].FRect.Left:=FParts[Index].FRect.Left + Shift;
     end;
     First:=FCount;
-    Y:=Y + H + 3;
-    Bottom:=Max(Bottom, Y);
+    Bottom:=Max(Bottom, Y + H);
+    Y:=Y + H + Gap;
     X:=Left;
     H:=0;
   end;
   procedure Append(AStart, AStop: Integer; AWidth, AHeight: TGuiFloat; const ACarets: TGuiCaretPositions);
   begin
-    if (X > Left) AND (X + AWidth > Right) then FinishLine;
+    if (X > Left) AND (X + AWidth + 2 * Pad > Right + 0.01) then FinishLine;
     if FCount = Length(FParts) then SetLength(FParts, Max(16, 2 * FCount));
     FParts[FCount].FElement:=I;
     FParts[FCount].FRun:=J;
@@ -312,34 +394,74 @@ var Doc: TGuiMarkdownDocument;
     FParts[FCount].FStart:=AStart;
     FParts[FCount].FStop:=AStop;
     FParts[FCount].FFont:=ACanvas.FontName;
-    FParts[FCount].FRect:=GuiRect(X, Y, AWidth, AHeight);
+    FParts[FCount].FRect:=GuiRect(Inset + X + Pad, Y, AWidth, AHeight);
     FParts[FCount].FCarets:=ACarets;
     Inc(FCount);
-    X:=X + AWidth;
+    X:=X + AWidth + 2 * Pad;
     H:=Max(H, AHeight);
   end;
 begin
   Result:=False;
   Doc:=FDoc;
   FCount:=0;
-  Bottom:=0;
+  Inset:=Min(15, Trunc(AWidth / 28));
+  AWidth:=Max(1, AWidth - 2 * Inset);
+  Bottom:=Inset;
   SetLength(FRects, ElementCount);
   for I:=0 to ElementCount - 1 do
   begin
     E:=Elements[I];
-    Gap:=0;
-    if E.Kind IN [gmkTableHeader, gmkTableRow, gmkCode, gmkHeading, gmkQuote] then Gap:=3;
+    ImageScale:=FitImages;
+    Gap:=Max(4, Round(LineHeight * 0.25));
+    Before:=0;
+    After:=Gap;
+    Left:=E.Indent * 18;
+    Right:=AWidth;
+    case E.Kind of
+      gmkHeading:
+      begin
+        if I > 0 then Before:=10;
+        if E.Level = 1 then After:=14 else After:=10;
+      end;
+      gmkList, gmkTask:
+      begin
+        Left:=Left + (E.Level - 1) * 23;
+        After:=7;
+      end;
+      gmkCode, gmkQuote:
+      begin
+        if NOT JoinsPrevious(I) then
+        begin
+          if I > 0 then Bottom:=Bottom + 6;
+          Before:=10;
+          if (E.Kind = gmkCode) AND (E.Language <> '') then Before:=Before + LineHeight + 6;
+        end;
+        if E.Kind = gmkCode then
+        begin
+          Left:=14;
+          Gap:=2;
+        end;
+        Right:=Max(AWidth / 2, AWidth - 14);
+        if JoinsPrevious(I + 1) then After:=Gap else After:=10;
+      end;
+      gmkTableHeader, gmkTableRow:
+      begin
+        Before:=8;
+        After:=8;
+      end;
+      gmkParagraph:
+      begin
+        if ImageScale > 0 then After:=10
+        else if E.ContentStart >= E.ContentStop then After:=0;
+      end;
+    end;
     Top:=Bottom;
-    Y:=Top + Gap;
+    Y:=Top + Before;
     H:=0;
     First:=FCount;
     Col:=0;
     Cell:=AWidth / Max(1, Length(E.Alignment));
-    Left:=E.Indent * 15;
-    if E.Kind IN [gmkTask, gmkList] then Left:=Left + (E.Level - 1) * 18;
-    if E.Kind = gmkCode then Left:=10;
-    Left:=Min(Left, AWidth / 2);
-    Right:=AWidth;
+    Left:=Min(Left, Right / 2);
     X:=Left;
     for J:=E.FirstRun to E.FirstRun + E.RunCount - 1 do
     begin
@@ -348,41 +470,47 @@ begin
       begin
         if First < FCount then FinishLine;
         Col:=R.Column;
-        Left:=(Col - 1) * Cell + Min(7, Cell / 5);
-        Right:=Col * Cell - Min(7, Cell / 5);
+        Left:=(Col - 1) * Cell + Min(12, Cell / 6);
+        Right:=Col * Cell - Min(12, Cell / 6);
         X:=Left;
-        Y:=Top + Gap;
+        Y:=Top + Before;
       end;
       ACanvas.FontName:=ResolveFont(E, R);
       if NOT AGuard.Alive OR (FDoc <> Doc) then Exit;
       FontHeight:=Max(LineHeight, ACanvas.MeasureText('Mg').Height);
+      if (E.Kind = gmkParagraph) AND (E.ContentStart >= E.ContentStop) then FontHeight:=LineHeight * 0.55;
       ImageIndex:=-1;
+      Pad:=0;
       if gmsImage IN R.Styles then ImageIndex:=FindImage(R.Image);
-      if (ImageIndex >= 0) OR (gmsMarker IN R.Styles) then
+      if (ImageIndex >= 0) OR (gmsMarker IN R.Styles) OR (ImageScale > 0) then
       begin
-        W:=22;
+        W:=24;
         if ImageIndex >= 0 then
         begin
-          Scale:=Min(1.0, Max(1, Right - Left) / FImages[ImageIndex].FWidth);
+          Scale:=ImageScale;
+          if Scale = 0 then Scale:=Min(1.0, Max(1, Right - Left) / FImages[ImageIndex].FWidth);
           W:=Scale * FImages[ImageIndex].FWidth;
           FontHeight:=Scale * FImages[ImageIndex].FHeight;
         end else
-        if E.Kind = gmkRule then W:=AWidth
+        if ImageScale > 0 then W:=12
+        else if E.Kind = gmkRule then W:=Right - Left
         else if E.Kind = gmkList then W:=Max(W, ACanvas.MeasureText(Copy(PlainText, R.PlainStart + 1, R.PlainStop - R.PlainStart)).Width);
         Append(R.PlainStart, R.PlainStop, W, FontHeight, nil);
         if E.Kind IN [gmkList, gmkTask] then Left:=Min(X, AWidth / 2);
         Continue;
       end;
+      if (E.Kind <> gmkCode) AND (R.Styles * [gmsCode, gmsHighlight] <> []) then Pad:=Min(5, (Right - Left) / 8);
       Start:=R.PlainStart;
       repeat
         Stop:=Start;
-        while Stop < R.PlainStop do
+        if Pad > 0 then Stop:=R.PlainStop
+        else while Stop < R.PlainStop do
         begin
           Inc(Stop);
           if PlainText[Stop] = ' ' then Break;
         end;
         S:=Copy(PlainText, Start + 1, Stop - Start);
-        Rows:=GuiLayoutText(ACanvas, S, Max(1, Right - Left), True);
+        Rows:=GuiLayoutText(ACanvas, S, Max(1, Right - Left - 2 * Pad), True);
         for Row:=0 to High(Rows) do
         begin
           if Row > 0 then FinishLine;
@@ -393,10 +521,11 @@ begin
       until Start >= R.PlainStop;
     end;
     if First < FCount then FinishLine;
-    Bottom:=Bottom + Gap;
-    FRects[I]:=GuiRect(0, Top, AWidth, Bottom - Top);
+    Bottom:=Bottom + After;
+    FRects[I]:=GuiRect(Inset, Top, AWidth, Bottom - Top);
+    if (E.Kind IN [gmkCode, gmkQuote, gmkTableRow]) AND NOT JoinsPrevious(I + 1) then Bottom:=Bottom + 6;
   end;
-  FHeight:=Bottom;
+  FHeight:=Bottom + Inset;
   SetLength(FParts, FCount);
   Result:=True;
 end;
@@ -544,6 +673,54 @@ begin
   Result:=CaretRect;
 end;
 
+procedure TGuiMarkdown.DrawBlock(ACanvas: TGuiCanvas; AIndex: Integer; const B: TGuiRect);
+var E: TGuiMarkdownElement;
+    Box: TGuiRect;
+    Fill, Divider: TGuiColor;
+    J: Integer;
+    Joined, More: Boolean;
+    Caption: String;
+begin
+  E:=Elements[AIndex];
+  Divider:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.15);
+  if E.Kind IN [gmkCode, gmkQuote, gmkTableHeader, gmkTableRow] then
+  begin
+    Joined:=JoinsPrevious(AIndex);
+    More:=JoinsPrevious(AIndex + 1);
+    case E.Kind of
+      gmkTableHeader: Fill:=GuiMixColor(Style.BackgroundColor, Style.CheckedBorderColor, 0.14);
+      gmkQuote: Fill:=GuiMixColor(Style.BackgroundColor, Style.CheckedBorderColor, 0.08);
+      gmkTableRow: Fill:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.025);
+      else Fill:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.065);
+    end;
+    // Clip the shared edges so a block keeps its outline when scrolled partway out of view.
+    Box:=B;
+    if Joined then
+    begin
+      Box.Top:=Box.Top - 8;
+      Box.Height:=Box.Height + 8;
+    end;
+    if More then Box.Height:=Box.Height + 8;
+    ACanvas.PushClipRect(B);
+    try
+      ACanvas.FillRoundedRect(Box, 7, Fill);
+      if E.Kind <> gmkQuote then ACanvas.DrawRoundedBorder(Box, 7, 1, Divider);
+    finally
+      ACanvas.PopClipRect;
+    end;
+    if E.Kind = gmkTableRow then ACanvas.FillRect(GuiRect(B.Left, B.Top, B.Width, 1), Divider);
+    if (E.Kind = gmkCode) AND NOT Joined AND (E.Language <> '') AND (B.Width > 28) then
+    begin
+      Box:=GuiRect(B.Left + 14, B.Top + 7, B.Width - 28, LineHeight);
+      ACanvas.FontName:='mono';
+      Caption:=ACanvas.FitCaption(UpperCase(E.Language), Box.Width);
+      ACanvas.DrawText(Caption, Box, GuiMixColor(Style.TextColor, Style.BackgroundColor, 0.32));
+    end;
+  end;
+  for J:=1 to Min(E.Indent, Trunc(B.Width / 36)) do
+    ACanvas.FillRect(GuiRect(B.Left + 18 * (J - 1), B.Top, 3, B.Height), Style.CheckedBorderColor);
+end;
+
 procedure TGuiMarkdown.DrawPart(ACanvas: TGuiCanvas; AIndex, AStart, AStop: Integer);
 var Part: TPart;
     R: TGuiMarkdownRun;
@@ -553,14 +730,38 @@ var Part: TPart;
     A, Z: Integer;
     X, W: TGuiFloat;
     S: String;
+  procedure DrawCode;
+  var I, J: Integer;
+      Color: TGuiColor;
+      Token: TGuiCodeToken;
+  begin
+    I:=Part.FStart;
+    while I < Part.FStop do
+    begin
+      Token:=FTokens[I];
+      J:=I + 1;
+      while (J < Part.FStop) AND (FTokens[J] = Token) do Inc(J);
+      Color:=GuiCodeTokenColor(Token, Style.BackgroundColor);
+      if Color.A = 0 then Color:=C;
+      Box:=B;
+      Box.Left:=B.Left + Part.FCarets[I - Part.FStart];
+      Box.Width:=Part.FCarets[J - Part.FStart] - Part.FCarets[I - Part.FStart];
+      ACanvas.DrawText(Copy(PlainText, I + 1, J - I), Box, Color);
+      I:=J;
+    end;
+  end;
 begin
   Part:=FParts[AIndex];
   B:=ViewRect(Part.FRect);
   R:=Runs[Part.FRun];
   E:=Elements[Part.FElement];
-  if (gmsCode IN R.Styles) AND (E.Kind <> gmkCode) then
-    ACanvas.FillRect(B, GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.13));
-  if gmsHighlight IN R.Styles then ACanvas.FillRect(B, GuiMixColor(Style.BackgroundColor, GuiColor(245, 180, 34), 0.42));
+  if (E.Kind <> gmkCode) AND (R.Styles * [gmsCode, gmsHighlight] <> []) then
+  begin
+    Box:=GuiRect(B.Left - 4, B.Top - 1, B.Width + 8, B.Height + 2);
+    if gmsHighlight IN R.Styles then C:=GuiMixColor(Style.BackgroundColor, GuiColor(255, 195, 43), 0.32)
+    else C:=GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.11);
+    ACanvas.FillRoundedRect(Box, 4, C);
+  end;
   A:=Max(AStart, Part.FStart);
   Z:=Min(AStop, Part.FStop);
   if (Z > A) AND (FMode <> gmmElement) then
@@ -575,7 +776,12 @@ begin
     ACanvas.DrawDrawable(Style.Selection, GuiRect(B.Left + X, B.Top, W, B.Height));
   end;
   C:=Style.TextColor;
-  if (R.Target <> '') OR (gmsMarker IN R.Styles) then C:=Style.CheckedBorderColor;
+  if (E.Kind IN [gmkQuote, gmkFootnote]) OR ((E.Kind = gmkHeading) AND (E.Level = 6)) then
+    C:=GuiMixColor(C, Style.BackgroundColor, 0.17);
+  if (gmsStrike IN R.Styles) OR ((E.Kind = gmkTask) AND (Text[E.TaskOffset + 1] <> ' ')) then
+    C:=GuiMixColor(C, Style.BackgroundColor, 0.34);
+  if (R.Target <> '') OR (gmsMarker IN R.Styles) OR ((E.Kind = gmkFootnote) AND (Part.FRun = E.FirstRun)) then
+    C:=Style.CheckedBorderColor;
   if NOT Enabled then C:=Style.DisabledTextColor;
   if Part.FImage >= 0 then
   begin
@@ -585,26 +791,50 @@ begin
   end;
   if E.Kind = gmkRule then
   begin
-    ACanvas.FillRect(GuiRect(B.Left, B.Top + B.Height / 2, B.Width, 1), Style.BorderColor);
+    ACanvas.FillRect(GuiRect(B.Left, B.Top + B.Height / 2, B.Width, 1), GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.21));
     Exit;
   end;
   if (E.Kind = gmkTask) AND (gmsMarker IN R.Styles) then
   begin
-    Box:=GuiRect(B.Left, B.Top + (B.Height - 15) / 2, 15, 15);
-    ACanvas.DrawBorder(Box, 1, C);
-    if Text[E.TaskOffset + 1] <> ' ' then ACanvas.DrawCheckMark(Box, C);
+    Box:=GuiRect(B.Left, B.Top + (B.Height - 16) / 2, 16, 16);
+    if Text[E.TaskOffset + 1] <> ' ' then
+    begin
+      ACanvas.FillRoundedRect(Box, 4, C);
+      if C.R * 299 + C.G * 587 + C.B * 114 > 148000 then C:=GuiColor(20, 24, 30) else C:=GuiColor(255, 255, 255);
+      ACanvas.DrawCheckMark(GuiInflateRect(Box, GuiBox(3)), C);
+    end else
+    ACanvas.DrawRoundedBorder(Box, 4, 1.5, GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.6));
     Exit;
   end;
   ACanvas.FontName:=Part.FFont;
+  if (E.Kind = gmkCode) AND Enabled AND (Length(FTokens) > 0) then
+  begin
+    DrawCode;
+    Exit;
+  end;
   S:=Copy(PlainText, Part.FStart + 1, Part.FStop - Part.FStart);
-  ACanvas.DrawText(S, B, C);
-  if R.Target <> '' then ACanvas.FillRect(GuiRect(B.Left, B.Top + B.Height - 1, B.Width, 1), C);
+  if (E.Kind = gmkList) AND (gmsMarker IN R.Styles) AND NOT CharInSet(S[1], ['0'..'9']) then
+  begin
+    Box:=GuiRect(B.Left + 5, B.Top + (B.Height - 6) / 2, 6, 6);
+    case E.Level of
+      1: ACanvas.FillRoundedRect(Box, 3, C);
+      2: ACanvas.DrawRoundedBorder(Box, 3, 1.5, C);
+      else ACanvas.FillRect(Box, C);
+    end;
+    Exit;
+  end;
+  if IsFootnoteReference(R) then ACanvas.DrawText(S, B, C, ghtaLeft, gvtaTop)
+  else
+  begin
+    ACanvas.DrawText(S, B, C);
+    if R.Target <> '' then
+      ACanvas.FillRect(GuiRect(B.Left, B.Top + B.Height - 1, B.Width, 1), GuiMixColor(C, Style.BackgroundColor, 0.38));
+  end;
   if gmsStrike IN R.Styles then ACanvas.FillRect(GuiRect(B.Left, B.Top + B.Height / 2, B.Width, 1), C);
 end;
 
 procedure TGuiMarkdown.PaintSelf(ACanvas: TGuiCanvas);
-var I, J, A, Z: Integer;
-    E: TGuiMarkdownElement;
+var I, A, Z: Integer;
     B, View: TGuiRect;
     Saved: String;
     States: TGuiControlVisualStates;
@@ -632,17 +862,7 @@ begin
       B:=ElementRect(I);
       if B.Top + B.Height < View.Top then Continue;
       if B.Top > View.Top + View.Height then Break;
-      E:=Elements[I];
-      if E.Kind IN [gmkCode, gmkTableHeader, gmkQuote] then
-        ACanvas.FillRect(B, GuiMixColor(Style.BackgroundColor, Style.TextColor, 0.08));
-      for J:=1 to E.Indent do
-        ACanvas.FillRect(GuiRect(B.Left + 15 * (J - 1), B.Top, 3, B.Height), Style.CheckedBorderColor);
-      if E.Alignment <> '' then
-      begin
-        ACanvas.DrawBorder(B, 1, Style.BorderColor);
-        for J:=1 to Length(E.Alignment) - 1 do
-          ACanvas.FillRect(GuiRect(B.Left + B.Width * J / Length(E.Alignment), B.Top, 1, B.Height), Style.BorderColor);
-      end;
+      DrawBlock(ACanvas, I, B);
       if FSelected = I then ACanvas.DrawDrawable(Style.Selection, B);
     end;
     for I:=0 to FCount - 1 do
@@ -914,7 +1134,7 @@ var A, B, K, N, I: Integer;
     Ctrl, Shift, Back: Boolean;
     R: TGuiRect;
     P: TGuiPoint;
-    Delta: TGuiFloat;
+    Delta, Distance: TGuiFloat;
 begin
   Result:=True;
   Ctrl:=gemCtrl IN AEvent.Modifiers;
@@ -995,11 +1215,24 @@ begin
     begin
       R:=CaretRect;
       P:=GuiPoint(R.Left, R.Top + R.Height / 2);
-      Delta:=R.Height + 4;
-      if (AEvent.KeyCode = $4000004B) OR (AEvent.KeyCode = $4000004E) then Delta:=GetContentRect.Height;
       case AEvent.KeyCode of
-        $40000051, $4000004E: P.Y:=P.Y + Delta;
-        $40000052, $4000004B: P.Y:=P.Y - Delta;
+        $40000051, $40000052:
+        begin
+          // All parts on a visual line share its center, including text next to tall images.
+          Delta:=MaxSingle;
+          for I:=0 to FCount - 1 do
+          begin
+            R:=ViewRect(FParts[I].FRect);
+            Distance:=R.Top + R.Height / 2 - P.Y;
+            if AEvent.KeyCode = $40000052 then Distance:=-Distance;
+            if Distance > 0.1 then Delta:=Min(Delta, Distance);
+          end;
+          if Delta = MaxSingle then Exit;
+          if AEvent.KeyCode = $40000052 then Delta:=-Delta;
+          P.Y:=P.Y + Delta;
+        end;
+        $4000004E: P.Y:=P.Y + GetContentRect.Height;
+        $4000004B: P.Y:=P.Y - GetContentRect.Height;
         $4000004A: P.X:=GetContentRect.Left;
         $4000004D: P.X:=GetContentRect.Left + GetContentRect.Width;
       end;

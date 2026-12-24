@@ -12,6 +12,9 @@ uses
 type
   TCanvas = class(TDataTestCanvas)
   public
+    FKeywordColor, FCommentColor, FPlainColor: TGuiColor;
+    procedure DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
+      AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign); override;
     function MeasureText(const AText: String): TGuiSize; override;
   end;
 
@@ -29,6 +32,14 @@ var ClipboardText: String;
 procedure CopyText(const S: String);
 begin
   ClipboardText:=S;
+end;
+
+procedure TCanvas.DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
+  AHorizontalAlign: TGuiHorizontalTextAlign; AVerticalAlign: TGuiVerticalTextAlign);
+begin
+  if AText = 'begin' then FKeywordColor:=AColor;
+  if AText = 'end}' then FCommentColor:=AColor;
+  if AText = 'plain' then FPlainColor:=AColor;
 end;
 
 function TCanvas.MeasureText(const AText: String): TGuiSize;
@@ -167,7 +178,38 @@ begin
     M.RegisterImage('local', GuiColorDrawable(GuiColor(12, 72, 196)), 90, 45);
     M.Paint(C);
     Check((M.PlainText = 'sample') AND (M.RunRect(0).Height = 45), 'Local image sizing and alternative text');
+    M.LoadText('![one](local) ![two](local)');
+    M.Bounds:=GuiRect(0, 0, 184, 180);
+    M.Paint(C);
+    B:=M.RunRect(2);
+    Check((B.Top = M.RunRect(0).Top) AND (B.Width < 90) AND (B.Width = 2 * B.Height) AND
+      (B.Left + B.Width <= M.ElementRect(0).Left + M.ElementRect(0).Width + 0.01), 'A photo pair scales together and keeps its aspect ratio');
+    M.Bounds:=GuiRect(0, 0, 500, 300);
+    M.LoadText('a'#10'![sample](local)'#10#10'## Next');
+    M.Paint(C);
+    M.SetPlainSelection(0, 0);
+    Key($40000051);
+    Check(M.CaretIndex = M.Elements[1].Start, 'Move down to a centered image');
+    Key($40000051);
+    Check(M.CaretIndex = M.Elements[2].Start, 'Move down from an image to a compact blank line');
+    Key($40000051);
+    Check(M.CaretIndex = M.Elements[3].ContentStart, 'Move down to a heading across its top margin');
+    Key($40000052);
+    Check(M.CaretIndex = M.Elements[2].Start, 'Move up to the blank line');
     M.ClearImages;
+    M.LoadText('a `two words` b');
+    M.Paint(C);
+    B:=M.RunRect(1);
+    Check((B.Width = 72) AND (M.RunRect(2).Left > B.Left + B.Width), 'Inline code shares one padded background across words');
+    Click(B);
+    M.InsertText('x');
+    Check(M.Text = 'a `xtwo words` b', 'Hit testing respects inline code padding');
+    M.LoadText('~~~pascal'#10'begin'#10'{open'#10'end}'#10'~~~'#10'~~~text'#10'plain'#10'~~~');
+    M.Paint(C);
+    Check((C.FKeywordColor.A > 0) AND (C.FCommentColor.A > 0) AND (C.FKeywordColor.R <> C.FPlainColor.R) AND
+      (C.FKeywordColor.R <> C.FCommentColor.R), 'Pascal highlighting preserves multiline comments and leaves text fences plain');
+    Check((C.ClipDepth = 0) AND (M.RunRect(0).Top > M.ElementRect(0).Top + M.LineHeight) AND
+      (M.RunRect(1).Top - M.RunRect(0).Top < M.ElementRect(0).Height), 'A fenced block reserves space for one language label');
     S:='abc';
     for I:=1 to 12 do S:=S + #10 + 'a long line of words';
     M.LoadText(S);

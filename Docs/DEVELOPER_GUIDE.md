@@ -2430,6 +2430,17 @@ With an SDL_ttf font collection, register `body` and `mono` and assign
 to 15. Without a resolver the control asks the canvas for `large`, `bold`,
 `italic` and `mono` font roles.
 
+Rendered modes add a small inset that shrinks with the view. A line of
+registered images is centered and scaled as a group when the images fit at
+half size or larger. Otherwise they wrap individually. Image aspect ratios
+are preserved. Use `ElementRect` and `RunRect` after layout for hit testing
+because headings, blank lines, tables and code use different spacing.
+
+Fenced code shows the language above the first line. The labels `pascal`,
+`pas` and `delphi` enable the code editor's Pascal syntax colors. Other
+languages use plain monospace text. Language labels are display decorations
+and stay out of copied text.
+
 This is a line-oriented Markdown dialect. Inline styles do not span lines.
 It does not implement every CommonMark or GitHub Flavored Markdown rule,
 HTML rendering, math typesetting or diagrams. HTML tags display as text.

@@ -111,7 +111,8 @@ right. Ctrl+click the first footnote in **Visual edit** to jump to its definitio
 
 Use **Jump to heading** to move both panes. Try **Lists and tasks** to toggle
 a checkbox or **Tables** to compare column alignment. **Code** shows inline,
-fenced and indented examples. The remaining sections cover links, image
+fenced and indented examples. The Pascal fence uses the code editor’s
+syntax colors. The remaining sections cover links, image
 fallbacks, escapes, entities, quotes, rules and all six heading levels.
 Edit a heading to update the menu.
 
@@ -584,11 +585,13 @@ a subshell so the dummy driver stays local to the test.
 )
 ```
 
-A complete Win64 capture produces **583 BMP files**. Each of seven theme
-choices has 31 section images and 52 interaction states. Two additional
+A complete Win64 capture produces **611 BMP files**. Each of seven theme
+choices has 31 section images and 56 interaction states. Two additional
 images show the Windows 95 combo box. For example, `page-27-theme-2.bmp`
 shows the Studio LED matrix and `page-29-theme-2.bmp` shows vector animation. Look for `combo-columns`, `combo-action`, `edit-menu`, `list-insert`, `scene-picker`, `gallery-search`,
 `custom-meters`, `chat-incoming` and `chat-outgoing` to inspect specific states.
+The Markdown captures include `markdown-text`, `markdown-lists`,
+`markdown-table` and `markdown-code` for each theme.
 Keep a separate output directory for each run you want to compare.
 
 `-self-test` (also accepted as `-smoke-test`) runs:

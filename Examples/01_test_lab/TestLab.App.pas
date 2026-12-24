@@ -3494,7 +3494,7 @@ var
       begin
         Run:=Preview.Runs[Part];
         Styles:=Styles + Run.Styles;
-        if (Run.Image <> '') AND (Preview.RunRect(Part).Height = 108) then Inc(Photos);
+        if (Run.Image <> '') AND (Preview.RunRect(Part).Height > 110) then Inc(Photos);
       end;
     end;
     Check(Kinds = [Low(TGuiMarkdownKind)..High(TGuiMarkdownKind)], 'All Markdown block types in the sample');
@@ -3508,6 +3508,19 @@ var
     ClickAt(R.Left + 18, R.Top + (Index + 0.5) * FMarkdown.Headings.ItemHeight);
     Render;
     Check((FMarkdown.Source.ScrollY > 0) AND (Preview.ScrollY > 0), 'Jump to a heading in both panes');
+    if CaptureDir <> '' then
+    begin
+      CaptureFrame(Format('markdown-lists-theme-%d', [J]));
+      FMarkdown.Headings.SelectedIndex:=FMarkdown.Headings.Items.IndexOf('Tables');
+      FMarkdown.Headings.AcceptSelection;
+      CaptureFrame(Format('markdown-table-theme-%d', [J]));
+      FMarkdown.Headings.SelectedIndex:=FMarkdown.Headings.Items.IndexOf('Code');
+      FMarkdown.Headings.AcceptSelection;
+      CaptureFrame(Format('markdown-code-theme-%d', [J]));
+      FMarkdown.Headings.SelectedIndex:=FMarkdown.Headings.Items.IndexOf('Text styles');
+      FMarkdown.Headings.AcceptSelection;
+      CaptureFrame(Format('markdown-text-theme-%d', [J]));
+    end;
     Original:=Preview.Text;
     Check((Task >= 0) AND Preview.ToggleTask(Task) AND (Preview.Text = FMarkdown.Source.Text), 'Markdown task synchronizes with source');
     Preview.Undo;
