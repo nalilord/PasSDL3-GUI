@@ -30,6 +30,8 @@ type
   private
     FCount: Integer;
   public
+    Moved, Before: TGuiTimelineItem;
+    procedure Reorder(Sender: TGuiControl; AItem, ABefore: TGuiTimelineItem);
     procedure Changed(Sender: TGuiControl);
     procedure DestroySender(Sender: TGuiControl);
     property Count: Integer read FCount;
@@ -76,6 +78,13 @@ procedure TProbeCanvas.PopClipRect;
 begin
   Dec(FDepth);
   if FDepth < 0 then raise Exception.Create('Unbalanced timeline clip');
+end;
+
+procedure TObserver.Reorder(Sender: TGuiControl; AItem, ABefore: TGuiTimelineItem);
+begin
+  Inc(FCount);
+  Moved:=AItem;
+  Before:=ABefore;
 end;
 
 procedure TObserver.Changed(Sender: TGuiControl);
@@ -390,6 +399,59 @@ begin
     CopyModel.Free;
     Stream.Free;
     Timeline.Free;
+  end;
+end;
+
+procedure TestReorder;
+var Context: TGuiContext;
+    Timeline: TGuiTimeline;
+    Track: TGuiTimelineTrack;
+    First, Second, Third, Before: TGuiTimelineItem;
+    Observer: TObserver;
+    X, Y, Target: Single;
+begin
+  Context:=TGuiContext.Create;
+  Observer:=TObserver.Create;
+  try
+    Context.Resize(900, 400);
+    Timeline:=TGuiTimeline.Create;
+    Timeline.Bounds:=GuiRect(10, 10, 800, 200);
+    Context.Root.Add(Timeline);
+    Timeline.PixelsPerSecond:=100;
+    Timeline.ShowTrackButtons:=False;
+    Timeline.AllowTrackResize:=False;
+    Timeline.OnReorder:=Observer.Reorder;
+    Track:=Timeline.AddTrack('Sequence');
+    Third:=Timeline.AddItem(Track, 'Three', 2000, 1000);
+    First:=Timeline.AddItem(Track, 'One', 0, 1000);
+    Second:=Timeline.AddItem(Track, 'Two', 1000, 1000);
+    X:=Timeline.TimeToX(500);
+    Y:=Timeline.TrackToY(0)+24;
+    Target:=Timeline.TimeToX(1750);
+    Check(Timeline.PreviewInsertion(0,GuiPoint(Timeline.TimeToX(1100),Y),Before) AND
+      (Before=Second) AND (Timeline.InsertionTime=1000), 'External insert uses time order');
+    Timeline.ClearInsertion;
+    PointerEvent(Context,gekMouseDown,X,Y);
+    PointerEvent(Context,gekMouseMove,Target,Y);
+    Check(Timeline.Reordering AND (Timeline.InsertionTime=2000) AND (First.StartTime=0), 'Packed move previews a boundary');
+    Key(Context,27);
+    PointerEvent(Context,gekMouseUp,Target,Y);
+    Check((Observer.Count=0) AND (Timeline.InsertionTrack=-1), 'Escape cancels reorder');
+    PointerEvent(Context,gekMouseDown,X,Y);
+    PointerEvent(Context,gekMouseUp,Target,Y);
+    Check((Observer.Count=1) AND (Observer.Moved=First) AND (Observer.Before=Third) AND
+      NOT Timeline.Editing AND NOT Timeline.CanUndo, 'Owner receives one reorder after capture');
+    PointerEvent(Context,gekMouseDown,X,Y);
+    PointerEvent(Context,gekMouseUp,Timeline.TimeToX(2850),Y);
+    Check((Observer.Count=2) AND (Observer.Before=nil), 'Append after the last clip');
+    PointerEvent(Context,gekMouseDown,X,Y);
+    PointerEvent(Context,gekMouseUp,Target,Timeline.AbsoluteBounds.Top+4);
+    Check(Observer.Count=2, 'Releasing outside the lane cancels');
+    Track.Locked:=True;
+    Check(NOT Timeline.PreviewInsertion(0,GuiPoint(X,Y),Before), 'Locked tracks refuse inserts');
+  finally
+    Observer.Free;
+    Context.Free;
   end;
 end;
 
@@ -722,6 +784,7 @@ begin
     TestSubTrackModel;
     TestSubTrackEditing;
     TestInput;
+    TestReorder;
     TestTrackResizing;
     TestOverlayScrollBars;
     TestGeometry;

@@ -1,6 +1,6 @@
 # Framework roadmap
 
-[Overview](../README.md) · [Control roadmap](CONTROL_ROADMAP.md) · [Architecture](ARCHITECTURE.md) · [Test Lab](../Examples/01_test_lab/README.md)
+[Overview](../README.md) · [Control roadmap](CONTROL_ROADMAP.md) · [Cross-platform plan](PasSDL3-GUI-Cross-Platform-Guide.md) · [Architecture](ARCHITECTURE.md) · [Test Lab](../Examples/01_test_lab/README.md)
 
 **Goal** — Make it quick to build a live tool in Pascal and practical to grow it into a polished SDL3 desktop application. Keep the existing retained control tree, ownership model and event API. Developers can opt into the new convenience APIs and diagnostics.
 

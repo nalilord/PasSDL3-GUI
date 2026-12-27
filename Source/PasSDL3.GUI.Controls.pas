@@ -94,6 +94,7 @@ type
   TGuiTimelineHitPart = PasSDL3.GUI.Controls.Timeline.TGuiTimelineHitPart;
   TGuiTimelineHit = PasSDL3.GUI.Controls.Timeline.TGuiTimelineHit;
   TGuiTimelineItemEvent = PasSDL3.GUI.Controls.Timeline.TGuiTimelineItemEvent;
+  TGuiTimelineReorderEvent = PasSDL3.GUI.Controls.Timeline.TGuiTimelineReorderEvent;
   TGuiLayoutState = PasSDL3.GUI.Controls.Base.TGuiLayoutState;
   TGuiContextServices = PasSDL3.GUI.Controls.Base.TGuiContextServices;
   TGuiInteractionStage = PasSDL3.GUI.Controls.Base.TGuiInteractionStage;
@@ -531,6 +532,7 @@ const
   grfClock = PasSDL3.GUI.Controls.Timeline.grfClock;
   gtmNone = PasSDL3.GUI.Controls.Timeline.gtmNone;
   gtmLeft = PasSDL3.GUI.Controls.Timeline.gtmLeft;
+  gtmFit = PasSDL3.GUI.Controls.Timeline.gtmFit;
   gtmStretch = PasSDL3.GUI.Controls.Timeline.gtmStretch;
   gtmTile = PasSDL3.GUI.Controls.Timeline.gtmTile;
   glkWorld = PasSDL3.GUI.Context.glkWorld;

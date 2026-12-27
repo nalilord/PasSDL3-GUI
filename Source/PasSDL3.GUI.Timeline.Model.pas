@@ -17,7 +17,7 @@ type
   TGuiTimelineTime = Int64; // Milliseconds, independent of zoom and frame rate.
   TGuiTimelineTrackKind = (gtkGeneric, gtkVideo, gtkAudio, gtkOverlay, gtkSubtitle, gtkEffect, gtkAutomation);
   TGuiTimelineRulerFormat = (grfMinutes, grfClock);
-  TGuiTimelineThumbnailMode = (gtmNone, gtmLeft, gtmStretch, gtmTile);
+  TGuiTimelineThumbnailMode = (gtmNone, gtmLeft, gtmStretch, gtmTile, gtmFit);
 
   TGuiTimelineItem = class
   private

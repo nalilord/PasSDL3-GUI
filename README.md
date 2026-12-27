@@ -169,6 +169,7 @@ For labels and editors, attach a [font renderer](Docs/DEVELOPER_GUIDE.md#integra
 | Choose a widget and find its source | [Control index](Docs/CONTROLS.md) · [Gallery](Docs/GALLERY.md) |
 | Integrate SDL, manage ownership or load XML | [Developer guide](Docs/DEVELOPER_GUIDE.md) · [XML layouts, Delphi only](Docs/DEVELOPER_GUIDE.md#xml-layouts) |
 | Build a desktop application | [Windows and ribbons](Docs/DEVELOPER_GUIDE.md#desktop-windows-and-ribbons) · [Folio source](Examples/04_folio/Folio.App.pas) · [Platform checks](Docs/WINDOWS_DESKTOP_PLAN.md#physical-desktop-checklist) |
+| Target another operating system | [Cross-platform implementation plan](Docs/PasSDL3-GUI-Cross-Platform-Guide.md) · [Compiler and runtime results](Docs/PasSDL3-GUI-Cross-Platform-Guide.md#test-evidence) |
 | Arrange a workspace | [Docking](Docs/DEVELOPER_GUIDE.md#docking-workspaces) · [Floating tool windows](Docs/DEVELOPER_GUIDE.md#desktop-floating) · [Desktop drops](Docs/DEVELOPER_GUIDE.md#desktop-file-drops) |
 | Browse large collections | [Virtual rows and selection](Docs/DEVELOPER_GUIDE.md#shared-selection-and-virtual-rows) · [Data grids](Docs/DEVELOPER_GUIDE.md#data-grid) |
 | Build a live editor | [Two-way bindings and undo](Docs/DEVELOPER_GUIDE.md#binding-an-inspector) · [Shared actions](Docs/DEVELOPER_GUIDE.md#actions-and-shortcuts) · [Input capture](Docs/DEVELOPER_GUIDE.md#input-capture) |

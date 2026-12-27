@@ -711,6 +711,15 @@ track headers extend to the bottom edge and the horizontal bar starts at
 the time axis. Dragging a thumb takes priority over trimming a clip or
 resizing a track. The header side of a separator remains available for resizing.
 
+For a sequence of adjacent clips, assign `OnReorder` to receive the moved item
+and the clip to insert before. A nil target means append. The owner applies
+the order and recalculates times. The control handles selection, the insertion
+marker and cancellation. External drags can use `PreviewInsertion` and
+`ClearInsertion` to show the same marker. Without a handler, clips move into
+available space as usual. Override `CanTrimItem` for fixed-length items.
+Use `ThumbnailMode:=gtmFit` to preserve the thumbnail source aspect ratio
+inside narrow clips. Single-track editors can turn off `ShowTrackButtons` and `AllowTrackResize`.
+
 By default the timeline reserves space for both bars. In that mode,
 `AutoHideScrollBars:=True` releases space on axes that fit. Overlay mode
 always uses the full lane area and only shows bars on overflowing axes.

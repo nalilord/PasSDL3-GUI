@@ -114,6 +114,7 @@ type
   TGuiTimelineHitPart = PasSDL3.GUI.Controls.Timeline.TGuiTimelineHitPart;
   TGuiTimelineHit = PasSDL3.GUI.Controls.Timeline.TGuiTimelineHit;
   TGuiTimelineItemEvent = PasSDL3.GUI.Controls.Timeline.TGuiTimelineItemEvent;
+  TGuiTimelineReorderEvent = PasSDL3.GUI.Controls.Timeline.TGuiTimelineReorderEvent;
   TGuiGroupBox = PasSDL3.GUI.Controls.Containers.TGuiGroupBox;
   TGuiExpander = PasSDL3.GUI.Controls.Containers.TGuiExpander;
   TGuiStatusBar = PasSDL3.GUI.Controls.Bars.TGuiStatusBar;
@@ -629,6 +630,7 @@ const
   grfClock = PasSDL3.GUI.Controls.Timeline.grfClock;
   gtmNone = PasSDL3.GUI.Controls.Timeline.gtmNone;
   gtmLeft = PasSDL3.GUI.Controls.Timeline.gtmLeft;
+  gtmFit = PasSDL3.GUI.Controls.Timeline.gtmFit;
   gtmStretch = PasSDL3.GUI.Controls.Timeline.gtmStretch;
   gtmTile = PasSDL3.GUI.Controls.Timeline.gtmTile;
   gmrNone = PasSDL3.GUI.Controls.Dialogs.gmrNone;

@@ -34,6 +34,8 @@ type
   end;
   TGuiTimelineItemEvent = procedure(Sender: TGuiControl; AItem: TGuiTimelineItem) of object;
 
+  TGuiTimelineReorderEvent = procedure(Sender: TGuiControl; AItem, ABefore: TGuiTimelineItem) of object;
+
   TGuiTimeline = class(TGuiControl)
   private type
     TOperation = (opNone, opMove, opLeft, opRight, opScrub, opPan, opScrollX, opScrollY, opTrackResize);
@@ -67,6 +69,11 @@ type
     FStartScrollX, FStartScrollY: Double;
     FOnChange, FOnSelectionChanged, FOnPlayheadChanged: TGuiNotifyEvent;
     FOnItemDblClick: TGuiTimelineItemEvent;
+    FOnReorder: TGuiTimelineReorderEvent;
+    FInsertTrack: Integer;
+    FInsertTime: TGuiTimelineTime;
+    FShowTrackButtons, FAllowTrackResize: Boolean;
+    function GetReordering: Boolean;
     procedure SetDuration(AValue: TGuiTimelineTime);
     function GetDuration: TGuiTimelineTime;
     procedure SetPlayhead(AValue: TGuiTimelineTime);
@@ -106,6 +113,7 @@ type
     procedure PaintTracks(ACanvas: TGuiCanvas);
     procedure PaintClip(ACanvas: TGuiCanvas; AItem: TGuiTimelineItem; const ARect: TGuiRect; AMuted: Boolean; ACaptionInset: TGuiFloat);
   protected
+    function CanTrimItem(AItem: TGuiTimelineItem): Boolean; virtual;
     procedure SetOverlayScrollBars(AValue: Boolean); override;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
@@ -146,6 +154,9 @@ type
     procedure SetSubTracksExpanded(ATrack: TGuiTimelineTrack; AValue: Boolean);
     procedure SetTrackHeight(ATrack: TGuiTimelineTrack; AValue: TGuiFloat);
     procedure SetItemLocked(AItem: TGuiTimelineItem; AValue: Boolean);
+    // ABefore is the next clip in time order, or nil for append.
+    function PreviewInsertion(ATrack: Integer; const APoint: TGuiPoint; out ABefore: TGuiTimelineItem): Boolean;
+    procedure ClearInsertion;
     procedure CancelEdit;
     procedure ClearHistory;
     procedure Undo;
@@ -177,6 +188,13 @@ type
     property OnChange: TGuiNotifyEvent read FOnChange write FOnChange;
     property OnSelectionChanged: TGuiNotifyEvent read FOnSelectionChanged write FOnSelectionChanged;
     property OnPlayheadChanged: TGuiNotifyEvent read FOnPlayheadChanged write FOnPlayheadChanged;
+    property ShowTrackButtons: Boolean read FShowTrackButtons write FShowTrackButtons;
+    property AllowTrackResize: Boolean read FAllowTrackResize write FAllowTrackResize;
+    property Reordering: Boolean read GetReordering;
+    property InsertionTrack: Integer read FInsertTrack;
+    property InsertionTime: TGuiTimelineTime read FInsertTime;
+    // When assigned, the owner commits a same-track reorder instead of a free move.
+    property OnReorder: TGuiTimelineReorderEvent read FOnReorder write FOnReorder;
     property OnItemDblClick: TGuiTimelineItemEvent read FOnItemDblClick write FOnItemDblClick;
   end;
 
@@ -192,6 +210,7 @@ const
   grfClock = PasSDL3.GUI.Timeline.Model.grfClock;
   gtmNone = PasSDL3.GUI.Timeline.Model.gtmNone;
   gtmLeft = PasSDL3.GUI.Timeline.Model.gtmLeft;
+  gtmFit = PasSDL3.GUI.Timeline.Model.gtmFit;
   gtmStretch = PasSDL3.GUI.Timeline.Model.gtmStretch;
   gtmTile = PasSDL3.GUI.Timeline.Model.gtmTile;
 
@@ -219,6 +238,9 @@ begin
   FRulerHeight:=32;
   FSnapEnabled:=True;
   FShowFrame:=True;
+  FShowTrackButtons:=True;
+  FAllowTrackResize:=True;
+  ClearInsertion;
   FSnapInterval:=100;
   FThumbnailMode:=gtmLeft;
   FPlayheadColor:=GuiColor(229, 80, 69);
@@ -384,7 +406,7 @@ var Rect: TGuiRect;
     Y, Height: TGuiFloat;
 begin
   Result:=-1;
-  if FReadOnly OR NOT Enabled then Exit;
+  if FReadOnly OR NOT Enabled OR NOT FAllowTrackResize then Exit;
   Rect:=LaneRect;
   if (APoint.X < AbsoluteBounds.Left) OR (APoint.X >= Rect.Left + Rect.Width) OR
     (APoint.Y < Rect.Top) OR (APoint.Y >= Rect.Top + Rect.Height) then Exit;
@@ -556,6 +578,7 @@ begin
         begin
           Result.Item:=Track.Items[J];
           Result.Part:=gthItem;
+          if NOT CanTrimItem(Result.Item) then Exit;
           if APoint.X < Clip.Left + Min(6, Clip.Width / 3) then Result.Part:=gthLeftEdge
           else if APoint.X >= Clip.Left + Clip.Width - Min(6, Clip.Width / 3) then Result.Part:=gthRightEdge;
           Exit;
@@ -815,6 +838,11 @@ begin
   Changed(Before);
 end;
 
+function TGuiTimeline.CanTrimItem(AItem: TGuiTimelineItem): Boolean;
+begin
+  Result:=True;
+end;
+
 function TGuiTimeline.TryTrimItem(AItem: TGuiTimelineItem; AStart, ADuration: TGuiTimelineTime): Boolean;
 var Index: Integer;
     Before: TGuiTimelineModel;
@@ -822,7 +850,7 @@ begin
   Result:=False;
   if FReadOnly OR (AItem = nil) then Exit;
   if FModel.FindItem(AItem.ID, Index) <> AItem then Exit;
-  if AItem.Locked OR NOT Fits(AItem, Index, AStart, ADuration) then Exit;
+  if AItem.Locked OR NOT CanTrimItem(AItem) OR NOT Fits(AItem, Index, AStart, ADuration) then Exit;
   if (AStart = AItem.StartTime) AND (ADuration = AItem.Duration) then Exit;
   Before:=FModel.Clone;
   AItem.SetSpan(AStart, ADuration);
@@ -990,9 +1018,52 @@ begin
   Changed(Before);
 end;
 
+procedure TGuiTimeline.ClearInsertion;
+begin
+  FInsertTrack:=-1;
+  FInsertTime:=0;
+end;
+
+function TGuiTimeline.GetReordering: Boolean;
+begin
+  Result:=(FOperation = opMove) AND Assigned(FOnReorder) AND (FInsertTrack >= 0);
+end;
+
+function TGuiTimeline.PreviewInsertion(ATrack: Integer; const APoint: TGuiPoint;
+  out ABefore: TGuiTimelineItem): Boolean;
+var Track: TGuiTimelineTrack;
+    Item: TGuiTimelineItem;
+    I: Integer;
+    Hit: TGuiTimelineHit;
+begin
+  ClearInsertion;
+  ABefore:=nil;
+  Result:=False;
+  if FReadOnly OR NOT Enabled OR (ATrack < 0) OR (ATrack >= FModel.Count) then Exit;
+  Track:=FModel.Tracks[ATrack];
+  if Track.EffectiveLocked OR NOT Track.EffectiveVisible then Exit;
+  Hit:=HitTestTimeline(APoint);
+  if (Hit.TrackIndex <> ATrack) OR NOT (Hit.Part IN [gthLane,gthPlayhead,gthItem,gthLeftEdge,gthRightEdge]) then Exit;
+  // Model order is independent of time order. Test in screen space to keep
+  // both halves of a clip selectable at high zoom, even for one millisecond.
+  for I:=0 to Track.Count - 1 do
+  begin
+    Item:=Track.Items[I];
+    if APoint.X < (TimeToX(Item.StartTime) + TimeToX(Item.EndTime)) / 2 then
+    begin
+      if (ABefore = nil) OR (Item.StartTime < ABefore.StartTime) then ABefore:=Item;
+    end
+    else FInsertTime:=Max(FInsertTime, Item.EndTime);
+  end;
+  if ABefore <> nil then FInsertTime:=ABefore.StartTime;
+  FInsertTrack:=ATrack;
+  Result:=True;
+end;
+
 procedure TGuiTimeline.CancelEdit;
 var Resizing: Boolean;
 begin
+  ClearInsertion;
   Resizing:=FOperation = opTrackResize;
   FOperation:=opNone;
   FDragID:=0;
@@ -1135,6 +1206,12 @@ begin
     CancelEdit;
     Exit;
   end;
+  if (FOperation = opMove) AND Assigned(FOnReorder) then
+  begin
+    if Abs(APoint.X - FStartMouse.X) < 4 then ClearInsertion
+    else PreviewInsertion(Index, APoint, Other);
+    Exit;
+  end;
   Delta:=Round((APoint.X - FStartMouse.X + FScrollX - FStartScrollX) * 1000 / FPixelsPerSecond);
   Start:=FOriginalStart;
   Stop:=Start + FOriginalDuration;
@@ -1191,7 +1268,7 @@ end;
 procedure TGuiTimeline.HandlePointer(var AEvent: TGuiEvent);
 var Hit: TGuiTimelineHit;
     Track: TGuiTimelineTrack;
-    Item: TGuiTimelineItem;
+    Item, BeforeItem: TGuiTimelineItem;
     Rect, Thumb: TGuiRect;
     Index, Target: Integer;
     ID, Start, Span: Int64;
@@ -1257,6 +1334,17 @@ begin
       Target:=FPreviewTrack;
       AEvent.Handled:=Operation <> opNone;
       Item:=FModel.FindItem(ID, Index);
+      if (Operation = opMove) AND Assigned(FOnReorder) then
+      begin
+        if Reordering AND (Item <> nil) AND PreviewInsertion(Index, AEvent.Position, BeforeItem)
+          AND (BeforeItem <> Item) then
+        begin
+          CancelEdit;
+          FOnReorder(Self, Item, BeforeItem);
+        end
+        else CancelEdit;
+        Exit;
+      end;
       CancelEdit;
       if Item = nil then Exit;
       if (Index <> FOriginalTrack) OR (Item.StartTime <> FOriginalStart) OR (Item.Duration <> FOriginalDuration) then Exit;
@@ -1338,7 +1426,7 @@ begin
         Track.Collapsed:=NOT Track.Collapsed;
         ClampScroll;
       end else
-      if NOT Track.Collapsed then
+      if FShowTrackButtons AND NOT Track.Collapsed then
       begin
         if GuiRectContains(HeaderButtonRect(Track, Thumb, True), AEvent.Position) then
         begin
@@ -1504,10 +1592,11 @@ end;
 
 procedure TGuiTimeline.PaintClip(ACanvas: TGuiCanvas; AItem: TGuiTimelineItem; const ARect: TGuiRect; AMuted: Boolean; ACaptionInset: TGuiFloat);
 var Color, TextColor: TGuiColor;
-    Body, ImageRect, Visible, LabelRect: TGuiRect;
+    Body, ImageRect, Visible, LabelRect, Source: TGuiRect;
     I, Index, LastIndex, J, Columns: Integer;
     X, Y, Height, Peak, Width, LabelHeight, Inset: TGuiFloat;
     Hot: Boolean;
+    Caption: String;
 begin
   if (ARect.Width <= 0) OR (ARect.Height <= 0) then Exit;
   Color:=AItem.Color;
@@ -1524,7 +1613,13 @@ begin
     LabelRect:=GuiRect(ARect.Left, ARect.Top + ARect.Height - LabelHeight, ARect.Width, LabelHeight);
     ACanvas.FillRect(LabelRect, Color);
     LabelRect.Height:=LabelRect.Height - Inset;
-    DrawControlText(ACanvas, AItem.Caption, GuiRect(LabelRect.Left + 7, LabelRect.Top,
+    Caption:=AItem.Caption;
+    if FThumbnailMode = gtmFit then
+    begin
+      if LabelRect.Width < 42 then Caption:=''
+      else Caption:=ACanvas.FitCaption(Caption, LabelRect.Width-14);
+    end;
+    DrawControlText(ACanvas, Caption, GuiRect(LabelRect.Left + 7, LabelRect.Top,
       Max(0, LabelRect.Width - 14), LabelRect.Height), TextColor);
     Body:=GuiRect(ARect.Left + 1, ARect.Top + 1, Max(0, ARect.Width - 2), Max(0, ARect.Height - LabelHeight - 2));
     if (Body.Height > 0) AND (Body.Width > 0) then
@@ -1533,6 +1628,17 @@ begin
       begin
         ImageRect:=Body;
         if FThumbnailMode IN [gtmLeft, gtmTile] then ImageRect.Width:=Min(Body.Width, Body.Height * 1.78);
+        if FThumbnailMode = gtmFit then
+        begin
+          Source:=AItem.Thumbnail.SourceRect;
+          if (Source.Width > 0) AND (Source.Height > 0) then
+          begin
+            Width:=Min(Body.Width, Body.Height * Source.Width / Source.Height);
+            ImageRect.Width:=Width;
+            ImageRect.Height:=Width * Source.Height / Source.Width;
+            ImageRect.Top:=Body.Top + (Body.Height - ImageRect.Height) / 2;
+          end;
+        end;
         ACanvas.PushClipRect(Body);
         try
           if FThumbnailMode = gtmTile then
@@ -1699,7 +1805,7 @@ begin
       end;
     end;
   end;
-  if NOT ATrack.Collapsed then
+  if FShowTrackButtons AND NOT ATrack.Collapsed then
   begin
     StateButton(False, ATrack.Muted, ATrack.EffectiveMuted, 'M');
     StateButton(True, ATrack.Locked, ATrack.EffectiveLocked, 'L');
@@ -1811,7 +1917,7 @@ end;
 
 procedure TGuiTimeline.PaintSelf(ACanvas: TGuiCanvas);
 var Rect, Clip: TGuiRect;
-    X: TGuiFloat;
+    X, Y: TGuiFloat;
     I: Integer;
     Color: TGuiColor;
 begin
@@ -1846,6 +1952,19 @@ begin
       PaintScrollBar(ACanvas, HorizontalTrack, ScrollThumb(True), goHorizontal, FOperation = opScrollX, OverlayScrollBars);
     if ContentHeight > LaneRect.Height then
       PaintScrollBar(ACanvas, VerticalTrack, ScrollThumb(False), goVertical, FOperation = opScrollY, OverlayScrollBars);
+    if (FInsertTrack >= 0) AND (FInsertTrack < FModel.Count) then
+    begin
+      Clip:=LaneRect;
+      X:=Floor(TimeToX(FInsertTime));
+      Y:=TrackToY(FInsertTrack);
+      ACanvas.PushClipRect(Clip);
+      try
+        ACanvas.FillRect(GuiRect(X-1, Y, 3, TrackHeight(FInsertTrack)), FSelectionColor);
+        ACanvas.FillConvexPolygon([GuiPoint(X-5,Y),GuiPoint(X+6,Y),GuiPoint(X,Y+6)], FSelectionColor);
+      finally
+        ACanvas.PopClipRect;
+      end;
+    end;
     if FShowFrame then ACanvas.DrawBorder(Rect, 1, Style.BorderColor);
     if Focused AND FocusVisible AND ShowFocus then GuiPaintFocusIndicator(ACanvas, Rect, Style);
   finally
