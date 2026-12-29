@@ -1,0 +1,25 @@
+Field notes
+
+Extract the entire folder and start FieldNotes.exe on Windows or
+./FieldNotes on Linux. Keep Portable.assets and the native libraries
+beside the executable.
+
+Select a picture to read its note. Scroll or swipe to find more views.
+Use Save notes or Ctrl+S to keep your changes. Menu can restore the
+original text of one entry. Use -compact for a narrow window.
+
+The journal is stored separately from this folder. To use a different
+location set PSG_PORTABLE_DATA before launching. Use a separate data
+directory per running instance.
+
+Windows    %APPDATA%\PasSDL3-GUI\FieldNotes
+Linux      $XDG_DATA_HOME/PasSDL3-GUI/FieldNotes
+           (normally ~/.local/share/PasSDL3-GUI/FieldNotes)
+
+To upgrade, close the app and unpack the new version into a fresh folder.
+To remove the app, delete its program folder. Your Lake.notes file and its
+backup stay in the data directory until you remove them.
+
+This is an unsigned development sample. See Licenses for notices covering
+the application and native libraries, and Portable.assets/OFL.txt for the
+bundled typeface.

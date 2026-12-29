@@ -76,6 +76,17 @@ else
 fi
 build_and_run Examples/04_folio/Folio.dpr Folio -self-test
 build_and_run Examples/05_wallboard/Wallboard.dpr Wallboard -self-test
+(
+  PSG_PORTABLE_TEST_DIR="$(mktemp -d "$target_output/notes.XXXXXXXX")"
+  export PSG_PORTABLE_TEST_DIR
+  trap 'rm -rf -- "$PSG_PORTABLE_TEST_DIR"' EXIT
+  if [[ "$PLATFORM" == Win64 ]]; then export WSLENV="$WSLENV:PSG_PORTABLE_TEST_DIR/p"; fi
+  build_and_run Examples/06_portable/Portable.dpr Portable -self-test
+  # Relaunch from a directory that contains neither the binary nor the assets.
+  cd "$PSG_PORTABLE_TEST_DIR"
+  if [[ "$PLATFORM" == Win64 ]]; then "$target_output/Portable.exe" -verify-restart
+  else "${test_runner[@]}" "$target_output/Portable" -verify-restart; fi
+)
 build_and_run Tests/DockLayoutTests.dpr DockLayoutTests
 build_and_run Tests/DockingTests.dpr DockingTests
 build_and_run Tests/DevToolsTests.dpr DevToolsTests

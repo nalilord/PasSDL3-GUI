@@ -21,6 +21,15 @@ catalogue in `Source` are distributed under the [Unicode License v3](Tests/Unico
 The picker uses [Unicode 17 emoji keyboard data](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt).
 Copyright © 1991–2026 Unicode, Inc.
 
+## Field notes
+
+[Field notes](Examples/06_portable) includes Liberation Sans Regular 2.1.5
+from [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts).
+Digitized data copyright © 2010 Google Corporation. Copyright © 2012 Red Hat, Inc.
+Keep the [SIL Open Font License 1.1 and notices](Examples/06_portable/Portable.assets/OFL.txt)
+with the bundled font when redistributing the sample. The original illustrations
+in `Postcards.png` are included under the project's MIT license.
+
 ## Native SDL libraries
 
 SDL3 and SDL3_ttf runtime libraries are not committed to this repository. Their

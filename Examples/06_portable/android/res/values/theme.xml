@@ -1,0 +1,6 @@
+<resources>
+    <color name="lake_background">#0E3936</color>
+    <style name="FieldNotes" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/lake_background</item>
+    </style>
+</resources>

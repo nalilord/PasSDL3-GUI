@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/lake_background" />
+    <item android:drawable="@drawable/lake" />
+</layer-list>
