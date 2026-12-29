@@ -245,7 +245,7 @@ const
   APP_TITLE = 'PasSDL3 Form Designer';
   { Stands for all elements of the tray in the structure. }
   TRAY_GROUP = '#tray';
-  THEMES: array[0..5] of String = ('Studio', 'Dark', 'Reactor', 'Windows 11 light', 'Windows 11 dark', 'Windows 95');
+  THEMES: array[0..6] of String = ('Studio', 'Dark', 'Reactor', 'Windows 11 light', 'Windows 11 dark', 'Windows 95', 'Wallboard');
 
 var
   { SDL may answer a file dialog from another thread, even after the window is gone. }
@@ -2215,6 +2215,7 @@ begin
     3: FSurface.Theme:=GuiWin11LightTheme;
     4: FSurface.Theme:=GuiWin11DarkTheme;
     5: FSurface.Theme:=GuiWin95Theme;
+    6: FSurface.Theme:=GuiWallboardTheme;
     else FSurface.Theme:=GuiStudioTheme;
   end;
   for I:=0 to High(THEMES) do

@@ -66,6 +66,17 @@ type
     property A: Byte read FA write FA;
   end;
 
+  TGuiValueBands = record
+  private
+    FCuts: array[0..2] of TGuiFloat;
+    FColors: array[0..3] of TGuiColor;
+    FActive: Boolean;
+  public
+    function NextBoundary(AFrom, ATo: TGuiFloat): TGuiFloat;
+    function ColorAt(AValue: TGuiFloat; const ADefault: TGuiColor): TGuiColor;
+    property Active: Boolean read FActive;
+  end;
+
   TGuiTexture = Pointer;
 
   TGuiBrushKind = (
@@ -329,6 +340,7 @@ function GuiRect(ALeft, ATop, AWidth, AHeight: TGuiFloat): TGuiRect;
 function GuiBox(AValue: TGuiFloat): TGuiBox;
 function GuiBoxLTRB(ALeft, ATop, ARight, ABottom: TGuiFloat): TGuiBox;
 function GuiColor(ARed, AGreen, ABlue: Byte; AAlpha: Byte = 255): TGuiColor;
+function GuiValueBands(AFirst, ASecond, AThird: TGuiFloat; const ABase, ARaised, AWarning, ACritical: TGuiColor): TGuiValueBands;
 function GuiMixColor(const AFrom, ATo: TGuiColor; AAmount: TGuiFloat): TGuiColor;
 function GuiEmptyBrush: TGuiBrush;
 function GuiColorBrush(const AColor: TGuiColor): TGuiBrush;
@@ -349,6 +361,44 @@ function GuiInflateRect(const ARect: TGuiRect; const ABox: TGuiBox): TGuiRect;
 function GuiRectContains(const ARect: TGuiRect; const APoint: TGuiPoint): Boolean;
 
 implementation
+
+uses SysUtils, Math;
+
+function GuiValueBands(AFirst, ASecond, AThird: TGuiFloat; const ABase, ARaised, AWarning, ACritical: TGuiColor): TGuiValueBands;
+begin
+  if IsNan(AFirst) OR IsNan(ASecond) OR IsNan(AThird) OR IsInfinite(AFirst) OR IsInfinite(ASecond) OR IsInfinite(AThird) OR
+    NOT (((AFirst < ASecond) AND (ASecond < AThird)) OR ((AFirst > ASecond) AND (ASecond > AThird))) then
+    raise ERangeError.Create('Expected three ordered finite band boundaries');
+  Result.FActive:=True;
+  Result.FCuts[0]:=AFirst;
+  Result.FCuts[1]:=ASecond;
+  Result.FCuts[2]:=AThird;
+  Result.FColors[0]:=ABase;
+  Result.FColors[1]:=ARaised;
+  Result.FColors[2]:=AWarning;
+  Result.FColors[3]:=ACritical;
+end;
+
+function TGuiValueBands.NextBoundary(AFrom, ATo: TGuiFloat): TGuiFloat;
+var I: Integer;
+begin
+  Result:=ATo;
+  if NOT FActive then Exit;
+  for I:=0 to High(FCuts) do
+    if ((AFrom < FCuts[I]) AND (FCuts[I] < Result)) OR ((AFrom > FCuts[I]) AND (FCuts[I] > Result)) then Result:=FCuts[I];
+end;
+
+function TGuiValueBands.ColorAt(AValue: TGuiFloat; const ADefault: TGuiColor): TGuiColor;
+var I: Integer;
+begin
+  if NOT FActive then Exit(ADefault);
+  I:=0;
+  if FCuts[0] < FCuts[1] then
+    while (I < 3) AND (AValue >= FCuts[I]) do Inc(I)
+  else
+    while (I < 3) AND (AValue <= FCuts[I]) do Inc(I);
+  Result:=FColors[I];
+end;
 
 function GuiMixColor(const AFrom, ATo: TGuiColor; AAmount: TGuiFloat): TGuiColor;
 begin

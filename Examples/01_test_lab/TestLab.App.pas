@@ -8,6 +8,7 @@ interface
 
 uses
   Classes, SysUtils, Math, SDL3,
+  PasSDL3.GUI.Video.SDL3,
   PasSDL3.GUI.Types, PasSDL3.GUI.Context, PasSDL3.GUI.Diagnostics, PasSDL3.GUI.Controls, PasSDL3.GUI.Builder,
   PasSDL3.GUI.Host.SDL3, PasSDL3.GUI.Controls.Images,
   PasSDL3.GUI.Fonts, PasSDL3.GUI.Fonts.SDLTTF, PasSDL3.GUI.Resources,
@@ -17,7 +18,7 @@ uses
   TestLab.Console, TestLab.Textures, TestLab.Prompts, TestLab.Feedback, TestLab.Ribbon, TestLab.VectorAnimation;
 
 const
-  LAB_PAGE_COUNT = 31;
+  LAB_PAGE_COUNT = 32;
 
 type
   TLabControlClass = class of TGuiControl;
@@ -88,6 +89,9 @@ type
     FActivitySwitch: TGuiToggleSwitch;
     FProgress: TGuiProgressBar;
     FDial: TGuiDialGauge;
+    FWallCPU, FWallRAM: TGuiDialGauge;
+    FWallCPUText, FWallRAMText: TGuiLabel;
+    FWallBank: TGuiMeterBank;
     FScope: TGuiScope;
     FDynamic: TGuiGridPanel;
     FBuilder: TGuiBuilder;
@@ -116,6 +120,7 @@ type
     function ButtonAt(AParent: TGuiControl; const ACaption: String; AX, AY: Single; AAction: Integer = 0): TGuiButton;
     function MakePage(AIndex: Integer; const ATitle, AInstructions: String; AHeight: Single = 640): TGuiPanel;
     procedure Build;
+    procedure BuildWallboard;
     procedure BuildButtons;
     procedure BuildText;
     procedure BuildLists;
@@ -234,7 +239,7 @@ const
     'Lifetime & stress', 'Checks & reports', 'Studio inspector', 'VU meters & mixer', 'Timeline editor', 'Composition designer',
     'Segment displays', 'Thumbnail gallery', 'Curve editor', 'Node editor', 'Data grid', 'Commands & tags', 'File browser',
     'Date, time & fonts', 'Text & code', 'Keyframes', 'Waveform & pan', 'Colour & position', 'Chat & emoji', 'LED matrix', 'Desktop ribbon',
-    'Vector animation', 'Markdown');
+    'Vector animation', 'Markdown', 'Wallboard');
   EXPECTED_CLASSES = 'TGuiControl,TGuiContainer,TGuiLayerControl,TGuiPanel,TGuiFrame,TGuiStackPanel,TGuiGridPanel,' +
     'TGuiScrollBox,TGuiLabel,TGuiLinkLabel,TGuiImage,TGuiIcon,TGuiValueLabel,TGuiEdit,TGuiMemo,TGuiListBox,TGuiImageListBox,TGuiThumbnailList,' +
     'TGuiTreeView,TGuiHeaderControl,TGuiListView,TGuiItemTemplate,TGuiButton,TGuiToggleButton,TGuiCheckBox,' +
@@ -246,7 +251,7 @@ const
     'TGuiTabButton,TGuiRadioGroup,TGuiRoundButton,TGuiKnob,TGuiCheckListBox,TGuiSwitchListBox,TGuiDelayButton,' +
     'TGuiColorPicker,TGuiPropertyInspector,TGuiRangeSlider,TGuiWheelPicker,TGuiTimeline,TGuiDesignerSurface,' +
     'TGuiVectorEdit,TGuiTransformEdit,TGuiAngleEdit,TGuiVectorAnimation,' +
-    'TGuiPlot,TGuiHistogram,TGuiSparkline,' +
+    'TGuiPlot,TGuiHistogram,TGuiSparkline,TGuiMeterBank,' +
     'TGuiConsole,TGuiLogView,' +
     'TGuiTextureViewer,' +
     'TGuiMessageDialog,TGuiInputDialog,TGuiProgressDialog,' +
@@ -319,7 +324,7 @@ begin
   FWindow:=SDL_CreateWindow('PasSDL3-GUI Test Lab', 1280, 900, SDL_WINDOW_RESIZABLE);
   if NOT Assigned(FWindow) then raise Exception.Create(String(SDL_GetError));
   SDL_SetWindowMinimumSize(FWindow, 1000, 760);
-  FRenderer:=SDL_CreateRenderer(FWindow, nil);
+  FRenderer:=GuiCreateSDLRenderer(FWindow, nil);
   if NOT Assigned(FRenderer) then raise Exception.Create(String(SDL_GetError));
   FHost:=TGuiSDL3Host.Create(FRenderer);
   FFonts:=TGuiSDLTTFFontCollection.Create;
@@ -457,6 +462,7 @@ begin
   FThemeSelect.AddItem('Win11 Dark');
   FThemeSelect.AddItem('System');
   FThemeSelect.AddItem('Windows 95');
+  FThemeSelect.AddItem('Wallboard');
   if FindCmdLineSwitch('win95') then FThemeSelect.SelectedIndex:=6
   else FThemeSelect.SelectedIndex:=2;
   FThemeSelect.OnSelect:=Changed;
@@ -583,6 +589,112 @@ begin
   FMarkdown:=TTestLabMarkdown.CreateMarkdown(FFonts, FResources);
   MakePage(30, 'Markdown',
     'Pick a heading to explore the syntax. Edit the source on the left or try the preview modes on the right.', 610).Add(FMarkdown);
+  BuildWallboard;
+end;
+
+procedure TTestLab.BuildWallboard;
+const Names: array[0..2] of String = ('Edge gateway', 'Standby node', 'Backup link');
+      States: array[0..2] of TGuiIndicatorState = (gisReady, gisWarning, gisError);
+var Page, Card: TGuiPanel;
+    Plot: TGuiPlot;
+    Bank: TGuiMeterBank;
+    Status: TGuiStatusIndicator;
+    CPU, RAM: TGuiDialGauge;
+    ValueLabel: TGuiLabel;
+    Samples, Send, Drops: array[0..100] of TGuiFloat;
+    Bands: TGuiValueBands;
+    I: Integer;
+  function Tile(X, Y, W, H: Integer; const Title: String): TGuiPanel;
+  begin
+    Result:=TGuiPanel(Place(TGuiPanel, Page, '', X, Y, W, H));
+    LabelAt(Result, Title, 16, 11, W - 32).FontName:='lab-brand';
+  end;
+begin
+  Page:=MakePage(31, 'Wallboard',
+    'Hover over a sample, ring or meter segment. Change the load to see the readings ease into place.', 610);
+  ButtonAt(Page, 'Change load', 812, 12, 33);
+  for I:=0 to 100 do
+  begin
+    Samples[I]:=9 + 1.5 * Sin(I * 2.6) + 2 * Sin(I * 0.6) + 12 * Power(Max(0, Sin(I * 0.12)), 8);
+    Send[I]:=3 + Sin(I * 0.75) + 5 * Power(Max(0, Sin(I * 0.15)), 6);
+    Drops[I]:=Round(7 * Power(Max(0, Sin(I * 0.16)), 30));
+  end;
+  Card:=Tile(18, 82, 728, 207, 'WAN    /    5 min');
+  LabelAt(Card, Format('RX   %.1f Mbit/s      TX   %.1f Mbit/s', [Samples[100], Send[100]]), 256, 12, 453).TextHorizontalAlign:=ghtaRight;
+  Plot:=TGuiSparkline(Place(TGuiSparkline, Card, 'WAN', 15, 46, 698, 144));
+  Plot.GridRows:=4;
+  Plot.GridColumns:=12;
+  Plot.ShowDataHints:=True;
+  Plot.ValueSuffix:=' Mbit/s';
+  Plot.SampleIntervalSeconds:=3;
+  Plot.SetRange(0, 25);
+  Plot.AddSeries('Receive', GuiColor(67, 206, 232));
+  Plot.AddSeries('Send', GuiColor(147, 146, 243));
+  Plot.SetSeriesStyle(0, 72, False, 1);
+  Plot.SetSeriesStyle(1, 36, True, 1);
+  Plot.SetSeriesBands(0, GuiValueBands(8, 16, 22, GuiColor(67, 206, 232), GuiColor(130, 225, 237), GuiColor(237, 183, 93), GuiColor(239, 121, 116)));
+  Plot.SetSamples(Samples);
+  Plot.SetSamples(Send, 1);
+  Card:=Tile(18, 301, 552, 210, 'Logical CPUs');
+  Bank:=TGuiMeterBank(Place(TGuiMeterBank, Card, 'Processors', 15, 48, 522, 145));
+  FWallBank:=Bank;
+  Bank.TransitionMs:=480;
+  Bank.ShowDataHints:=True;
+  Bank.Caption:='CPU';
+  Bank.FontName:='lab-output';
+  Bands:=GuiValueBands(30, 65, 85, GuiColor(98, 174, 255), GuiColor(150, 202, 255), GuiColor(237, 183, 93), GuiColor(239, 121, 116));
+  Bank.Bands:=Bands;
+  Bank.SetValues([32, 11, 42, 67, 30, 94, 15, 14, 41, 23, 35, 20]);
+  Card:=Tile(758, 82, 232, 207, 'SVR0');
+  RAM:=TGuiDialGauge(Place(TGuiDialGauge, Card, 'Memory', 37, 39, 158, 158));
+  FWallRAM:=RAM;
+  RAM.TransitionMs:=480;
+  RAM.ShowDataHints:=True;
+  RAM.ValueSuffix:='%';
+  RAM.StartAngle:=225;
+  RAM.EndAngle:=-45;
+  RAM.ShowValue:=False;
+  RAM.ShowText:=False;
+  RAM.TickCount:=33;
+  RAM.RingWidth:=4.8;
+  RAM.FillColor:=GuiColor(187, 145, 239);
+  RAM.Value:=64;
+  FWallRAMText:=LabelAt(Card, FormatFloat('"RAM "0"%"', RAM.Value), 100, 11, 116);
+  FWallRAMText.TextHorizontalAlign:=ghtaRight;
+  CPU:=TGuiDialGauge(Place(TGuiDialGauge, Card, 'Processor', 60, 62, 112, 112));
+  FWallCPU:=CPU;
+  CPU.TransitionMs:=480;
+  CPU.ShowDataHints:=True;
+  CPU.ValueSuffix:='%';
+  CPU.StartAngle:=225;
+  CPU.EndAngle:=-45;
+  CPU.ShowValue:=False;
+  CPU.ShowText:=False;
+  CPU.TickCount:=0;
+  CPU.RingWidth:=8.4;
+  CPU.Bands:=Bands;
+  CPU.Value:=38;
+  ValueLabel:=LabelAt(Card, FormatFloat('0"%"', CPU.Value), 65, 98, 102);
+  FWallCPUText:=ValueLabel;
+  ValueLabel.FontName:='lab-title';
+  ValueLabel.TextHorizontalAlign:=ghtaCenter;
+  LabelAt(Card, 'CPU', 65, 127, 102).TextHorizontalAlign:=ghtaCenter;
+  Card:=Tile(582, 301, 408, 210, 'Dropped frames');
+  Plot:=TGuiHistogram(Place(TGuiHistogram, Card, 'Drops', 15, 48, 378, 145));
+  Plot.Compact:=True;
+  Plot.GridRows:=2;
+  Plot.ShowDataHints:=True;
+  Plot.SampleIntervalSeconds:=3;
+  Plot.SetRange(0, 8);
+  Plot.SetSamples(Drops);
+  Plot.SetSeriesBands(0, GuiValueBands(1, 3, 6, GuiColor(157, 168, 176), GuiColor(222, 182, 117), GuiColor(237, 183, 93), GuiColor(239, 121, 116)));
+  Card:=Tile(18, 523, 972, 59, 'Availability');
+  for I:=0 to 2 do
+  begin
+    Status:=TGuiStatusIndicator(Place(TGuiStatusIndicator, Card, Names[I], 213 + I * 257, 15, 225, 26));
+    Status.State:=States[I];
+    Status.Compact:=True;
+  end;
 end;
 
 procedure TTestLab.BuildButtons;
@@ -1912,6 +2024,7 @@ begin
     24: Lines:=Lines + 'Seek / select' + #10 + 'Add markers' + #10 + 'Zoom / pan' + #10 + 'Centre balance';
     29: Lines:=Lines + 'Replay / pause' + #10 + 'Scrub and resume' + #10 + 'Change palette and size' + #10 + 'Toggle light sweep';
     30: Lines:=Lines + 'Jump to a heading' + #10 + 'Edit both panes' + #10 + 'Toggle a task' + #10 + 'Switch samples';
+    31: Lines:=Lines + 'Inspect both traces' + #10 + 'Check meter colors' + #10 + 'Switch themes';
     28: Lines:=Lines + 'Drag width slider' + #10 + 'Try all three modes' + #10 + 'Save and revert' + #10 + 'Alt, H, 1, Enter';
     27: Lines:=Lines + 'Edit the sign' + #10 + 'Change shape and glow' + #10 + 'Scroll a long message' + #10 + 'Test every LED';
     26: Lines:=Lines + 'Send / Enter' + #10 + 'Insert emoji' + #10 + 'Select / copy' + #10 + 'Scroll up / simulate reply';
@@ -1931,6 +2044,7 @@ begin
     4: Result:=GuiWin11DarkTheme;
     5: Result:=GuiResolveWin11Theme(gwmSystem, SDL_GetSystemTheme);
     6: Result:=GuiWin95Theme;
+    7: Result:=GuiWallboardTheme;
   end;
 end;
 
@@ -1942,6 +2056,13 @@ var
   procedure Skin(AControl: TGuiControl);
   var I: Integer;
   begin
+    if (AControl IS TGuiDialGauge) AND (TGuiDialGauge(AControl).RingWidth > 0) then
+    begin
+      AControl.Style:=GuiThemeStyle(Theme, gtrLabel);
+      AControl.Padding:=GuiBox(0);
+      TGuiDialGauge(AControl).ArcColor:=GuiMixColor(Theme.PanelBackground, Theme.Text, 0.12);
+      TGuiDialGauge(AControl).TickColor:=Theme.MutedText;
+    end;
     if AControl IS TTestLabChat then TTestLabChat(AControl).StyleChat(Theme);
     if AControl IS TLabHeader then
     begin
@@ -1984,6 +2105,7 @@ begin
   FLog.Style:=S;
   if FThemeSelect.SelectedIndex = 5 then
     FInspectorDemo.ResetTheme(Theme, 3 + Ord(SDL_GetSystemTheme = SDL_SYSTEM_THEME_DARK))
+  else if FThemeSelect.SelectedIndex = 7 then FInspectorDemo.ResetTheme(Theme, 6)
   else if Theme.ClassicEdges then FInspectorDemo.ResetTheme(Theme, 5)
   else FInspectorDemo.ResetTheme(Theme, FThemeSelect.SelectedIndex);
   Log('Theme applied.');
@@ -2187,6 +2309,20 @@ begin
     30: FAnimate:=NOT FAnimate;
     31: FSlider.Value:=FSlider.MinValue;
     32: FSlider.Value:=FSlider.MaxValue;
+    33:
+    begin
+      if FWallCPU.Value < 50 then
+      begin
+        FWallCPU.Value:=83;
+        FWallRAM.Value:=42;
+        FWallBank.SetValues([92, 63, 54, 80, 91, 73, 89, 49, 80, 67, 94, 80]);
+      end else
+      begin
+        FWallCPU.Value:=38;
+        FWallRAM.Value:=64;
+        FWallBank.SetValues([32, 11, 42, 67, 30, 94, 15, 14, 41, 23, 35, 20]);
+      end;
+    end;
     80..84: OpenPrompt(AAction);
     40: OpenDialog(True, False);
     41: OpenDialog(True, True);
@@ -2748,9 +2884,18 @@ begin
         finally
           C.Free;
         end;
-        C:=Loader.LoadFromString('<plot history="2" samples="1,2.5,3" minValue="0" maxValue="5"/>');
+        C:=Loader.LoadFromString('<meterbank values="12,45,91" segments="18" showValues="false" transitionMs="480" showDataHints="true"/>');
+        try
+          Check((TGuiMeterBank(C).Count = 3) AND (TGuiMeterBank(C).Values[1] = 45) AND
+            (TGuiMeterBank(C).Segments = 18) AND NOT TGuiMeterBank(C).ShowValues, 'XML meter bank');
+          Check((TGuiMeterBank(C).TransitionMs = 480) AND TGuiMeterBank(C).ShowDataHints, 'XML display transitions and hints');
+        finally
+          C.Free;
+        end;
+        C:=Loader.LoadFromString('<plot history="2" samples="1,2.5,3" minValue="0" maxValue="5" sampleIntervalSeconds="3" valueSuffix="%"/>');
         try
           Check((TGuiPlot(C).Samples[0, 0] = 2.5) AND NOT TGuiPlot(C).AutoRange, 'XML plot history and range');
+          Check((TGuiPlot(C).SampleIntervalSeconds = 3) AND (TGuiPlot(C).ValueSuffix = '%'), 'XML plot sample ages and units');
         finally
           C.Free;
         end;
@@ -3284,6 +3429,11 @@ begin
   FMixer.UpdateDemo(NowTime);
   FCurves.Tick(NowTime);
   if (FCurrentPage = 3) AND FAnimate then FPlots.Tick(NowTime);
+  if FCurrentPage = 31 then
+  begin
+    FWallCPUText.Caption:=FormatFloat('0"%"', FWallCPU.DisplayValue);
+    FWallRAMText.Caption:=FormatFloat('"RAM "0"%"', FWallRAM.DisplayValue);
+  end;
   FTimelineDemo.SyncView;
   if FAnimate then FScope.SweepAngle:=((NowTime - FStarted) MOD 6000) * 0.06;
   if NowTime - FLastStatus < 250 then Exit;
@@ -4685,6 +4835,15 @@ begin
         end;
       end;
     end;
+    SelectPage(31);
+    ExecuteAction(33);
+    Tick;
+    Render;
+    Check((FWallCPU.Value = 83) AND (FWallRAM.Value = 42) AND (FWallBank.Values[0] = 92), 'Change wallboard load');
+    ExecuteAction(33);
+    Tick;
+    Render;
+    Check((FWallCPU.Value = 38) AND (FWallRAM.Value = 64) AND (FWallBank.Values[0] = 32), 'Retarget wallboard load');
     SelectPage(8);
     FCount.Value:=1000;
     ExecuteAction(60);

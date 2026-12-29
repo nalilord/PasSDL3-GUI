@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Control index](CONTROLS.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Run Test Lab](../Examples/01_test_lab/README.md#start-it)
 
-Explore all 31 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
+Explore all 32 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
 The captions suggest an interaction to try in the running example.
 
 [Design](#design-and-animation) · [Audio](#audio-and-displays) · [Editing](#browsing-and-editing) · [Controls](#application-controls) · [Diagnostics](#diagnostics) · [Standalone examples](#standalone-examples)
@@ -37,6 +37,12 @@ The captions suggest an interaction to try in the running example.
 | [![Seven, nine, fourteen and sixteen segment readouts](images/test-lab-segments-studio.png)](images/test-lab-segments-studio.png) | [![Dot matrix message and display controls](images/test-lab-led-matrix-studio.png)](images/test-lab-led-matrix-studio.png) |
 | Compare glyphs and adjust the inactive segments. | Choose square LEDs and scroll a long message. |
 
+
+### [Wallboard](../Examples/01_test_lab/README.md#wallboard)
+
+[![Traffic traces, dual CPU and RAM gauge, percentage meters, histogram and status lamps in the Wallboard theme](images/test-lab-wallboard.png)](images/test-lab-wallboard.png)
+
+Compare the same controls in [Dark](images/test-lab-wallboard-dark.png), [Reactor](images/test-lab-wallboard-reactor.png) and [Studio](images/test-lab-wallboard-studio.png).
 
 ## Browsing and editing
 
@@ -155,6 +161,12 @@ Scrub the entrance, resize a paused frame or switch between three palettes.
 
 ## Standalone examples
 
+### [Wallboard](../Examples/05_wallboard/README.md)
+
+[![Live overview of network links, encoder, workstation, latency and availability](images/wallboard-overview.png)](images/wallboard-overview.png)
+
+Choose [Systems](images/wallboard-systems.png) and open [SVR2](images/wallboard-details.png) to inspect 72 logical CPUs.
+
 ### [Folio notebook](../Examples/04_folio/README.md)
 
 | Light · Simple client | Dark · Document ribbon |
@@ -191,7 +203,7 @@ click between the windows to see the active caption move.
 ## About these captures
 
 The images show SDL renders cropped to the relevant controls. The [full Test Lab window](images/test-lab-overview.png)
-shows navigation, theme selection and the event log. The five presets use
+shows navigation, theme selection and the event log. The presets use
 the same control classes. [Compare their styling](DEVELOPER_GUIDE.md#styling).
 
 The [cover](images/studio-workspace.png) combines the designer and timeline in a custom

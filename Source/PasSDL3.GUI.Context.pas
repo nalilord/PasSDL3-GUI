@@ -616,7 +616,8 @@ begin
             TGuiRichToolTip(Control.Children[I]).ShowAt(ACanvas, FMousePosition, FRoot.AbsoluteBounds, FTooltipMaxWidth);
           Exit;
         end;
-      if Control.Hint <> '' then Break;
+      HintText:=Control.HintAt(FMousePosition);
+      if HintText <> '' then Break;
       Control:=Control.Parent;
     end;
     if Assigned(Control) AND Control.Visible then
@@ -624,7 +625,7 @@ begin
       PreviousFont:=ACanvas.FontName;
       ACanvas.FontName:=Control.FontName;
       try
-        HintText:=StringReplace(Control.Hint, #13#10, #10, [rfReplaceAll]);
+        HintText:=StringReplace(HintText, #13#10, #10, [rfReplaceAll]);
         HintText:=StringReplace(HintText, #13, #10, [rfReplaceAll]);
         Width:=Max(1, Min(Max(16, FTooltipMaxWidth), FRoot.Bounds.Width) - 16);
         Rows:=GuiLayoutText(ACanvas, HintText, Width, True);

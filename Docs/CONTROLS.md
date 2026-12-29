@@ -1,6 +1,6 @@
 # Control index
 
-Browse the **123 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
+Browse the **124 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
 
 Choose a task to open the developer guide, a class to open its implementation or a Test Lab section to see the example code. Some examples combine several controls. For instance, the chat page adds a composer and emoji picker to the message history.
 
@@ -91,6 +91,7 @@ See [Renaming list items](DEVELOPER_GUIDE.md#renaming-list-items) to enable F2 e
 | [Show progress or activity](DEVELOPER_GUIDE.md#indicators) | [`TGuiProgressBar`](../Source/PasSDL3.GUI.Controls.Progress.pas), [`TGuiActivityIndicator`](../Source/PasSDL3.GUI.Controls.Progress.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
 | [Show illustrated help and labelled states](DEVELOPER_GUIDE.md#rich-tooltips-and-status) | [`TGuiRichToolTip`](../Source/PasSDL3.GUI.Controls.Feedback.pas), [`TGuiStatusIndicator`](../Source/PasSDL3.GUI.Controls.Feedback.pas) | [Buttons & states](../Examples/01_test_lab/TestLab.Feedback.pas) |
 | [Show a dial or radar sweep](DEVELOPER_GUIDE.md#indicators) | [`TGuiDialGauge`](../Source/PasSDL3.GUI.Controls.Charts.pas), [`TGuiScope`](../Source/PasSDL3.GUI.Controls.Charts.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.App.pas) |
+| [Percentage meters and threshold bands](DEVELOPER_GUIDE.md#wallboard-controls) | [`TGuiMeterBank`](../Source/PasSDL3.GUI.Controls.Plots.pas) | [Wallboard](../Examples/05_wallboard/README.md) |
 | [Plot samples and distributions](DEVELOPER_GUIDE.md#plots-and-distributions) | [`TGuiPlot`](../Source/PasSDL3.GUI.Controls.Plots.pas), [`TGuiHistogram`](../Source/PasSDL3.GUI.Controls.Plots.pas), [`TGuiSparkline`](../Source/PasSDL3.GUI.Controls.Plots.pas) | [Ranges & HUD](../Examples/01_test_lab/TestLab.Plots.pas) |
 | [Render textures and symbols](DEVELOPER_GUIDE.md#images-and-icons) | [`TGuiImage`](../Source/PasSDL3.GUI.Controls.Images.pas), [`TGuiIcon`](../Source/PasSDL3.GUI.Controls.Images.pas) | [Rendering & themes](../Examples/01_test_lab/TestLab.App.pas) |
 | [Inspect texture pixels and channels](DEVELOPER_GUIDE.md#texture-viewer) | [`TGuiTextureViewer`](../Source/PasSDL3.GUI.Controls.Textures.pas) | [Rendering & themes](../Examples/01_test_lab/TestLab.Textures.pas) |

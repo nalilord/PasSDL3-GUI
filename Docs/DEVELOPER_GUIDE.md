@@ -22,7 +22,7 @@ Linux64 use SDL3 and SDL3_ttf. The optional [XML loader](#xml-layouts) requires 
 
 `uses PasSDL3.GUI;` exposes the visual classes, context, public control enums
 and geometry, colour and style factories. The [public API test](../Tests/AllPublicApiTests.dpr)
-constructs all 123 visual classes through the facade. Import individual units
+constructs all 124 visual classes through the facade. Import individual units
 for services such as themes and font rendering.
 
 ### Basic Window
@@ -53,7 +53,7 @@ Set `PASSDL3_GUI_EMOJI_FONT` separately to choose an [emoji face](#emoji-font-fa
 
 For a comprehensive interactive gallery, build
 [`Examples/01_test_lab/TestLab.dpr`](../Examples/01_test_lab/TestLab.dpr).
-The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 31 sections, manual checklists, automated scenarios, screenshots, and reports.
+The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 32 sections, manual checklists, automated scenarios, screenshots, and reports.
 
 ```sh
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
@@ -2897,7 +2897,7 @@ See the [application handler](../Examples/01_test_lab/TestLab.Console.pas).
 
 ## Plots and distributions
 
-`PasSDL3.GUI.Controls.Plots` exports three sample-based controls. Append one finite
+`PasSDL3.GUI.Controls.Plots` provides history plots, sparklines, histograms and meter banks. Append one finite
 value per series on the UI thread. Set `History` to cap a stream. The ring
 keeps the newest frames and exposes them oldest first. For a single series
 you can call `PushFrame([Value])` without registering a series.
@@ -2918,7 +2918,8 @@ series definitions. Hover or use Left, Right, Home and End. Escape clears
 inspection. In `OnInspect` check that `CursorIndex` is nonnegative and below
 `SampleCount[I]` before reading `Samples[I, CursorIndex]`. Inspection follows
 a screen position as new values arrive. Dense lines show min/max envelopes.
-The sample scan is linear and drawing scales with the visible width.
+The sample scan is linear. Default plots group dense samples by pixel column.
+Time windows draw each visible sample to preserve the trace during scrolling.
 
 `TGuiSparkline` omits the legend and grid, marks the latest point and skips
 Tab by default. `TGuiHistogram` accepts bin heights via `SetSamples` or computes
@@ -2929,6 +2930,142 @@ ranges and counts when overlaying channels.
 Delphi XML accepts `<plot history="120" samples="3,2.5,4" minValue="0" maxValue="5"/>`,
 `<sparkline samples="3,4,1"/>` and `<histogram samples="1,3,7,5"/>`.
 See the [stream and row examples](../Examples/01_test_lab/TestLab.Plots.pas).
+
+### Wallboard controls
+
+Apply `GuiWallboardTheme` from `PasSDL3.GUI.Theme` or load
+[Wallboard.gui-theme.ini](../Themes/Wallboard.gui-theme.ini). The preset uses
+flat charcoal panels with six-unit corners, muted borders and cyan focus.
+[Wallboard](../Examples/05_wallboard/README.md) combines these controls on
+two pages. The controls work with other themes too.
+
+```pascal
+Bands:=GuiValueBands(30, 65, 85, GuiColor(98, 174, 255), GuiColor(150, 202, 255),
+  GuiColor(237, 183, 93), GuiColor(239, 121, 116));
+Bank:=TGuiMeterBank.Create;
+Dashboard.Add(Bank);
+Bank.Bounds:=GuiRect(16, 16, 440, 152);
+Bank.Bands:=Bands;
+Bank.SetValues([12, 36, 68, 91]);
+GuiApplyTheme(Dashboard, GuiWallboardTheme);
+```
+
+Declare `Bands` as `TGuiValueBands` and `Bank` as `TGuiMeterBank`.
+The parent owns the bank. `SetValues`
+copies finite percentages, clamps them to 0–100 and replaces every channel.
+An empty array clears the display. `Segments` defaults to 24 and accepts
+1–512. The bank hides values if labels would overlap. Set `ShowValues` to
+false to always hide them. Transparent track and fill overrides use the theme.
+
+`GuiValueBands` accepts three strictly ordered boundaries and four colors.
+Each boundary starts the next band. Descending boundaries work for signals
+such as bitrate, where a lower reading can trigger an alert. Use
+`Bands.ColorAt(Value, Fallback)` for the matching label. Assign
+`Default(TGuiValueBands)` to return to a single color.
+
+- `Chart.SetSeriesStyle(0, 64)` shades the first trace down to the plot bottom.
+  The second argument caps the fill opacity from 0 to 255. Zero disables
+  the fill. Each series fades linearly from its base color at the highest
+  sample to transparent at the plot bottom. Use
+  `Chart.SetSeriesStyle(1, 24, True, 1.0)` for a dashed comparison. See the
+  [two-source example](../Examples/05_wallboard/README.md#plot-multiple-sources).
+  The last argument is the stroke width in logical units. Antialiasing
+  preserves fractional widths and avoids darker joins on dense traces.
+  Register the series first. `Chart.SetSeriesBands(0, Bands)` changes the
+  line color at each threshold crossing and colors bars by sample. `Compact` hides the frame and legend.
+  `GridRows` and `GridColumns` set subdivisions, with zero hiding that axis.
+  `ShowEndpoint` controls the latest-point marker.
+- Set `TGuiDialGauge.RingWidth` above zero to replace the needle with a
+  smooth progress arc. Apply `Bands` to color each portion. Ring mode puts
+  ticks outside the track. For two signals, center two transparent gauges
+  of different sizes on the same point. The Systems example uses 33 outer
+  ticks with `MajorTickEvery := 4` and sets `TickCount := 0` on the inner ring.
+  Both sweep clockwise from 225° to −45°.
+- `TGuiStatusIndicator.Compact` displays a small lamp beside the caption.
+  Include a state name in the caption when color alone would be ambiguous.
+
+Plots and rings use a temporary coverage buffer per series or gauge, capped
+at 4,194,304 output pixels (16 MiB). Larger controls fall back to canvas line
+drawing. The cap applies to each control individually.
+
+#### Motion and data hints
+
+Plots, sparklines, histograms, meter banks, dial gauges and progress bars
+inherit `TransitionMs` and `ShowDataHints` from `TGuiDataDisplay`. Both
+features are off by default. Configure them independently.
+
+```pascal
+Chart.TransitionMs:=0;
+Chart.ShowDataHints:=True;
+Chart.SampleIntervalSeconds:=3;
+Chart.ValueSuffix:=' Mbit/s';
+Bank.Caption:='CPU';
+Bank.TransitionMs:=480;
+Bank.ShowDataHints:=True;
+```
+
+The first reading appears immediately. Later updates ease in and out over
+the requested duration. A new target during a transition starts from the
+current display. Repaint regularly during motion. The standalone example
+uses a short event timeout while changing values. Set `TransitionMs` to
+zero to snap to the latest readings.
+
+Read `Value`, `Values[I]` and `Samples[Series, Index]` for measured data.
+Use `DisplayValue`, `DisplayValues[I]` and `DisplaySamples[Series, Index]`
+to synchronize custom labels with the animation. A positive plot duration
+interpolates values at each sample position. For rolling histories, keep
+`TransitionMs` at zero so moving the time window preserves recorded peaks
+and bar heights. Value interpolation takes one extra snapshot per update.
+Changing meter count or clearing a series discards that snapshot.
+
+For continuously scrolling history, set `SampleIntervalSeconds` to the
+spacing between recorded samples. Call `SetTimeWindow(WindowSeconds,
+LatestAgeMs)` before each repaint. The second argument is the elapsed time
+since the newest sample in milliseconds. Use a common clock for all series.
+With no buffer, the trace ends at the newest reading. The grid stays fixed
+and the hover marker follows the sample under the pointer.
+
+```pascal
+Chart.SampleIntervalSeconds:=1;
+Chart.SetTimeWindow(300, LatestAgeMs);
+```
+
+For continuous playback through **Now**, supply a batch of evenly spaced
+samples at the end of each series. The optional third argument specifies
+how many samples to play. Measure elapsed milliseconds from the sample
+immediately before the batch. All series share the same indices.
+
+```pascal
+// Five one-second samples follow the initial history.
+Chart.SetTimeWindow(300, ElapsedMs, 5);
+```
+
+The wallboard precomputes the next batch of simulated data. The plot
+reveals the line up to the current time and clips each three-second bar
+horizontally at its recorded height. Hints and automatic scaling follow
+the visible values. `Samples` retains the entire batch. For live sources,
+playing an already received batch adds its duration to the display delay.
+Use `SetTimeWindow(0, 0)` to fit the entire history to the available width.
+
+Data hints show actual readings. Name each plot series with `AddSeries`.
+The plot reports all series at the nearest sample, or the bin under the
+pointer for histograms. A positive `SampleIntervalSeconds` shows sample age.
+Banks report the zero-based channel, reading and segment range. The dial
+also reports the scale position on the ring. Set `ValueSuffix` to the unit,
+including any leading space. The context calls `HintAt` with an absolute
+point during painting, so a stationary pointer gets refreshed readings.
+Static `Hint` text remains available when data hints are off. Normal PSG
+tooltip delay and visibility settings apply.
+
+Delphi XML and Form Designer expose the same options.
+
+```xml
+<meterbank values="12,36,68,91" segments="24" transitionMs="480" showDataHints="true" caption="CPU"/>
+<sparkline samples="4,7,5,8" fillAlpha="64" gridRows="4" gridColumns="12" showEndpoint="false"
+           caption="Latency" showDataHints="true" sampleIntervalSeconds="3" valueSuffix=" ms"/>
+<statusindicator state="warning" caption="Stale" compact="true"/>
+<dialgauge value="63" ringWidth="6"/>
+```
 
 ## Vectors and transforms
 
@@ -4155,7 +4292,7 @@ surfaces, coral accents, slate selection, recessed fields, and flat headers.
 It recommends 13-unit type and 22-unit controls, with 24-unit rows/headers,
 4-unit field corners, square panels, and a one-unit focus outline without a halo. The factory
 and [Studio.gui-theme.ini](../Themes/Studio.gui-theme.ini) describe the same preset. Test Lab starts with
-Studio and exercises all six presets and Follow System in its automated captures.
+Studio and exercises all seven presets and Follow System in its automated captures.
 
 ```pascal
 Theme:=GuiStudioTheme;
@@ -4340,7 +4477,7 @@ conversion, virtual gamepad attachment, font failure recovery, cache reuse, and
 IME event routing. Use the [interactive checklist](../Examples/01_test_lab/README.md#interpreting-failures-and-limitations)
 for physical gamepads, native IME candidate windows, clipboard integration,
 system cursors and mixed-DPI displays. See [capture instructions](../Examples/01_test_lab/README.md#unattended-runs)
-to compare render output across all seven theme choices.
+to compare render output across all eight theme choices.
 
 Concrete controls are implemented in responsibility-based `Controls.*` units.
 `PasSDL3.GUI.Core` contains only base controls/contracts/helpers; `Context` owns

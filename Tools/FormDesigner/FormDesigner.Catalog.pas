@@ -103,12 +103,14 @@ const
     'selectedIndex:i=0 editable:b=false placeholder itemHeight:f dropDownCount:i dropDownWidth:f actionCaption ' +
     'autoComplete:b=false searchCaseSensitive:b=false typeAhead:b=true typeAheadTimeout:i=1000';
   GRID = ' columnLayout:b=false frozenColumns:i=0 frozenRows:i=0';
-  PLOT = 'samples history:i minValue:f maxValue:f caption';
+  DATA_DISPLAY = ' transitionMs:i=0 showDataHints:b=false valueSuffix';
+  PLOT = 'samples history:i minValue:f maxValue:f caption compact:b gridRows:i gridColumns:i showEndpoint:b ' +
+    'fillAlpha:i dashed:b lineWidth:f sampleIntervalSeconds:i=0' + DATA_DISPLAY;
 
   { group;kind;title;width;height;role;initial attributes;properties
     Roles: - control, c container, f flow container, p part. An empty group keeps
     the element out of the palette. }
-  KINDS: array[0..151] of String = (
+  KINDS: array[0..152] of String = (
     ';gui;Form;640;440;c;;caption unit:e(file,embed)=none',
     ';root;Form;640;440;c;;caption unit:e(file,embed)=none',
     'Standard;label;Label;120;24;-;caption=Label;caption',
@@ -202,9 +204,9 @@ const
 
     'Display;progressbar;Progress bar;220;20;-;value=40;value:f=0 minValue:f=0 maxValue:f=100 showText:b=false reverse:b=false ' +
       'segmentCount:i=0 segmentGap:f=3 showTicks:b=false tickCount:i=0 showThreshold:b=false thresholdValue:f=0 marquee:b=false ' +
-      'marqueeInterval:i=1500' + DIRECTION + 'horizontal',
+      'marqueeInterval:i=1500' + DIRECTION + 'horizontal' + DATA_DISPLAY,
     'Display;activityindicator;Activity indicator;40;40;-;;animate:b=true frameInterval:i=80',
-    'Display;statusindicator;Status indicator;160;28;-;caption=Status;caption state:e(offline,ready,busy,warning,error)=offline accent:c',
+    'Display;statusindicator;Status indicator;160;28;-;caption=Status;caption state:e(offline,ready,busy,warning,error)=offline accent:c compact:b',
     'Display;pageindicator;Page indicator;140;24;-;count=3;count:i=0 selectedIndex:i=0 interactive:b=false dotSize:f=10 spacing:f=8 ' +
       'maxVisibleDots:i=9',
     'Display;valuelabel;Value label;160;28;-;caption=Value;caption',
@@ -221,10 +223,11 @@ const
       'tickCount:i=6 channelGap:f=2 channelWidth:f showScale:b=true showPeak:b=true showClip:b=true showClipBorder:b=false ' +
       'clipBorderStyle:e(none,rectangle,rounded) showLimiter:b=false limiterDecibels:f limiterColor:c lowColor:c warningColor:c ' +
       'criticalColor:c peakColor:c trackColor:c unlitColor:c scaleColor:c tickColor:c' + DIRECTION + 'vertical',
-    'Display;dialgauge;Dial gauge;160;160;-;caption=Gauge;caption',
+    'Display;dialgauge;Dial gauge;160;160;-;caption=Gauge;caption ringWidth:f value:f' + DATA_DISPLAY,
     'Display;scope;Scope;240;140;-;;caption',
     'Display;plot;Plot;260;140;-;samples=1,4,2,6,3;' + PLOT,
     'Display;histogram;Histogram;260;140;-;samples=1,4,2,6,3;' + PLOT,
+    'Display;meterbank;Meter bank;320;126;-;values=15,40,70,25,90,55;values segments:i showValues:b trackColor:c fillColor:c' + DATA_DISPLAY,
     'Display;sparkline;Sparkline;160;40;-;samples=1,4,2,6,3;' + PLOT,
     'Display;waveform;Waveform;300;100;-;samples=0,0.4,-0.4,0.8,-0.8,0.3,-0.3,0;samples sampleRate:i=48000',
     'Display;textureviewer;Texture viewer;260;200;-;;showGrid:b=true channel:e(rgba,red,green,blue,alpha)=rgba',

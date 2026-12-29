@@ -24,6 +24,7 @@ uses
   PasSDL3.GUI.Controls.CaptionEdit,
   PasSDL3.GUI.Controls.Text,
   PasSDL3.GUI.Controls.Transforms,
+  PasSDL3.GUI.Controls.DataDisplay,
   PasSDL3.GUI.Controls.Plots,
   PasSDL3.GUI.Controls.Console,
   PasSDL3.GUI.Controls.Textures,
@@ -810,6 +811,14 @@ begin
       Meter.Levels[I]:=StrToFloat(Attr(ANode, 'level' + Suffix, Attr(ANode, 'level', FloatToStr(Meter.MinDecibels))));
     end;
   end;
+  if AControl IS TGuiDataDisplay then
+  begin
+    DelayValue:=StrToInt64(Attr(ANode, 'transitionMs', '0'));
+    if (DelayValue < 0) OR (DelayValue > High(Cardinal)) then raise EArgumentException.Create('Invalid transition duration');
+    TGuiDataDisplay(AControl).TransitionMs:=Cardinal(DelayValue);
+    TGuiDataDisplay(AControl).ShowDataHints:=AttrBool(ANode, 'showDataHints', False);
+    TGuiDataDisplay(AControl).ValueSuffix:=Attr(ANode, 'valueSuffix', TGuiDataDisplay(AControl).ValueSuffix);
+  end;
   if AControl IS TGuiProgressBar then
   begin
     TGuiProgressBar(AControl).MinValue:=StrToFloat(Attr(ANode,'minValue','0'));
@@ -1061,6 +1070,7 @@ begin
     else if SameText(Attr(ANode, 'state', ''), 'warning') then TGuiStatusIndicator(AControl).State:=gisWarning
     else if SameText(Attr(ANode, 'state', ''), 'error') then TGuiStatusIndicator(AControl).State:=gisError
     else if NOT SameText(Attr(ANode, 'state', 'offline'), 'offline') then raise EArgumentException.Create('Unknown indicator state');
+    TGuiStatusIndicator(AControl).Compact:=AttrBool(ANode, 'compact', False);
     TGuiStatusIndicator(AControl).Accent:=AttrColor(ANode, 'accent', GuiColor(0, 0, 0, 0));
   end;
   if AControl IS TGuiTextureViewer then
@@ -1084,15 +1094,40 @@ begin
     TGuiLogView(AControl).Paused:=AttrBool(ANode, 'paused', False);
     TGuiLogView(AControl).Filter:=Attr(ANode, 'filter', '');
   end;
+  if AControl IS TGuiDialGauge then
+  begin
+    TGuiDialGauge(AControl).RingWidth:=DecimalValue(Attr(ANode, 'ringWidth', '0'));
+    if ANode.HasAttribute('value') then TGuiDialGauge(AControl).Value:=DecimalValue(Attr(ANode, 'value', '0'));
+  end;
+  if AControl IS TGuiMeterBank then
+  begin
+    TGuiMeterBank(AControl).Segments:=StrToInt(Attr(ANode, 'segments', '24'));
+    TGuiMeterBank(AControl).ShowValues:=AttrBool(ANode, 'showValues', True);
+    TGuiMeterBank(AControl).FillColor:=AttrColor(ANode, 'fillColor', Default(TGuiColor));
+    TGuiMeterBank(AControl).TrackColor:=AttrColor(ANode, 'trackColor', Default(TGuiColor));
+    Points:=Attr(ANode, 'values', '').Split([','], TStringSplitOptions.ExcludeEmpty);
+    SetLength(Samples, Length(Points));
+    for I:=0 to High(Points) do Samples[I]:=DecimalValue(Trim(Points[I]));
+    TGuiMeterBank(AControl).SetValues(Samples);
+  end;
   if AControl IS TGuiPlot then
   begin
     Plot:=TGuiPlot(AControl);
+    DelayValue:=StrToInt64(Attr(ANode, 'sampleIntervalSeconds', '0'));
+    if (DelayValue < 0) OR (DelayValue > High(Cardinal)) then raise EArgumentException.Create('Invalid sample interval');
+    Plot.SampleIntervalSeconds:=Cardinal(DelayValue);
+    Plot.Compact:=AttrBool(ANode, 'compact', Plot.Compact);
+    Plot.GridRows:=StrToInt(Attr(ANode, 'gridRows', IntToStr(Plot.GridRows)));
+    Plot.GridColumns:=StrToInt(Attr(ANode, 'gridColumns', '0'));
+    Plot.ShowEndpoint:=AttrBool(ANode, 'showEndpoint', True);
     if ANode.HasAttribute('samples') then
     begin
       Points:=Attr(ANode, 'samples', '').Split([','], TStringSplitOptions.ExcludeEmpty);
       SetLength(Samples, Length(Points));
       for I:=0 to High(Points) do Samples[I]:=DecimalValue(Trim(Points[I]));
       Plot.SetSamples(Samples);
+      Plot.SetSeriesStyle(0, StrToInt(Attr(ANode, 'fillAlpha', '0')), AttrBool(ANode, 'dashed', False),
+        DecimalValue(Attr(ANode, 'lineWidth', '1.6')));
     end;
     Plot.History:=StrToInt(Attr(ANode, 'history', IntToStr(Plot.History)));
     if ANode.HasAttribute('minValue') OR ANode.HasAttribute('maxValue') then
@@ -1258,7 +1293,7 @@ begin
 end;
 
 const
-  ELEMENTS: array[0..117] of TGuiXmlLoader.TElement = (
+  ELEMENTS: array[0..118] of TGuiXmlLoader.TElement = (
     (FName: 'gui'; FControl: TGuiForm),
     (FName: 'root'; FControl: TGuiForm),
     (FName: 'panel'; FControl: TGuiPanel),
@@ -1346,6 +1381,7 @@ const
     (FName: 'vectoredit'; FControl: TGuiVectorEdit),
     (FName: 'transformedit'; FControl: TGuiTransformEdit),
     (FName: 'angleedit'; FControl: TGuiAngleEdit),
+    (FName: 'meterbank'; FControl: TGuiMeterBank),
     (FName: 'plot'; FControl: TGuiPlot),
     (FName: 'histogram'; FControl: TGuiHistogram),
     (FName: 'sparkline'; FControl: TGuiSparkline),

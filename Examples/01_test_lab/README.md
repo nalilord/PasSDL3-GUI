@@ -2,8 +2,8 @@
 
 [Overview](../../README.md) · [Screenshots](../../Docs/GALLERY.md) · [Control index](../../Docs/CONTROLS.md) · [Source](TestLab.dpr)
 
-Test Lab runs the framework inside an SDL window. Its **31 sections** exercise
-**123 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark**, **System** and **Windows 95**.
+Test Lab runs the framework inside an SDL window. Its **32 sections** exercise
+**124 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark**, **System**, **Windows 95** and **Wallboard**.
 Use the sidebar to switch examples and the event log to see how controls respond.
 
 [Start it](#start-it) · [Section map](#section-map) · [Interaction checks](#interaction-checks) · [Editor checks](#interactive-editor-and-notification-checks) · [Capture and test](#unattended-runs) · [Limitations](#interpreting-failures-and-limitations)
@@ -82,6 +82,7 @@ For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 | Desktop ribbon | Title regions, shared actions, gallery previews, three ribbon modes, collapsed groups and keyboard navigation |
 | Vector animation | [Nine animated polygons](TestLab.VectorAnimation.pas), palette and size controls, light sweep, frame presets, scrubbing and replay |
 | Markdown | [All elements and Field notes](TestLab.Editors.pas), heading navigation, live source and preview editing, [formatting shortcuts](../../Docs/DEVELOPER_GUIDE.md#markdown) |
+| Wallboard | [Traffic history and per-core meters](TestLab.App.pas), threshold colors, dropped frames and compact status lamps |
 
 Select a section in the left sidebar. The manual checklist stays below
 the sidebar, beside the event log. The log shows activation, value changes
@@ -102,6 +103,19 @@ Dynamic control creation/removal is also deferred to avoid freeing the current
 event sender from its callback.
 
 ## Interaction checks
+
+### Wallboard
+
+Select **Wallboard** in the sidebar and the theme selector. Follow the
+solid receive trace and dashed send trace. On SVR0 the outer ring shows RAM
+and the inner ring shows CPU use. Press **Change load** to animate both
+rings and the meter bank. Try a second press during the transition. Hover
+over either ring, a CPU segment, a bar or a trace to inspect its data.
+The meter bank shows the same
+threshold colors for all twelve channels. Switch to a light theme to check
+the tracks and labels. The [standalone example](../05_wallboard/README.md)
+adds a continuously scrolling five-minute view, an update interval selector,
+adjustable area fills, host details and rotation.
 
 ### Markdown
 
@@ -509,7 +523,7 @@ the inset focus outline, and hover/click the toggle to check selected-state
 feedback. The theme INI roundtrip also checks corner-radius metrics.
 
 Scroll down in Buttons & states for 28–31 px alignment samples and captions
-with/without descenders. Compare body/mono/large fonts and all seven theme choices. Buttons
+with/without descenders. Compare body/mono/large fonts and all eight theme choices. Buttons
 and selected rows now use subtle gradients; list/tree/table hover is separate
 from the selected-row accent marker. Tab/gamepad navigation shows the focus
 outline and halo by default; mouse clicks remove that keyboard treatment.
@@ -585,8 +599,8 @@ a subshell so the dummy driver stays local to the test.
 )
 ```
 
-A complete Win64 capture produces **611 BMP files**. Each of seven theme
-choices has 31 section images and 56 interaction states. Two additional
+A complete Win64 capture produces **706 BMP files**. Each of eight theme
+choices has 32 section images and 56 interaction states. Two additional
 images show the Windows 95 combo box. For example, `page-27-theme-2.bmp`
 shows the Studio LED matrix and `page-29-theme-2.bmp` shows vector animation. Look for `combo-columns`, `combo-action`, `edit-menu`, `list-insert`, `scene-picker`, `gallery-search`,
 `custom-meters`, `chat-incoming` and `chat-outgoing` to inspect specific states.
@@ -596,9 +610,9 @@ Keep a separate output directory for each run you want to compare.
 
 `-self-test` (also accepted as `-smoke-test`) runs:
 
-1. Gallery coverage checks against an explicit catalog of 123 visual classes.
+1. Gallery coverage checks against an explicit catalog of 124 visual classes.
 2. Isolated input/ownership/layout/editing/selection/range/data/modal scenarios.
-3. Host-routed mouse navigation through all 31 sections under all seven theme choices.
+3. Host-routed mouse navigation through all 32 sections under all eight theme choices.
 4. Frame submission for each section; optional BMP captures for inspection.
 5. Creation/rendering/removal of 1,000 controls and nested modal operations.
 6. XML tree loading on Delphi, or an explicit SKIP on FPC.

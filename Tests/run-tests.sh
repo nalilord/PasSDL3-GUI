@@ -43,6 +43,7 @@ if [[ "$platform" == Win64 ]]; then
   SOURCE_PATHS="Source;Lib/SDL3/units;$test_output/Win64" build_and_run Tests/GeneratedUnitTests.dpr GeneratedUnitTests
 fi
 build_and_run Examples/04_folio/Folio.dpr Folio -self-test
+build_and_run Examples/05_wallboard/Wallboard.dpr Wallboard -self-test
 build_and_run Tests/DockLayoutTests.dpr DockLayoutTests
 build_and_run Tests/DockingTests.dpr DockingTests
 build_and_run Tests/DevToolsTests.dpr DevToolsTests

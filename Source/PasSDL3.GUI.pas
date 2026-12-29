@@ -24,6 +24,7 @@ uses
   PasSDL3.GUI.Controls.CaptionEdit,
   PasSDL3.GUI.Controls.Text,
   PasSDL3.GUI.Controls.Transforms,
+  PasSDL3.GUI.Controls.DataDisplay,
   PasSDL3.GUI.Controls.Plots,
   PasSDL3.GUI.Controls.Console,
   PasSDL3.GUI.Controls.Textures,
@@ -138,6 +139,7 @@ type
   TGuiRect = PasSDL3.GUI.Types.TGuiRect;
   TGuiBox = PasSDL3.GUI.Types.TGuiBox;
   TGuiColor = PasSDL3.GUI.Types.TGuiColor;
+  TGuiValueBands = PasSDL3.GUI.Types.TGuiValueBands;
   TGuiTexture = PasSDL3.GUI.Types.TGuiTexture;
   TGuiBrushKind = PasSDL3.GUI.Types.TGuiBrushKind;
   TGuiBrush = PasSDL3.GUI.Types.TGuiBrush;
@@ -322,6 +324,9 @@ type
   TGuiVectorEdit = PasSDL3.GUI.Controls.Transforms.TGuiVectorEdit;
   TGuiTransformEdit = PasSDL3.GUI.Controls.Transforms.TGuiTransformEdit;
   TGuiAngleEdit = PasSDL3.GUI.Controls.Transforms.TGuiAngleEdit;
+  TGuiDataDisplay = PasSDL3.GUI.Controls.DataDisplay.TGuiDataDisplay;
+  TGuiScalarDisplay = PasSDL3.GUI.Controls.DataDisplay.TGuiScalarDisplay;
+  TGuiMeterBank = PasSDL3.GUI.Controls.Plots.TGuiMeterBank;
   TGuiPlot = PasSDL3.GUI.Controls.Plots.TGuiPlot;
   TGuiHistogram = PasSDL3.GUI.Controls.Plots.TGuiHistogram;
   TGuiSparkline = PasSDL3.GUI.Controls.Plots.TGuiSparkline;
@@ -848,6 +853,7 @@ function GuiRect(ALeft, ATop, AWidth, AHeight: TGuiFloat): TGuiRect;
 function GuiBox(AValue: TGuiFloat): TGuiBox;
 function GuiBoxLTRB(ALeft, ATop, ARight, ABottom: TGuiFloat): TGuiBox;
 function GuiColor(ARed, AGreen, ABlue: Byte; AAlpha: Byte = 255): TGuiColor;
+function GuiValueBands(AFirst, ASecond, AThird: TGuiFloat; const ABase, ARaised, AWarning, ACritical: TGuiColor): TGuiValueBands;
 function GuiMixColor(const AFrom, ATo: TGuiColor; AAmount: TGuiFloat): TGuiColor;
 function GuiEmptyBrush: TGuiBrush;
 function GuiColorBrush(const AColor: TGuiColor): TGuiBrush;
@@ -916,6 +922,11 @@ end;
 function GuiColor(ARed, AGreen, ABlue: Byte; AAlpha: Byte): TGuiColor;
 begin
   Result:=PasSDL3.GUI.Types.GuiColor(ARed, AGreen, ABlue, AAlpha);
+end;
+
+function GuiValueBands(AFirst, ASecond, AThird: TGuiFloat; const ABase, ARaised, AWarning, ACritical: TGuiColor): TGuiValueBands;
+begin
+  Result:=PasSDL3.GUI.Types.GuiValueBands(AFirst, ASecond, AThird, ABase, ARaised, AWarning, ACritical);
 end;
 
 function GuiMixColor(const AFrom, ATo: TGuiColor; AAmount: TGuiFloat): TGuiColor;

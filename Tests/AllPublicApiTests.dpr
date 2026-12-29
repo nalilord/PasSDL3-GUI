@@ -18,7 +18,7 @@ type
   end;
 
 const
-  CONTROL_CLASSES: array[0..122] of TGuiControlClass = (
+  CONTROL_CLASSES: array[0..123] of TGuiControlClass = (
     TGuiControl,
     TGuiContainer,
     TGuiPanel,
@@ -118,6 +118,7 @@ const
     TGuiVectorEdit,
     TGuiTransformEdit,
     TGuiAngleEdit,
+    TGuiMeterBank,
     TGuiPlot,
     TGuiHistogram,
     TGuiSparkline,

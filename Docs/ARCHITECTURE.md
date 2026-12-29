@@ -20,6 +20,7 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Fonts` / `.Fonts.SDLTTF` | Font discovery, rendering, caches and emoji fallback |
 | `PasSDL3.GUI.Clipboard` / `.Clipboard.SDL3` | Clipboard provider and operating system adapter |
 | `PasSDL3.GUI.Input.SDL3` | Conversion of SDL input into GUI events |
+| `PasSDL3.GUI.Video.SDL3` | Renderer and surface creation with scoped floating-point exception handling for Mesa on Linux x86-64 FPC |
 | `PasSDL3.GUI.Loader.Form` | Optional base class for the code behind an XML form |
 | `PasSDL3.GUI.Loader.XML` | Optional [Delphi layout loader](DEVELOPER_GUIDE.md#xml-layouts) |
 | `PasSDL3.GUI.Core` | `TGuiControl`, `TGuiContainer`, `TGuiPopupControl`, base events/layout state, the context-services contract, and shared scroll/focus helpers |
@@ -43,7 +44,7 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Controls.Curves` | Normalized curve points, interpolation, tangent dragging and value preview |
 | `PasSDL3.GUI.Controls.Nodes` | Owned graph nodes, typed sockets, links, grouping and interactive routing |
 | `PasSDL3.GUI.Controls.Transforms` | Edit vectors, linked scale and rotation |
-| `PasSDL3.GUI.Controls.Plots` | Plot samples and distributions |
+| `PasSDL3.GUI.Controls.Plots` | Plot samples, distributions and percentage meter banks |
 | `PasSDL3.GUI.Controls.Console` | Enter commands and browse logs |
 | `PasSDL3.GUI.Controls.Textures` | Inspect texture pixels and channels |
 | `PasSDL3.GUI.Controls.Prompts` | Confirm, validate or report progress |

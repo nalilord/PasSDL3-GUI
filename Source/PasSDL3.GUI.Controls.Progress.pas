@@ -12,7 +12,8 @@ uses
   Math,
   PasSDL3.GUI.Types,
   PasSDL3.GUI.Renderer.Canvas,
-  PasSDL3.GUI.Core;
+  PasSDL3.GUI.Core,
+  PasSDL3.GUI.Controls.DataDisplay;
 
 type
   TGuiActivityIndicator = class(TGuiControl)
@@ -32,13 +33,12 @@ type
     property AnimationFrame: Integer read GetAnimationFrame;
   end;
 
-  TGuiProgressBar = class(TGuiControl)
+  TGuiProgressBar = class(TGuiScalarDisplay)
   private
     FMarquee: Boolean;
     FMarqueeInterval: Cardinal;
     FMinValue: TGuiFloat;
     FMaxValue: TGuiFloat;
-    FValue: TGuiFloat;
     FShowText: Boolean;
     FOrientation: TGuiOrientation;
     FReverse: Boolean;
@@ -62,10 +62,10 @@ type
     procedure SetValue(AValue: TGuiFloat);
     function ValueRatio: TGuiFloat;
   protected
-    function AnimationTime: UInt64; virtual;
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
+    function HintAt(const APoint: TGuiPoint): String; override;
     property MinValue: TGuiFloat read FMinValue write SetMinValue;
     property Marquee: Boolean read FMarquee write FMarquee;
     property MarqueeInterval: Cardinal read FMarqueeInterval write SetMarqueeInterval;
@@ -202,7 +202,11 @@ begin
   if FMaxValue < FMinValue then
     FMaxValue:=FMinValue;
 
-  SetValue(FValue);
+  if (FValue < FMinValue) OR (FValue > FMaxValue) then
+  begin
+    FValue:=EnsureRange(FValue, FMinValue, FMaxValue);
+    FinishTransition;
+  end;
 end;
 
 procedure TGuiProgressBar.SetMaxValue(AValue: TGuiFloat);
@@ -212,7 +216,11 @@ begin
   if FMinValue > FMaxValue then
     FMinValue:=FMaxValue;
 
-  SetValue(FValue);
+  if (FValue < FMinValue) OR (FValue > FMaxValue) then
+  begin
+    FValue:=EnsureRange(FValue, FMinValue, FMaxValue);
+    FinishTransition;
+  end;
 end;
 
 procedure TGuiProgressBar.SetValue(AValue: TGuiFloat);
@@ -224,7 +232,7 @@ begin
   if AValue > FMaxValue then
     AValue:=FMaxValue;
 
-  FValue:=AValue;
+  ChangeValue(AValue);
 end;
 
 procedure TGuiProgressBar.SetSegmentGap(AValue: TGuiFloat);
@@ -279,12 +287,32 @@ end;
 
 function TGuiProgressBar.ValueRatio: TGuiFloat;
 begin
-  Result:=NormalizeValue(FValue);
+  Result:=NormalizeValue(DisplayValue);
 end;
 
-function TGuiProgressBar.AnimationTime: UInt64;
+function TGuiProgressBar.HintAt(const APoint: TGuiPoint): String;
+var R: TGuiRect;
+    X, L, Gap: TGuiFloat;
+    Index: Integer;
 begin
-  Result:=TThread.GetTickCount64;
+  if FMarquee then Exit(Hint);
+  Result:=inherited;
+  R:=GuiInflateRect(AbsoluteBounds, Padding);
+  if NOT ShowDataHints OR NOT Enabled OR NOT GuiRectContains(R, APoint) OR (FSegmentCount < 2) then Exit;
+  if FOrientation = goHorizontal then
+  begin
+    L:=R.Width;
+    X:=APoint.X - R.Left;
+  end else
+  begin
+    L:=R.Height;
+    X:=L - (APoint.Y - R.Top);
+  end;
+  if FReverse then X:=L - X;
+  if FSegmentCount > L then Exit;
+  Gap:=Min(FSegmentGap, L / FSegmentCount / 2);
+  Index:=Min(FSegmentCount - 1, Trunc(X * FSegmentCount / (L + Gap)));
+  Result:=Result + #10 + Format('Segment %d of %d', [Index + 1, FSegmentCount]);
 end;
 
 procedure TGuiProgressBar.SetMarqueeInterval(AValue: Cardinal);

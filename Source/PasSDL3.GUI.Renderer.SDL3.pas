@@ -36,6 +36,7 @@ type
     function UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage; override;
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); override;
     procedure DrawBorder(const ARect: TGuiRect; ABorderWidth: TGuiFloat; const AColor: TGuiColor); override;
+    procedure FillTrace(const ALeft, ARight: TGuiPoint; ATop, ABase: TGuiFloat; const AColor: TGuiColor); override;
     procedure DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor); override;
     procedure DrawImage(ATexture: TGuiTexture; const ARect: TGuiRect); override;
     procedure DrawImagePart(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); override;
@@ -288,6 +289,34 @@ begin
   if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
   SDL_RenderFillRects(FRenderer, @Rects[0], Length(Rects));
   if Assigned(FrameStats) then FrameStats.Submit(Started, Length(Rects));
+end;
+
+procedure TGuiSDL3Canvas.FillTrace(const ALeft, ARight: TGuiPoint; ATop, ABase: TGuiFloat; const AColor: TGuiColor);
+const Indices: array[0..5] of Integer = (0, 1, 2, 0, 2, 3);
+var V: array[0..3] of TSDL_Vertex;
+    I: Integer;
+    Started: UInt64;
+begin
+  if (ABase <= ATop) OR (AColor.A = 0) OR (ARight.X <= ALeft.X) then Exit;
+  for I:=0 to 3 do
+  begin
+    if I IN [0, 3] then V[I].position.x:=ALeft.X else V[I].position.x:=ARight.X;
+    V[I].position.y:=ABase;
+    V[I].color.r:=AColor.R / 255;
+    V[I].color.g:=AColor.G / 255;
+    V[I].color.b:=AColor.B / 255;
+    V[I].color.a:=0;
+    V[I].tex_coord.x:=0;
+    V[I].tex_coord.y:=0;
+  end;
+  V[0].position.y:=ALeft.Y;
+  V[1].position.y:=ARight.Y;
+  for I:=0 to 1 do
+    V[I].color.a:=AColor.A / 255 * EnsureRange((ABase - V[I].position.y) / (ABase - ATop), 0.0, 1.0);
+  SDL_SetRenderDrawBlendMode(FRenderer, SDL_BLENDMODE_BLEND);
+  if Assigned(FrameStats) then Started:=FrameStats.Start else Started:=0;
+  if NOT SDL_RenderGeometry(FRenderer, nil, @V[0], 4, @Indices[0], 6) then inherited
+  else if Assigned(FrameStats) then FrameStats.Submit(Started);
 end;
 
 procedure TGuiSDL3Canvas.DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor);

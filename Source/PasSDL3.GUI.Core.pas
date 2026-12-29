@@ -329,6 +329,7 @@ type
     function HitTestOverlay(const APoint: TGuiPoint): TGuiControl; virtual;
     procedure ClosePopups(AExcept: TGuiControl); virtual;
     function AbsoluteBounds: TGuiRect;
+    function HintAt(const APoint: TGuiPoint): String; virtual;
     function MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor; virtual;
     function HasContext(AContext: TGuiContextServices): Boolean;
     procedure BringToFront;
@@ -889,6 +890,11 @@ begin
       ACanvas.DrawRoundedBorder(GuiInflateRect(Thumb, GuiBox(1)), Max(0, Radius - 1), 0.5, Style.ScrollThumbHighlightColor);
   end
   else ACanvas.DrawSurface(Style.Thumb, AThumb, Style.CornerRadius);
+end;
+
+function TGuiControl.HintAt(const APoint: TGuiPoint): String;
+begin
+  Result:=Hint;
 end;
 
 function TGuiControl.MouseCursorAt(const APoint: TGuiPoint): TGuiMouseCursor;

@@ -9,6 +9,7 @@ uses
 
 begin
   CheckControlClass(TGuiPlot);
+  CheckControlClass(TGuiMeterBank);
   CheckControlClass(TGuiHistogram);
   CheckControlClass(TGuiSparkline);
   Pass('Plots');

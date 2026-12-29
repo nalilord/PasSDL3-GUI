@@ -168,6 +168,7 @@ function GuiDefaultThemeMetrics: TGuiThemeMetrics;
 function GuiDarkTheme: TGuiTheme;
 function GuiReactorTheme: TGuiTheme;
 function GuiStudioTheme: TGuiTheme;
+function GuiWallboardTheme: TGuiTheme;
 function GuiWin95Theme: TGuiTheme;
 function GuiWin11LightTheme(ADensity: TGuiThemeDensity = gtdComfortable): TGuiTheme;
 function GuiWin11DarkTheme(ADensity: TGuiThemeDensity = gtdComfortable): TGuiTheme;
@@ -195,6 +196,7 @@ uses
   PasSDL3.GUI.Controls.Dates,
   PasSDL3.GUI.Controls.FontPicker,
   PasSDL3.GUI.Controls.Code,
+  PasSDL3.GUI.Controls.Plots,
   PasSDL3.GUI.Controls.Chat,
   PasSDL3.GUI.Controls.RichText,
   PasSDL3.GUI.Controls.Keyframes,
@@ -363,6 +365,37 @@ begin
   Result.FMetrics.TextPadding:=GuiBoxLTRB(8, 1, 8, 1);
   Result.FMetrics.ButtonPadding:=GuiBoxLTRB(8, 1, 8, 1);
   Result.FMetrics.CheckPadding:=GuiBoxLTRB(29, 1, 6, 1);
+end;
+
+function GuiWallboardTheme: TGuiTheme;
+begin
+  Result:=GuiStudioTheme;
+  Result.WindowBackground:=GuiColor(20, 22, 24);
+  Result.PanelBackground:=GuiColor(32, 34, 36);
+  Result.PanelBorder:=GuiColor(56, 59, 62);
+  Result.SurfaceBackground:=GuiColor(23, 25, 27);
+  Result.CardBackground:=GuiColor(32, 34, 36);
+  Result.CardBorder:=GuiColor(56, 59, 62);
+  Result.ControlBackground:=GuiColor(36, 40, 43);
+  Result.ControlBorder:=GuiColor(65, 69, 73);
+  Result.PrimaryAccent:=GuiColor(67, 206, 232);
+  Result.SecondaryAccent:=GuiColor(147, 146, 243);
+  Result.FocusAccent:=GuiColor(130, 225, 237);
+  Result.Text:=GuiColor(232, 235, 237);
+  Result.MutedText:=GuiColor(174, 180, 185);
+  Result.PriceText:=GuiColor(237, 183, 93);
+  Result.SuccessText:=GuiColor(88, 230, 154);
+  Result.SelectionBackground:=GuiColor(41, 68, 78);
+  Result.HeaderBackground:=GuiColor(23, 25, 27);
+  Result.InputBorder:=GuiColor(56, 59, 62);
+  Result.SliderThumbColor:=GuiColor(167, 216, 230);
+  Result.SliderTrackColor:=GuiColor(50, 54, 58);
+  Result.ScrollThumbColor:=GuiColor(96, 106, 113);
+  Result.ScrollThumbBorderColor:=GuiColor(56, 59, 62);
+  Result.ScrollThumbHighlightColor:=GuiColor(135, 144, 150);
+  Result.SurfaceGradientStrength:=0;
+  Result.FMetrics.PanelCornerRadius:=6;
+  Result.FMetrics.FontSize:=15;
 end;
 
 function GuiWin95Theme: TGuiTheme;
@@ -1011,7 +1044,7 @@ begin
   if Control IS TGuiSplitter then
     Result:=gtrSplitter
   else
-  if (Control IS TGuiProgressBar) OR (Control IS TGuiActivityIndicator) OR (Control IS TGuiVUMeter) then
+  if (Control IS TGuiProgressBar) OR (Control IS TGuiActivityIndicator) OR (Control IS TGuiMeterBank) OR (Control IS TGuiVUMeter) then
     Result:=gtrProgressBar
   else
   if Control IS TGuiSpinEdit then

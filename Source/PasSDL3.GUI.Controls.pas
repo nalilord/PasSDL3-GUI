@@ -13,6 +13,7 @@ uses
   PasSDL3.GUI.Controls.CaptionEdit,
   PasSDL3.GUI.Controls.Text,
   PasSDL3.GUI.Controls.Transforms,
+  PasSDL3.GUI.Controls.DataDisplay,
   PasSDL3.GUI.Controls.Plots,
   PasSDL3.GUI.Controls.Console,
   PasSDL3.GUI.Controls.Textures,
@@ -139,6 +140,9 @@ type
   TGuiVectorEdit = PasSDL3.GUI.Controls.Transforms.TGuiVectorEdit;
   TGuiTransformEdit = PasSDL3.GUI.Controls.Transforms.TGuiTransformEdit;
   TGuiAngleEdit = PasSDL3.GUI.Controls.Transforms.TGuiAngleEdit;
+  TGuiDataDisplay = PasSDL3.GUI.Controls.DataDisplay.TGuiDataDisplay;
+  TGuiScalarDisplay = PasSDL3.GUI.Controls.DataDisplay.TGuiScalarDisplay;
+  TGuiMeterBank = PasSDL3.GUI.Controls.Plots.TGuiMeterBank;
   TGuiPlot = PasSDL3.GUI.Controls.Plots.TGuiPlot;
   TGuiHistogram = PasSDL3.GUI.Controls.Plots.TGuiHistogram;
   TGuiSparkline = PasSDL3.GUI.Controls.Plots.TGuiSparkline;

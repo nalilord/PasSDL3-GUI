@@ -31,6 +31,7 @@ type
 
   TGuiStatusIndicator = class(TGuiControl)
   private
+    FCompact: Boolean;
     FState: TGuiIndicatorState;
     FAccent: TGuiColor;
     FOnChange: TGuiNotifyEvent;
@@ -40,6 +41,7 @@ type
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
     constructor Create; override;
+    property Compact: Boolean read FCompact write FCompact;
     property State: TGuiIndicatorState read FState write SetState;
     property StateText: String read GetStateText;
     property Accent: TGuiColor read FAccent write FAccent;
@@ -202,6 +204,19 @@ begin
   Tint.A:=35;
   ACanvas.PushClipRect(R);
   try
+    if FCompact then
+    begin
+      Radius:=Min(4, Radius);
+      X:=R.Left + Radius + 2;
+      if Enabled then
+        ACanvas.FillRoundedRect(GuiRect(X - Radius - 2, Y - Radius - 2, 2 * Radius + 4, 2 * Radius + 4), Radius + 2, Tint);
+      ACanvas.FillRoundedGradient(GuiRect(X - Radius, Y - Radius, 2 * Radius, 2 * Radius), Radius,
+        GuiMixColor(C, GuiColor(255, 255, 255), 0.32), GuiMixColor(C, GuiColor(0, 0, 0), 0.28));
+      if Radius >= 3 then
+        ACanvas.FillRoundedRect(GuiRect(X - 2, Y - 2, 2, 2), 1, GuiMixColor(C, GuiColor(255, 255, 255), 0.7));
+      if R.Width > 14 then DrawControlText(ACanvas, Caption, GuiInflateRect(R, GuiBoxLTRB(14, 0, 0, 0)), Ink);
+      Exit;
+    end;
     ACanvas.FillRoundedRect(GuiRect(X - Radius, Y - Radius, Radius * 2, Radius * 2), Radius, Tint);
     case FState of
       gisReady:

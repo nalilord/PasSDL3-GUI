@@ -12,7 +12,8 @@ uses
   Math,
   PasSDL3.GUI.Types,
   PasSDL3.GUI.Renderer.Canvas,
-  PasSDL3.GUI.Core;
+  PasSDL3.GUI.Core,
+  PasSDL3.GUI.Controls.DataDisplay;
 
 type
   TGuiVUClipBorderStyle = (vcbsNone, vcbsRectangle, vcbsRounded);
@@ -176,25 +177,27 @@ type
     property PeakColor: TGuiColor read FPeakColor write FPeakColor;
   end;
 
-  TGuiDialGauge = class(TGuiControl)
+  TGuiDialGauge = class(TGuiScalarDisplay)
   private
     FMinValue: TGuiFloat;
     FMaxValue: TGuiFloat;
-    FValue: TGuiFloat;
     FStartAngle: TGuiFloat;
     FEndAngle: TGuiFloat;
     FTickCount: Integer;
     FMajorTickEvery: Integer;
     FShowText: Boolean;
     FShowValue: Boolean;
+    FRingWidth: TGuiFloat;
+    FBands: TGuiValueBands;
     FNeedleColor: TGuiColor;
     FTickColor: TGuiColor;
     FArcColor: TGuiColor;
     FFillColor: TGuiColor;
+    procedure SetRingWidth(AValue: TGuiFloat);
     procedure SetMinValue(AValue: TGuiFloat);
     procedure SetMaxValue(AValue: TGuiFloat);
     procedure SetValue(AValue: TGuiFloat);
-    function ValueRatio: TGuiFloat;
+    function ValueRatio(AValue: TGuiFloat): TGuiFloat;
   protected
     procedure PaintSelf(ACanvas: TGuiCanvas); override;
   public
@@ -202,12 +205,16 @@ type
     property MinValue: TGuiFloat read FMinValue write SetMinValue;
     property MaxValue: TGuiFloat read FMaxValue write SetMaxValue;
     property Value: TGuiFloat read FValue write SetValue;
+    function RingPosition(const APoint: TGuiPoint; out AValue: TGuiFloat): Boolean;
+    function HintAt(const APoint: TGuiPoint): String; override;
     property StartAngle: TGuiFloat read FStartAngle write FStartAngle;
     property EndAngle: TGuiFloat read FEndAngle write FEndAngle;
     property TickCount: Integer read FTickCount write FTickCount;
     property MajorTickEvery: Integer read FMajorTickEvery write FMajorTickEvery;
     property ShowText: Boolean read FShowText write FShowText;
     property ShowValue: Boolean read FShowValue write FShowValue;
+    property RingWidth: TGuiFloat read FRingWidth write SetRingWidth;
+    property Bands: TGuiValueBands read FBands write FBands;
     property NeedleColor: TGuiColor read FNeedleColor write FNeedleColor;
     property TickColor: TGuiColor read FTickColor write FTickColor;
     property ArcColor: TGuiColor read FArcColor write FArcColor;
@@ -1268,36 +1275,83 @@ begin
   TextVerticalAlign:=gvtaCenter;
 end;
 
+procedure TGuiDialGauge.SetRingWidth(AValue: TGuiFloat);
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) OR (AValue < 0) then raise ERangeError.Create('Invalid ring width');
+  FRingWidth:=AValue;
+end;
+
 procedure TGuiDialGauge.SetMinValue(AValue: TGuiFloat);
 begin
+  if IsNan(AValue) OR IsInfinite(AValue) then raise ERangeError.Create('Invalid dial minimum');
   FMinValue:=AValue;
   if FMaxValue < FMinValue then
     FMaxValue:=FMinValue;
-  SetValue(FValue);
+  if (FValue < FMinValue) OR (FValue > FMaxValue) then
+  begin
+    FValue:=EnsureRange(FValue, FMinValue, FMaxValue);
+    FinishTransition;
+  end;
 end;
 
 procedure TGuiDialGauge.SetMaxValue(AValue: TGuiFloat);
 begin
+  if IsNan(AValue) OR IsInfinite(AValue) then raise ERangeError.Create('Invalid dial maximum');
   FMaxValue:=AValue;
   if FMinValue > FMaxValue then
     FMinValue:=FMaxValue;
-  SetValue(FValue);
+  if (FValue < FMinValue) OR (FValue > FMaxValue) then
+  begin
+    FValue:=EnsureRange(FValue, FMinValue, FMaxValue);
+    FinishTransition;
+  end;
 end;
 
 procedure TGuiDialGauge.SetValue(AValue: TGuiFloat);
 begin
+  if IsNan(AValue) OR IsInfinite(AValue) then raise ERangeError.Create('Invalid dial value');
   if AValue < FMinValue then
     AValue:=FMinValue;
   if AValue > FMaxValue then
     AValue:=FMaxValue;
-  FValue:=AValue;
+  ChangeValue(AValue);
 end;
 
-function TGuiDialGauge.ValueRatio: TGuiFloat;
+function TGuiDialGauge.RingPosition(const APoint: TGuiPoint; out AValue: TGuiFloat): Boolean;
+var R: TGuiRect;
+    X, Y, Radius, Outer, Distance, Angle, Sweep: TGuiFloat;
+begin
+  Result:=False;
+  R:=GuiInflateRect(AbsoluteBounds, Padding);
+  Radius:=Min(R.Width, R.Height) / 2;
+  if (FRingWidth <= 0) OR (Radius <= 1) OR (FStartAngle = FEndAngle) then Exit;
+  X:=APoint.X - R.Left - R.Width / 2;
+  Y:=R.Top + R.Height / 2 - APoint.Y;
+  Distance:=Hypot(X, Y);
+  if FTickCount > 1 then Outer:=Radius * 56 / 66 else Outer:=Radius - 1;
+  if (Distance > Radius) OR (Distance < Outer - FRingWidth - 2) then Exit;
+  Sweep:=FEndAngle - FStartAngle;
+  Angle:=RadToDeg(ArcTan2(Y, X)) - FStartAngle;
+  if Sweep < 0 then Angle:=-Angle;
+  Angle:=Angle - Floor(Angle / 360) * 360;
+  if Angle > Abs(Sweep) then Exit;
+  AValue:=GuiInterpolate(FMinValue, FMaxValue, Angle / Abs(Sweep));
+  Result:=True;
+end;
+
+function TGuiDialGauge.HintAt(const APoint: TGuiPoint): String;
+var V: TGuiFloat;
+begin
+  Result:=inherited;
+  if ShowDataHints AND Enabled AND RingPosition(APoint, V) then
+    Result:=Result + #10 + 'Scale  ' + FormatReading(V);
+end;
+
+function TGuiDialGauge.ValueRatio(AValue: TGuiFloat): TGuiFloat;
 begin
   Result:=0;
   if FMaxValue > FMinValue then
-    Result:=(FValue - FMinValue) / (FMaxValue - FMinValue);
+    Result:=(AValue - FMinValue) / (FMaxValue - FMinValue);
   if Result < 0 then
     Result:=0;
   if Result > 1 then
@@ -1318,6 +1372,52 @@ var
   Point2: TGuiPoint;
   TickLength: TGuiFloat;
   TextValue: String;
+  Current: TGuiFloat;
+  procedure PaintRing;
+  var Stroke: TGuiStrokeLayer;
+      UnitSize, Width, First, Last, A, B, Inner, Outer: TGuiFloat;
+      J: Integer;
+    function Polar(Distance: TGuiFloat): TGuiPoint;
+    begin
+      Result:=GuiPoint(Center.X + Cos(Angle) * Distance, Center.Y - Sin(Angle) * Distance);
+    end;
+  begin
+    if Radius <= 1 then Exit;
+    Stroke.Init(ACanvas, Rect);
+    UnitSize:=Radius / 66;
+    if FTickCount > 1 then
+    begin
+      // Reserve an outer scale, keeping the major and minor marks clear of the track.
+      for J:=0 to FTickCount - 1 do
+      begin
+        Angle:=DegToRad(FStartAngle + (FEndAngle - FStartAngle) * J / (FTickCount - 1));
+        Inner:=59;
+        Outer:=61;
+        if (FMajorTickEvery > 0) AND (J MOD FMajorTickEvery = 0) then
+        begin
+          Inner:=58;
+          Outer:=63;
+        end;
+        Stroke.Line(Polar(Inner * UnitSize), Polar(Outer * UnitSize), UnitSize, FTickColor);
+      end;
+      Radius:=56 * UnitSize;
+    end else
+      Radius:=Radius - 1;
+    Width:=Min(FRingWidth, Radius);
+    Radius:=Radius - Width / 2;
+    Stroke.Arc(Center, Radius, FStartAngle, FEndAngle, Width, FArcColor);
+    First:=FMinValue;
+    A:=FStartAngle;
+    while First < Current do
+    begin
+      Last:=FBands.NextBoundary(First, Current);
+      B:=FStartAngle + (FEndAngle - FStartAngle) * ((Last - FMinValue) / (FMaxValue - FMinValue));
+      Stroke.Arc(Center, Radius, A, B, Width, FBands.ColorAt(First * 0.5 + Last * 0.5, FFillColor));
+      First:=Last;
+      A:=B;
+    end;
+    Stroke.Paint;
+  end;
 begin
   States:=[];
   if NOT Enabled then
@@ -1337,45 +1437,46 @@ begin
     Radius:=InnerRect.Width / 2
   else
     Radius:=InnerRect.Height / 2;
-  Radius:=Radius - 4;
-  if Radius < 4 then
-    Radius:=4;
-  Ratio:=ValueRatio;
-  GuiDrawDialArc(ACanvas, Center, Radius, FStartAngle, FEndAngle, 1,
-    FArcColor, 2);
-  GuiDrawDialArc(ACanvas, Center, Radius, FStartAngle, FEndAngle, Ratio,
-    FFillColor, 4);
-  if FTickCount > 1 then
+  Current:=EnsureRange(DisplayValue, FMinValue, FMaxValue);
+  Ratio:=ValueRatio(Current);
+  if FRingWidth > 0 then PaintRing
+  else
   begin
-    for I:=0 to FTickCount - 1 do
+    Radius:=Max(4, Radius - 4);
+    GuiDrawDialArc(ACanvas, Center, Radius, FStartAngle, FEndAngle, 1, FArcColor, 2);
+    GuiDrawDialArc(ACanvas, Center, Radius, FStartAngle, FEndAngle, Ratio, FFillColor, 4);
+    if FTickCount > 1 then
     begin
-      Angle:=DegToRad(
-        FStartAngle + ((FEndAngle - FStartAngle) * I / (FTickCount - 1))
-      );
-      TickLength:=7;
-      if (FMajorTickEvery > 0) AND ((I MOD FMajorTickEvery) = 0) then
-        TickLength:=11;
-      Point1:=GuiPoint(
-        Center.X + Cos(Angle) * (Radius - TickLength),
-        Center.Y - Sin(Angle) * (Radius - TickLength)
-      );
-      Point2:=GuiPoint(
-        Center.X + Cos(Angle) * Radius,
-        Center.Y - Sin(Angle) * Radius
-      );
-      ACanvas.DrawLine(Point1, Point2, 1, FTickColor);
+      for I:=0 to FTickCount - 1 do
+      begin
+        Angle:=DegToRad(
+          FStartAngle + ((FEndAngle - FStartAngle) * I / (FTickCount - 1))
+        );
+        TickLength:=7;
+        if (FMajorTickEvery > 0) AND ((I MOD FMajorTickEvery) = 0) then
+          TickLength:=11;
+        Point1:=GuiPoint(
+          Center.X + Cos(Angle) * (Radius - TickLength),
+          Center.Y - Sin(Angle) * (Radius - TickLength)
+        );
+        Point2:=GuiPoint(
+          Center.X + Cos(Angle) * Radius,
+          Center.Y - Sin(Angle) * Radius
+        );
+        ACanvas.DrawLine(Point1, Point2, 1, FTickColor);
+      end;
     end;
+    Angle:=DegToRad(FStartAngle + ((FEndAngle - FStartAngle) * Ratio));
+    Point2:=GuiPoint(
+      Center.X + Cos(Angle) * (Radius - 16),
+      Center.Y - Sin(Angle) * (Radius - 16)
+    );
+    ACanvas.DrawLine(Center, Point2, 2, FNeedleColor);
+    ACanvas.FillRect(
+      GuiRect(Center.X - 4, Center.Y - 4, 8, 8),
+      FNeedleColor
+    );
   end;
-  Angle:=DegToRad(FStartAngle + ((FEndAngle - FStartAngle) * Ratio));
-  Point2:=GuiPoint(
-    Center.X + Cos(Angle) * (Radius - 16),
-    Center.Y - Sin(Angle) * (Radius - 16)
-  );
-  ACanvas.DrawLine(Center, Point2, 2, FNeedleColor);
-  ACanvas.FillRect(
-    GuiRect(Center.X - 4, Center.Y - 4, 8, 8),
-    FNeedleColor
-  );
   DrawControlBorder(ACanvas, Rect, GuiResolveBorderColor(Style, States));
   if FShowText AND (Caption <> '') then
   begin
@@ -1390,7 +1491,7 @@ begin
   end;
   if FShowValue then
   begin
-    TextValue:=FormatFloat('0', FValue);
+    TextValue:=FormatFloat('0', Current) + ValueSuffix;
     DrawControlText(
       ACanvas,
       TextValue,

@@ -38,6 +38,22 @@ type
   TGuiPixels = array of TGuiColor;
   TGuiCanvas = class;
 
+  { Accumulate coverage once per output pixel. Overlapping segments in a
+    polyline share their joins, even for traces thinner than one pixel. }
+  TGuiStrokeLayer = record
+  private
+    FCanvas: TGuiCanvas;
+    FPixels: TGuiPixels;
+    FLeft, FTop, FWidth, FHeight: Integer;
+    FSX, FSY: TGuiFloat;
+    procedure Cover(X, Y: Integer; ACoverage: TGuiFloat; const AColor: TGuiColor);
+  public
+    procedure Init(ACanvas: TGuiCanvas; const ABounds: TGuiRect);
+    procedure Line(const A, B: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor);
+    procedure Arc(const ACenter: TGuiPoint; ARadius, AStart, AStop, AWidth: TGuiFloat; const AColor: TGuiColor);
+    procedure Paint;
+  end;
+
   { A canvas invalidates its outstanding uploads before releasing the renderer. }
   TGuiPixelImage = class
   private
@@ -78,6 +94,7 @@ type
     procedure FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor); virtual;
     procedure FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor); virtual;
     procedure DrawBorder(const ARect: TGuiRect; ABorderWidth: TGuiFloat; const AColor: TGuiColor); virtual; abstract;
+    procedure FillTrace(const ALeft, ARight: TGuiPoint; ATop, ABase: TGuiFloat; const AColor: TGuiColor); virtual;
     procedure DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor); virtual;
     procedure FillRoundedRect(const ARect: TGuiRect; ARadius: TGuiFloat; const AColor: TGuiColor); virtual;
     procedure FillRoundedGradient(const ARect: TGuiRect; ARadius: TGuiFloat; const ATop, ABottom: TGuiColor); virtual;
@@ -111,6 +128,178 @@ function GuiLayoutText(ACanvas: TGuiCanvas; const AText: String;
 implementation
 
 uses SysUtils, Math, PasSDL3.GUI.Text, PasSDL3.GUI.Grapheme;
+
+procedure TGuiStrokeLayer.Init(ACanvas: TGuiCanvas; const ABounds: TGuiRect);
+var Scale: TGuiSize;
+begin
+  FCanvas:=ACanvas;
+  FPixels:=nil;
+  Scale:=ACanvas.OutputScale;
+  FSX:=Scale.Width;
+  FSY:=Scale.Height;
+  if (FSX <= 0) OR (FSY <= 0) OR (ABounds.Width <= 0) OR (ABounds.Height <= 0) then Exit;
+  FLeft:=Floor(ABounds.Left * FSX);
+  FTop:=Floor(ABounds.Top * FSY);
+  FWidth:=Ceil((ABounds.Left + ABounds.Width) * FSX) - FLeft;
+  FHeight:=Ceil((ABounds.Top + ABounds.Height) * FSY) - FTop;
+  if Int64(FWidth) * FHeight <= 4194304 then SetLength(FPixels, FWidth * FHeight);
+end;
+
+procedure TGuiStrokeLayer.Cover(X, Y: Integer; ACoverage: TGuiFloat; const AColor: TGuiColor);
+var I, Alpha: Integer;
+begin
+  if ACoverage <= 0 then Exit;
+  I:=Y * FWidth + X;
+  Alpha:=Round(Min(1, ACoverage) * AColor.A);
+  if Alpha < FPixels[I].A then
+  begin
+    // Keep a single coverage at joins. A partial band end tints the track below it.
+    if (FPixels[I].R <> AColor.R) OR (FPixels[I].G <> AColor.G) OR (FPixels[I].B <> AColor.B) then
+    begin
+      Alpha:=FPixels[I].A;
+      FPixels[I]:=GuiMixColor(FPixels[I], AColor, Min(1, ACoverage));
+      FPixels[I].A:=Alpha;
+    end;
+    Exit;
+  end;
+  FPixels[I]:=AColor;
+  FPixels[I].A:=Alpha;
+end;
+
+procedure TGuiStrokeLayer.Line(const A, B: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor);
+var X, Y, X1, X2, Y1, Y2: Integer;
+    AX, AY, DX, DY, L, T, U, V, D, Half, Edge, Limit, Pad: TGuiFloat;
+begin
+  if (AWidth <= 0) OR (AColor.A = 0) then Exit;
+  if Length(FPixels) = 0 then
+  begin
+    FCanvas.DrawLine(A, B, AWidth, AColor);
+    Exit;
+  end;
+  AX:=A.X * FSX - FLeft - 0.5;
+  AY:=A.Y * FSY - FTop - 0.5;
+  DX:=(B.X - A.X) * FSX;
+  DY:=(B.Y - A.Y) * FSY;
+  L:=Hypot(DX, DY);
+  if L < 0.0001 then Exit;
+  Half:=AWidth * Hypot(DY * FSX, DX * FSY) / (2 * L);
+  Edge:=Half + 0.5;
+  Limit:=Min(1, 2 * Half);
+  X1:=Max(0, Ceil(AX + Min(0, DX) - Edge));
+  X2:=Min(FWidth - 1, Floor(AX + Max(0, DX) + Edge));
+  DX:=DX / L;
+  DY:=DY / L;
+  Pad:=Edge / Max(0.00001, Abs(DX));
+  for X:=X1 to X2 do
+  begin
+    U:=X - AX;
+    Y1:=Max(0, Ceil(AY + Min(0, DY * L) - Edge));
+    Y2:=Min(FHeight - 1, Floor(AY + Max(0, DY * L) + Edge));
+    if Abs(DX) > 0.00001 then
+    begin
+      V:=AY + U * DY / DX;
+      Y1:=Max(Y1, Ceil(V - Pad));
+      Y2:=Min(Y2, Floor(V + Pad));
+    end;
+    for Y:=Y1 to Y2 do
+    begin
+      V:=Y - AY;
+      T:=U * DX + V * DY;
+      if T < 0 then D:=Hypot(U, V)
+      else if T > L then D:=Hypot(U - DX * L, V - DY * L)
+      else D:=Abs(U * DY - V * DX);
+      Cover(X, Y, Min(Limit, Edge - D), AColor);
+    end;
+  end;
+end;
+
+procedure TGuiStrokeLayer.Arc(const ACenter: TGuiPoint; ARadius, AStart, AStop, AWidth: TGuiFloat; const AColor: TGuiColor);
+var X, Y, I, Steps: Integer;
+    CX, CY, U, V, D, R, Half, Outer, Inner, Sweep, Angle, Start, Scale, Coverage: TGuiFloat;
+    A, B: TGuiPoint;
+begin
+  if (ARadius <= 0) OR (AWidth <= 0) OR (AColor.A = 0) OR (AStart = AStop) then Exit;
+  Start:=DegToRad(AStart);
+  Sweep:=DegToRad(AStop - AStart);
+  if Length(FPixels) = 0 then
+  begin
+    Steps:=Max(1, Ceil(Abs(Sweep) * 16));
+    A:=GuiPoint(ACenter.X + ARadius * Cos(Start), ACenter.Y - ARadius * Sin(Start));
+    for I:=1 to Steps do
+    begin
+      Angle:=Start + Sweep * I / Steps;
+      B:=GuiPoint(ACenter.X + ARadius * Cos(Angle), ACenter.Y - ARadius * Sin(Angle));
+      FCanvas.DrawLine(A, B, AWidth, AColor);
+      A:=B;
+    end;
+    Exit;
+  end;
+  CX:=ACenter.X * FSX - FLeft - 0.5;
+  CY:=ACenter.Y * FSY - FTop - 0.5;
+  Scale:=Min(FSX, FSY);
+  R:=ARadius * Scale;
+  Half:=AWidth * Scale / 2;
+  Inner:=Sqr(Max(0, R - Half - 0.5));
+  Outer:=Sqr(R + Half + 0.5);
+  for Y:=0 to FHeight - 1 do
+  begin
+    V:=(CY - Y) * Scale / FSY;
+    if Sqr(V) > Outer then Continue;
+    for X:=0 to FWidth - 1 do
+    begin
+      U:=(X - CX) * Scale / FSX;
+      D:=Sqr(U) + Sqr(V);
+      if (D < Inner) OR (D > Outer) then Continue;
+      Coverage:=Min(Half * 2, Half + 0.5 - Abs(Sqrt(D) - R));
+      if Abs(Sweep) < 2 * Pi then
+      begin
+        // Measure the flat ends in pixels, including arcs that cross zero degrees.
+        Angle:=ArcTan2(V, U) - Start - Sweep / 2;
+        Angle:=Abs(Angle - Round(Angle / (2 * Pi)) * (2 * Pi));
+        Coverage:=Min(Coverage, 0.5 + (Abs(Sweep) / 2 - Angle) * R);
+      end;
+      Cover(X, Y, Coverage, AColor);
+    end;
+  end;
+end;
+
+procedure TGuiStrokeLayer.Paint;
+var Spans: array[0..127] of TGuiFillSpan;
+    X, Y, I, N, First: Integer;
+    C: TGuiColor;
+begin
+  if Length(FPixels) = 0 then Exit;
+  N:=0;
+  I:=0;
+  for Y:=0 to FHeight - 1 do
+  begin
+    X:=0;
+    while X < FWidth do
+    begin
+      if FPixels[I].A = 0 then
+      begin
+        Inc(X);
+        Inc(I);
+        Continue;
+      end;
+      C:=FPixels[I];
+      First:=X;
+      repeat
+        Inc(X);
+        Inc(I);
+      until (X = FWidth) OR NOT CompareMem(@FPixels[I], @C, SizeOf(C));
+      Spans[N].Bounds:=GuiRect((FLeft + First) / FSX, (FTop + Y) / FSY, (X - First) / FSX, 1 / FSY);
+      Spans[N].Color:=C;
+      Inc(N);
+      if N = Length(Spans) then
+      begin
+        FCanvas.FillSpans(Spans, N);
+        N:=0;
+      end;
+    end;
+  end;
+  if N > 0 then FCanvas.FillSpans(Spans, N);
+end;
 
 constructor TGuiPixelImage.Create(ACanvas: TGuiCanvas);
 begin
@@ -644,6 +833,23 @@ end;
 procedure TGuiCanvas.DrawImagePart(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect);
 begin
   DrawImage(ATexture, ADestRect);
+end;
+
+procedure TGuiCanvas.FillTrace(const ALeft, ARight: TGuiPoint; ATop, ABase: TGuiFloat; const AColor: TGuiColor);
+var X: Integer;
+    Y: TGuiFloat;
+    Clear, Shade: TGuiColor;
+begin
+  if (ABase <= ATop) OR (ARight.X <= ALeft.X) OR (AColor.A = 0) then Exit;
+  Clear:=AColor;
+  Clear.A:=0;
+  for X:=Round(ALeft.X) to Round(ARight.X) - 1 do
+  begin
+    Y:=ALeft.Y + (ARight.Y - ALeft.Y) * (X + 0.5 - ALeft.X) / (ARight.X - ALeft.X);
+    Shade:=AColor;
+    Shade.A:=Round(AColor.A * EnsureRange((ABase - Y) / (ABase - ATop), 0.0, 1.0));
+    if ABase > Y then FillRoundedGradient(GuiRect(X, Y, 1, ABase - Y), 0, Shade, Clear);
+  end;
 end;
 
 procedure TGuiCanvas.DrawLine(const AStart, AEnd: TGuiPoint; AWidth: TGuiFloat; const AColor: TGuiColor);

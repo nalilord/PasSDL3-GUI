@@ -27,7 +27,7 @@ const
   { Shapes on a grid of 16 by 16. Lower case draws in the text color, upper case
     in the accent color: r x,y,w,h frame, f filled rectangle, l x1,y1,x2,y2 line,
     c x,y,radius circle, d disc, o x,y,w,h,radius rounded frame. }
-  ICONS_SOURCE: array[0..152] of String = (
+  ICONS_SOURCE: array[0..153] of String = (
     'gui=r1,2,14,12 F1,2,14,3',
     'root=r1,2,14,12 F1,2,14,3',
     'label=l3,13,8,3 l8,3,13,13 L5,10,11,10',
@@ -116,6 +116,7 @@ const
     'scope=c8,8,6.5 l8,2,8,14 l2,8,14,8 L8,8,12,4',
     'plot=l2,2,2,14 l2,14,15,14 L3,11,6,6 L6,6,9,9 L9,9,14,3',
     'histogram=l1,14,15,14 f2,9,3,5 F6,4,3,10 f10,7,3,7',
+    'meterbank=L2,13,2,7 L6,13,6,2 L10,13,10,9 L14,13,14,5',
     'sparkline=L1,10,4,6 L4,6,7,11 L7,11,10,4 L10,4,15,8',
     'waveform=l2,7,2,9 l4,5,4,11 L6,2,6,14 L8,4,8,12 l10,6,10,10 l12,3,12,13 l14,7,14,9',
     'textureviewer=r1,1,14,14 f2,2,4,4 F6,6,4,4 f10,2,4,4 f2,10,4,4 f10,10,4,4',
