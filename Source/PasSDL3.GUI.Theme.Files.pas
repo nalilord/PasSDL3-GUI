@@ -7,6 +7,7 @@ unit PasSDL3.GUI.Theme.Files;
 interface
 
 uses
+  Classes,
   SysUtils,
   IniFiles,
   PasSDL3.GUI.Types,
@@ -15,6 +16,7 @@ uses
 function GuiColorToHex(const AColor: TGuiColor): String;
 function GuiColorFromHex(const AValue: String; const ADefault: TGuiColor): TGuiColor;
 function GuiLoadThemeFromIni(const AFileName: String; const ABaseTheme: TGuiTheme): TGuiTheme;
+function GuiLoadThemeFromString(const AText: String; const ABaseTheme: TGuiTheme): TGuiTheme;
 procedure GuiSaveThemeToIni(const AFileName: String; const ATheme: TGuiTheme);
 
 implementation
@@ -97,9 +99,10 @@ begin
   WriteMetric(AIni, ASection, AName + 'Bottom', ABox.Bottom);
 end;
 
-function GuiLoadThemeFromIni(const AFileName: String; const ABaseTheme: TGuiTheme): TGuiTheme;
+function LoadTheme(const AFileName, AText: String; const ABaseTheme: TGuiTheme): TGuiTheme;
 var
   Ini: TMemIniFile;
+  Lines: TStringList;
   Metrics: TGuiThemeMetrics;
   TextOffset: TGuiPoint;
 begin
@@ -108,6 +111,16 @@ begin
   TextOffset:=Result.ControlTextOffset;
   Ini:=TMemIniFile.Create(AFileName);
   try
+    if AText <> '' then
+    begin
+      Lines:=TStringList.Create;
+      try
+        Lines.Text:=AText;
+        Ini.SetStrings(Lines);
+      finally
+        Lines.Free;
+      end;
+    end;
     Result.WindowBackground:=ReadColor(Ini, 'WindowBackground', Result.WindowBackground);
     Result.PanelBackground:=ReadColor(Ini, 'PanelBackground', Result.PanelBackground);
     Result.PanelBorder:=ReadColor(Ini, 'PanelBorder', Result.PanelBorder);
@@ -171,6 +184,16 @@ begin
   finally
     Ini.Free;
   end;
+end;
+
+function GuiLoadThemeFromIni(const AFileName: String; const ABaseTheme: TGuiTheme): TGuiTheme;
+begin
+  Result:=LoadTheme(AFileName, '', ABaseTheme);
+end;
+
+function GuiLoadThemeFromString(const AText: String; const ABaseTheme: TGuiTheme): TGuiTheme;
+begin
+  Result:=LoadTheme('', AText, ABaseTheme);
 end;
 
 procedure GuiSaveThemeToIni(const AFileName: String; const ATheme: TGuiTheme);

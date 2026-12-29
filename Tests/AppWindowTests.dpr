@@ -454,6 +454,8 @@ var
   Event: TSDL_Event;
   ID: TSDL_WindowID;
   Ini: TMemIniFile;
+  Width, Height: Integer;
+  Viewport: TSDL_Rect;
 begin
   App:=TGuiAppWindow.Create('Owned', 680, 420, AStyle, SDL_WINDOW_RESIZABLE OR SDL_WINDOW_HIDDEN);
   Probe:=TWindowProbe.Create;
@@ -485,9 +487,20 @@ begin
       Ini:=TMemIniFile.Create('');
       try
         Check(NOT App.RestorePlacement(Ini, 'Frame'), 'missing placement ignored');
+        Check(NOT App.SetBounds(100, 100, 0, 320), 'reject invalid dimensions');
+        Check(App.SetBounds(100, 100, 520, 340), 'resize even when the compositor controls the position');
+        Check(SDL_GetWindowSize(App.Window, @Width, @Height) AND (Width = 520) AND (Height = 340),
+          'the requested client size was applied');
         App.SavePlacement(Ini, 'Frame');
+        Check((Ini.ReadInteger('Frame', 'Width', 0) = Width) AND (Ini.ReadInteger('Frame', 'Height', 0) = Height),
+          'save the measured client size');
+        Check(App.SetBounds(80, 80, 440, 300), 'change the size before restoring');
         Ini.WriteInteger('Frame', 'X', -99999);
         Check(App.RestorePlacement(Ini, 'Frame'), 'off-screen placement recovered');
+        Check(SDL_GetWindowSize(App.Window, @Width, @Height) AND (Width = 520) AND (Height = 340),
+          'restore the size independently of absolute placement');
+        Check(SDL_GetRenderViewport(App.Renderer, @Viewport) AND (App.Root.Bounds.Width = Viewport.w) AND
+          (App.Root.Bounds.Height = Viewport.h), 'the restored client layout follows the renderer');
       finally
         Ini.Free;
       end;
@@ -502,12 +515,62 @@ begin
   Check(NOT Assigned(SDL_GetWindowFromID(ID)), 'owned window released');
 end;
 
+procedure CheckRedock;
+var
+  App: TGuiAppWindow;
+  Tool: TGuiToolWindow;
+  Edit: TGuiEdit;
+  Bounds: TGuiRect;
+  Scale: TGuiFloat;
+  Peer: PSDL_Window;
+  ID: TSDL_WindowID;
+begin
+  App:=TGuiAppWindow.Create('Workspace', 640, 400, gfsNative, SDL_WINDOW_HIDDEN);
+  try
+    Tool:=TGuiToolWindow.Create;
+    App.Root.Add(Tool);
+    Tool.AllowedEdges:=[gaTop, gaRight];
+    Tool.FloatingSize:=GuiSize(280, 160);
+    Tool.DockTo(gaTop);
+    Edit:=TGuiEdit.Create;
+    Tool.ClientPanel.Add(Edit);
+    Edit.Text:='Unsaved text';
+    App.Host.Context.UpdateLayout;
+    Tool.FloatScope:=gtfsDesktop;
+    if Tool.FloatOnDesktop then
+    begin
+      Peer:=App.Host.DesktopWindowFor(Tool);
+      Check(Assigned(Peer) AND Tool.DesktopFloating, 'explicit detach creates a utility window');
+      ID:=SDL_GetWindowID(Peer);
+      Check(Tool.DesktopPlacement(Bounds, Scale) AND Tool.RestoreDesktopPlacement(Bounds, Scale),
+        'restore a floating palette without requiring absolute positioning');
+      App.Render;
+      Tool.DockTo(gaRight);
+      { The host releases detached peers at the next frame boundary. }
+      App.Render;
+      Check(SDL_GetWindowFromID(ID) = nil, 'explicit redock releases the peer without a pointer drag');
+    end
+    else
+    begin
+      Check(String(SDL_GetCurrentVideoDriver) = 'wayland', 'the desktop backend can create a palette');
+      Tool.FloatScope:=gtfsWorkspace;
+      Tool.FloatAt(GuiPoint(40, 20));
+      Check((Tool.Parent = App.Root) AND NOT Tool.DesktopFloating, 'workspace fallback keeps the palette usable');
+      Tool.DockTo(gaRight);
+    end;
+    Check((Tool.Parent = App.Root) AND (Tool.Align = gaRight) AND (Edit.Text = 'Unsaved text'),
+      'explicit redock keeps live controls and input');
+  finally
+    App.Free;
+  end;
+end;
+
 procedure CheckForm;
 var
   App: TGuiAppWindow;
   Form: TGuiForm;
   W, H: Integer;
-  Real: Boolean;
+  Real, OnTop: Boolean;
 
   function Has(AFlag: TSDL_WindowFlags): Boolean;
   begin
@@ -549,7 +612,17 @@ begin
     Form.BorderStyle:=gfbDialog;
     Form.StayOnTop:=True;
     App.UseForm(Form);
-    Check(NOT Real OR (NOT Has(SDL_WINDOW_RESIZABLE) AND Has(SDL_WINDOW_ALWAYS_ON_TOP)), 'a dialog on top keeps its size');
+    Check(NOT Real OR NOT Has(SDL_WINDOW_RESIZABLE), 'a dialog keeps its size');
+    OnTop:=Has(SDL_WINDOW_ALWAYS_ON_TOP);
+    { SDL 3.4.4 can return success when the backend has no implementation.
+      A direct call must also leave the flag clear to qualify for a skip. }
+    if Real AND NOT OnTop then
+    begin
+      SDL_SetWindowAlwaysOnTop(App.Window, True);
+      if Has(SDL_WINDOW_ALWAYS_ON_TOP) then raise Exception.Create('UseForm did not apply StayOnTop');
+      WriteLn('SKIP: backend cannot set the always-on-top window flag');
+    end
+    else Check(NOT Real OR OnTop, 'the compositor honors always-on-top');
     Form.BorderStyle:=gfbNone;
     App.UseForm(Form);
     Check(NOT App.TitleBar.Visible AND (NOT Real OR Has(SDL_WINDOW_BORDERLESS)), 'a form without a border');
@@ -618,6 +691,7 @@ begin
     end;
     CheckForm;
     CheckFormDialog;
+    CheckRedock;
   finally
     SDL_Quit;
   end;

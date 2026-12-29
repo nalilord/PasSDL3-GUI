@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Math, SDL3, SDL3_ttf, PasSDL3.GUI.Types, PasSDL3.GUI.Context,
   PasSDL3.GUI.Core, PasSDL3.GUI.Theme, PasSDL3.GUI.Diagnostics, PasSDL3.GUI.Actions,
   PasSDL3.GUI.Controls, PasSDL3.GUI.DevTools, PasSDL3.GUI.DevTools.Resources, PasSDL3.GUI.Resources,
-  PasSDL3.GUI.Renderer.SDL3,
+  PasSDL3.GUI.Renderer.SDL3, PasSDL3.GUI.Video.SDL3,
   PasSDL3.GUI.Grapheme,
   PasSDL3.GUI.Input.SDL3,
   PasSDL3.GUI.Text,
@@ -360,7 +360,7 @@ begin
       (AHost.FrameStats.SurfaceBytes > 0) AND (AHost.FrameStats.TransientBytes > 0),
       'Profiler reports live desktop target, readback and temporary surface');
     R:=Button.AbsoluteBounds;
-    Surface:=SDL_GetWindowSurface(Window);
+    Surface:=GuiGetSDLWindowSurface(Window);
     Check(Assigned(Surface) AND SDL_ReadSurfacePixel(Surface, Round(R.Left + R.Width / 2), Round(R.Top + R.Height / 2),
       @Pixel.R, @Pixel.G, @Pixel.B, @Pixel.A) AND (Pixel.G = 210), 'Detached window paints original renderer atlas');
     Tool.DesktopOnDemand:=True;
@@ -3488,6 +3488,13 @@ begin
     SDLEvent.key.key:=32;
     SDLEvent.key.repeat_:=True;
     Check(GuiEventFromSDL3(SDLEvent,E) AND E.KeyRepeat,'SDL preserves key-repeat metadata for timed controls');
+    SDLEvent.key.mod_:=SDL_KMOD_LGUI OR SDL_KMOD_RCTRL OR SDL_KMOD_LSHIFT;
+    Check(GuiEventFromSDL3(SDLEvent, E) AND (E.Modifiers = [gemMeta, gemCtrl, gemShift]),
+      'SDL preserves independent GUI and Control modifiers');
+    SDLEvent.type_:=SDL_EVENT_KEY_UP;
+    SDLEvent.key.mod_:=SDL_KMOD_RGUI;
+    Check(GuiEventFromSDL3(SDLEvent, E) AND (E.Modifiers = [gemMeta]) AND NOT E.KeyRepeat,
+      'SDL release preserves GUI without leaking Control or repeat state');
     B.Bounds:=GuiRect(10,10,110,40);
     SetStyleColor(B, scsCheckedBorderColor,GuiColor(255,0,0));
     SetStyleColor(B, scsDisabledTextColor,GuiColor(90,90,90));

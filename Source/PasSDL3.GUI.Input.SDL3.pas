@@ -14,6 +14,15 @@ function GuiEventFromSDL3(const ASdlEvent: TSDL_Event; out AEvent: TGuiEvent): B
 
 implementation
 
+function ModifiersFromSDL3(AFlags: TSDL_Keymod): TGuiEventModifiers;
+begin
+  Result:=[];
+  if (AFlags AND SDL_KMOD_SHIFT) <> 0 then Include(Result, gemShift);
+  if (AFlags AND SDL_KMOD_CTRL) <> 0 then Include(Result, gemCtrl);
+  if (AFlags AND SDL_KMOD_ALT) <> 0 then Include(Result, gemAlt);
+  if (AFlags AND SDL_KMOD_GUI) <> 0 then Include(Result, gemMeta);
+end;
+
 function MouseButtonFromSDL3(AButton: Byte): TGuiMouseButton;
 begin
   Result:=gmbNone;
@@ -29,18 +38,9 @@ function GuiEventFromSDL3(const ASdlEvent: TSDL_Event; out AEvent: TGuiEvent): B
 begin
   Result:=True;
 
-  AEvent.Kind:=gekNone;
-  AEvent.Position:=GuiPoint(0, 0);
-  AEvent.Delta:=GuiPoint(0, 0);
-  AEvent.Button:=gmbNone;
-  AEvent.Clicks:=0;
-  AEvent.KeyCode:=0;
-  AEvent.Modifiers:=[];
-  AEvent.Text:='';
-  AEvent.HasCompositionRange:=False;
+  AEvent:=Default(TGuiEvent);
   AEvent.CompositionStart:=-1;
   AEvent.CompositionLength:=-1;
-  AEvent.Handled:=False;
 
   case ASdlEvent.type_ of
     SDL_EVENT_DROP_BEGIN: AEvent.Kind:=gekDropBegin;
@@ -58,6 +58,7 @@ begin
     SDL_EVENT_MOUSE_MOTION:
     begin
       AEvent.Kind:=gekMouseMove;
+      AEvent.IsTouch:=ASdlEvent.motion.which = High(TSDL_MouseID);
       if (SDL_GetModState AND SDL_KMOD_SHIFT) <> 0 then
         AEvent.Modifiers:=[gemShift];
       AEvent.Position:=GuiPoint(ASdlEvent.motion.x, ASdlEvent.motion.y);
@@ -67,20 +68,17 @@ begin
     SDL_EVENT_MOUSE_BUTTON_DOWN:
     begin
       AEvent.Kind:=gekMouseDown;
+      AEvent.IsTouch:=ASdlEvent.button.which = High(TSDL_MouseID);
       AEvent.Position:=GuiPoint(ASdlEvent.button.x, ASdlEvent.button.y);
       AEvent.Button:=MouseButtonFromSDL3(ASdlEvent.button.button);
       AEvent.Clicks:=ASdlEvent.button.clicks;
-      if (SDL_GetModState AND SDL_KMOD_SHIFT) <> 0 then
-        AEvent.Modifiers:=AEvent.Modifiers + [gemShift];
-      if (SDL_GetModState AND SDL_KMOD_CTRL) <> 0 then
-        AEvent.Modifiers:=AEvent.Modifiers + [gemCtrl];
-      if (SDL_GetModState AND SDL_KMOD_ALT) <> 0 then
-        AEvent.Modifiers:=AEvent.Modifiers + [gemAlt];
+      AEvent.Modifiers:=ModifiersFromSDL3(SDL_GetModState);
     end;
 
     SDL_EVENT_MOUSE_BUTTON_UP:
     begin
       AEvent.Kind:=gekMouseUp;
+      AEvent.IsTouch:=ASdlEvent.button.which = High(TSDL_MouseID);
       AEvent.Position:=GuiPoint(ASdlEvent.button.x, ASdlEvent.button.y);
       AEvent.Button:=MouseButtonFromSDL3(ASdlEvent.button.button);
       AEvent.Clicks:=ASdlEvent.button.clicks;
@@ -97,33 +95,16 @@ begin
         AEvent.Delta:=GuiPoint(-AEvent.Delta.X, -AEvent.Delta.Y);
     end;
 
-    SDL_EVENT_KEY_DOWN:
+    SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP:
     begin
-      AEvent.Kind:=gekKeyDown;
+      if ASdlEvent.type_ = SDL_EVENT_KEY_DOWN then
+      begin
+        AEvent.Kind:=gekKeyDown;
+        AEvent.KeyRepeat:=ASdlEvent.key.repeat_;
+      end
+      else AEvent.Kind:=gekKeyUp;
       AEvent.KeyCode:=ASdlEvent.key.key;
-      AEvent.KeyRepeat:=ASdlEvent.key.repeat_;
-      if (ASdlEvent.key.mod_ AND SDL_KMOD_SHIFT) <> 0 then
-        AEvent.Modifiers:=AEvent.Modifiers + [gemShift];
-
-      if (ASdlEvent.key.mod_ AND SDL_KMOD_CTRL) <> 0 then
-        AEvent.Modifiers:=AEvent.Modifiers + [gemCtrl];
-
-      if (ASdlEvent.key.mod_ AND SDL_KMOD_ALT) <> 0 then
-        AEvent.Modifiers:=AEvent.Modifiers + [gemAlt];
-    end;
-
-    SDL_EVENT_KEY_UP:
-    begin
-      AEvent.Kind:=gekKeyUp;
-      AEvent.KeyCode:=ASdlEvent.key.key;
-      if (ASdlEvent.key.mod_ AND SDL_KMOD_SHIFT) <> 0 then
-        AEvent.Modifiers:=AEvent.Modifiers + [gemShift];
-
-      if (ASdlEvent.key.mod_ AND SDL_KMOD_CTRL) <> 0 then
-        AEvent.Modifiers:=AEvent.Modifiers + [gemCtrl];
-
-      if (ASdlEvent.key.mod_ AND SDL_KMOD_ALT) <> 0 then
-        AEvent.Modifiers:=AEvent.Modifiers + [gemAlt];
+      AEvent.Modifiers:=ModifiersFromSDL3(ASdlEvent.key.mod_);
     end;
 
     SDL_EVENT_TEXT_EDITING:

@@ -82,10 +82,12 @@ type
     FItemWidth: TGuiFloat;
     FItemEdges: array of TGuiFloat;
     FShowBarBorder: Boolean;
+    FPopupItemHeight: TGuiFloat;
     FMinPopupWidth: TGuiFloat;
     FMaxPopupWidth: TGuiFloat;
     FOnSelect: TGuiNotifyEvent;
     function ItemLeft(AIndex: Integer): TGuiFloat;
+    procedure SetPopupItemHeight(AValue: TGuiFloat);
     procedure SetItemWidth(AValue: TGuiFloat);
     procedure SetSelectedIndex(AValue: Integer);
     function ItemIndexAtPoint(const APoint: TGuiPoint): Integer;
@@ -101,6 +103,7 @@ type
     { Refit after changing the menu captions or font. Setting ItemWidth restores uniform tabs. }
     function FitItems(ACanvas: TGuiCanvas; APadding: TGuiFloat = 14): TGuiFloat;
   public
+    property PopupItemHeight: TGuiFloat read FPopupItemHeight write SetPopupItemHeight;
     property MinPopupWidth: TGuiFloat read FMinPopupWidth write FMinPopupWidth;
     property MaxPopupWidth: TGuiFloat read FMaxPopupWidth write FMaxPopupWidth;
     procedure PaintOverlay(ACanvas: TGuiCanvas); override;
@@ -175,7 +178,7 @@ type
 
 implementation
 
-uses PasSDL3.GUI.Grapheme;
+uses PasSDL3.GUI.Grapheme, PasSDL3.GUI.Controls.Hotkeys;
 
 function GuiMenuCaption(const AText: String): String;
 var
@@ -631,9 +634,7 @@ begin
   Result:=ShortcutText;
   if Result <> '' then Exit;
   if ShortcutKey = 0 then Exit;
-  if gemCtrl IN ShortcutModifiers then Result:=Result + 'Ctrl+';
-  if gemAlt IN ShortcutModifiers then Result:=Result + 'Alt+';
-  if gemShift IN ShortcutModifiers then Result:=Result + 'Shift+';
+  Result:=TGuiHotkeyEdit.FormatShortcut(0, ShortcutModifiers);
   case ShortcutKey of
     13: Result:=Result + 'Enter';
     27: Result:=Result + 'Esc';
@@ -919,7 +920,7 @@ begin
   if Assigned(Context) then Screen:=Context.Root.AbsoluteBounds;
   Result:=GuiRect(AbsoluteBounds.Left + ItemLeft(FSelectedIndex),
     AbsoluteBounds.Top + AbsoluteBounds.Height, Min(FPopupWidths[ALevel], Screen.Width),
-    Min(Menu.Count * 28 + 8, Max(0, Screen.Height)));
+    Min(Menu.Count * FPopupItemHeight + 8, Max(0, Screen.Height)));
   if (ALevel = 0) AND FContextPopup then
   begin
     Result.Left:=FPopupPoint.X;
@@ -929,7 +930,7 @@ begin
   begin
     ParentRect:=PopupRect(ALevel - 1);
     Result.Left:=ParentRect.Left + ParentRect.Width;
-    Result.Top:=ParentRect.Top + 4 + (FHot[ALevel - 1] - FFirst[ALevel - 1]) * 28;
+    Result.Top:=ParentRect.Top + 4 + (FHot[ALevel - 1] - FFirst[ALevel - 1]) * FPopupItemHeight;
     if Result.Left + Result.Width > Screen.Left + Screen.Width then Result.Left:=ParentRect.Left - Result.Width;
   end;
   Result.Left:=EnsureRange(Result.Left, Screen.Left, Max(Screen.Left, Screen.Left + Screen.Width - Result.Width));
@@ -949,7 +950,7 @@ begin
     begin
       ALevel:=I;
       if (APoint.Y < R.Top + 4) OR (APoint.Y >= R.Top + R.Height - 4) then Exit;
-      Result:=FFirst[I] + Floor((APoint.Y - R.Top - 4) / 28);
+      Result:=FFirst[I] + Floor((APoint.Y - R.Top - 4) / FPopupItemHeight);
       if Result >= TGuiMenuItem(FPath[I]).Count then Result:=-1;
       Exit;
     end;
@@ -1021,7 +1022,7 @@ begin
     begin
       FHot[Level]:=Index;
       R:=PopupRect(Level);
-      VisibleRows:=Max(1, Floor((R.Height - 8) / 28));
+      VisibleRows:=Max(1, Floor((R.Height - 8) / FPopupItemHeight));
       if Index < FFirst[Level] then FFirst[Level]:=Index;
       if Index >= FFirst[Level] + VisibleRows then FFirst[Level]:=Index - VisibleRows + 1;
       Exit;
@@ -1052,6 +1053,7 @@ var Width, ShortcutWidth, CaptionWidth, Gap: TGuiFloat;
   Level, I: Integer;
   Menu, Item: TGuiMenuItem;
   R, Row, TextRect: TGuiRect;
+  Middle: TGuiFloat;
   Color: TGuiColor;
 begin
   for Level:=0 to FPath.Count - 1 do
@@ -1082,11 +1084,12 @@ begin
     try
       for I:=FFirst[Level] to Menu.Count - 1 do
       begin
-        Row:=GuiRect(R.Left + 4, R.Top + 4 + (I - FFirst[Level]) * 28, R.Width - 8, 28);
+        Row:=GuiRect(R.Left + 4, R.Top + 4 + (I - FFirst[Level]) * FPopupItemHeight, R.Width - 8, FPopupItemHeight);
         if Row.Top >= R.Top + R.Height - 4 then Break;
         Item:=Menu[I];
+        Middle:=Row.Top + Row.Height / 2;
         if Item.Separator then
-          ACanvas.FillRect(GuiRect(Row.Left + 8, Row.Top + 13, Max(0, Row.Width - 16), 1), Style.BorderColor)
+          ACanvas.FillRect(GuiRect(Row.Left + 8, Middle - 1, Max(0, Row.Width - 16), 1), Style.BorderColor)
         else
         begin
           Color:=Style.TextColor;
@@ -1120,13 +1123,13 @@ begin
           end else
           if Item.Checked then
           begin
-            ACanvas.DrawLine(GuiPoint(Row.Left + 8, Row.Top + 14), GuiPoint(Row.Left + 12, Row.Top + 18), 2, Color);
-            ACanvas.DrawLine(GuiPoint(Row.Left + 12, Row.Top + 18), GuiPoint(Row.Left + 19, Row.Top + 10), 2, Color);
+            ACanvas.DrawLine(GuiPoint(Row.Left + 8, Middle), GuiPoint(Row.Left + 12, Middle + 4), 2, Color);
+            ACanvas.DrawLine(GuiPoint(Row.Left + 12, Middle + 4), GuiPoint(Row.Left + 19, Middle - 4), 2, Color);
           end;
           if Item.Count > 0 then
           begin
-            ACanvas.DrawLine(GuiPoint(Row.Left + Row.Width - 17, Row.Top + 10), GuiPoint(Row.Left + Row.Width - 13, Row.Top + 14), 1.5, Color);
-            ACanvas.DrawLine(GuiPoint(Row.Left + Row.Width - 13, Row.Top + 14), GuiPoint(Row.Left + Row.Width - 17, Row.Top + 18), 1.5, Color);
+            ACanvas.DrawLine(GuiPoint(Row.Left + Row.Width - 17, Middle - 4), GuiPoint(Row.Left + Row.Width - 13, Middle), 1.5, Color);
+            ACanvas.DrawLine(GuiPoint(Row.Left + Row.Width - 13, Middle), GuiPoint(Row.Left + Row.Width - 17, Middle + 4), 1.5, Color);
           end;
         end;
       end;
@@ -1144,6 +1147,7 @@ end;
 constructor TGuiMenuBar.Create;
 begin
   inherited Create;
+  FPopupItemHeight:=28;
   MinPopupWidth:=180;
   MaxPopupWidth:=420;
   FRoots:=TList.Create;
@@ -1214,6 +1218,13 @@ begin
   finally
     ACanvas.FontName:=SavedFont;
   end;
+end;
+
+procedure TGuiMenuBar.SetPopupItemHeight(AValue: TGuiFloat);
+begin
+  if IsNan(AValue) OR IsInfinite(AValue) OR (AValue < 1) OR (AValue > 10000) then
+    raise EArgumentOutOfRangeException.Create('Popup item height must be between 1 and 10000');
+  FPopupItemHeight:=AValue;
 end;
 
 procedure TGuiMenuBar.SetItemWidth(AValue: TGuiFloat);
@@ -1382,7 +1393,7 @@ begin
       if Level < 0 then Exit;
       FPath.Count:=Level + 1;
       R:=PopupRect(Level);
-      VisibleRows:=Max(1, Floor((R.Height - 8) / 28));
+      VisibleRows:=Max(1, Floor((R.Height - 8) / FPopupItemHeight));
       FFirst[Level]:=EnsureRange(FFirst[Level] - Round(AEvent.Delta.Y), 0,
         Max(0, TGuiMenuItem(FPath[Level]).Count - VisibleRows));
       FHot[Level]:=-1;

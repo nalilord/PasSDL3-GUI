@@ -286,7 +286,8 @@ begin
   Result:=False;
   if (FEntries.Count = 0) OR AEvent.Handled OR (AEvent.Kind <> gekKeyDown) then Exit;
   if Assigned(AFocus) AND (AFocus.WantsMenuKeys OR AFocus.PopupOpen OR
-    (AFocus.WantsTextInput AND (AEvent.Modifiers * [gemCtrl, gemAlt] = []) AND (AEvent.KeyCode >= 32) AND (AEvent.KeyCode < 127))) then Exit;
+    (AFocus.WantsTextInput AND (AEvent.Modifiers * [gemCtrl, gemAlt, gemMeta] = []) AND
+      (AEvent.KeyCode >= 32) AND (AEvent.KeyCode < 127))) then Exit;
   Scope:=AFocus;
   if NOT Assigned(Scope) then Scope:=AModal;
   while Assigned(Scope) do

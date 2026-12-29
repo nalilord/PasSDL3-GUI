@@ -7,7 +7,7 @@ unit PasSDL3.GUI.Window;
 interface
 
 uses
-  SysUtils, Math, IniFiles, SDL3, PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Host.SDL3,
+  SysUtils, Math, IniFiles, SDL3, PasSDL3.GUI.Video.SDL3, PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Host.SDL3,
   PasSDL3.GUI.Controls.TitleBar, PasSDL3.GUI.Controls.Forms, PasSDL3.GUI.Controls.Dialogs;
 
 type
@@ -29,6 +29,9 @@ type
     FWidth, FHeight: Integer;
     FNormal: TGuiRect;
     FNormalScale: TGuiFloat;
+    FAutoScale: Boolean;
+    procedure SetAutoScale(AValue: Boolean);
+    procedure UpdateScale;
     procedure SyncViewport;
     procedure RememberPosition;
     function GetRoot: TGuiControl;
@@ -45,6 +48,8 @@ type
       AFlags: TSDL_WindowFlags = SDL_WINDOW_RESIZABLE);
     constructor Attach(ARenderer: PSDL_Renderer; AStyle: TGuiFrameStyle = gfsNative);
     destructor Destroy; override;
+    { True when the client resize succeeds. A compositor can choose the
+      position or constrain the size. SavePlacement uses the actual bounds. }
     function SetBounds(X, Y, W, H: Integer): Boolean;
     function SetMinimumSize(AWidth, AHeight: Integer): Boolean;
     { Lets the title bar of a form serve as the one of this window. ARoot is the
@@ -63,9 +68,15 @@ type
     procedure SavePlacement(AIni: TCustomIniFile; const ASection: String);
     function RestorePlacement(AIni: TCustomIniFile; const ASection: String): Boolean;
     function ProcessEvent(const AEvent: TSDL_Event): Boolean;
+    { After device loss, call with no argument for an owned window. For an
+      attached window the application destroys and replaces the renderer. }
+    function RecoverRenderer(AReplacement: PSDL_Renderer = nil): Boolean;
     procedure Render;
     property Window: PSDL_Window read FWindow;
     property Renderer: PSDL_Renderer read FRenderer;
+    { Opt in after attaching fonts. Only an owned, full-window renderer
+      without SDL logical presentation can follow the display automatically. }
+    property AutoScale: Boolean read FAutoScale write SetAutoScale;
     property Host: TGuiSDL3Host read FHost;
     property Root: TGuiControl read GetRoot;
     property TitleBar: TGuiTitleBar read FTitleBar;
@@ -123,7 +134,7 @@ begin
   Title:=UTF8String(ATitle);
   FWindow:=SDL_CreateWindow(PAnsiChar(Title), AWidth, AHeight, AFlags OR SDL_WINDOW_HIDDEN);
   if NOT Assigned(FWindow) then raise Exception.Create(String(SDL_GetError));
-  FRenderer:=SDL_CreateRenderer(FWindow, nil);
+  FRenderer:=GuiCreateSDLRenderer(FWindow, nil);
   if NOT Assigned(FRenderer) then raise Exception.Create(String(SDL_GetError));
   InitFrame(AStyle);
   {$IFDEF MSWINDOWS}
@@ -304,7 +315,11 @@ begin
     SetMinimumSize(Round(Least.Width * ScaleX), Round((Least.Height + Bar) * ScaleY));
   W:=Round(Size.Width * ScaleX);
   H:=Round((Size.Height + Bar) * ScaleY);
-  SDL_GetWindowPosition(FWindow, @X, @Y);
+  if NOT SDL_GetWindowPosition(FWindow, @X, @Y) then
+  begin
+    X:=0;
+    Y:=0;
+  end;
   if SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(FWindow), @Area) then
   begin
     W:=Min(W, Area.w);
@@ -418,14 +433,36 @@ begin
   begin
     FScaleX:=X - FOffsetX;
     FScaleY:=Y - FOffsetY;
+    FOffsetX:=FOffsetX - FHost.ContentOffset.X;
+    FOffsetY:=FOffsetY - FHost.ContentOffset.Y;
   end;
 end;
 
-procedure TGuiAppWindow.SyncViewport;
-var
-  Viewport: TSDL_Rect;
+procedure TGuiAppWindow.SetAutoScale(AValue: Boolean);
 begin
-  if SDL_GetRenderViewport(FRenderer, @Viewport) then FHost.Resize(Viewport.w, Viewport.h);
+  FAutoScale:=AValue AND FOwnsWindow;
+  if FAutoScale then SyncViewport;
+end;
+
+procedure TGuiAppWindow.UpdateScale;
+var
+  Mode: TSDL_RendererLogicalPresentation;
+  Scale: Single;
+begin
+  if NOT FAutoScale OR NOT Assigned(FRenderer) OR Assigned(SDL_GetRenderTarget(FRenderer)) OR SDL_RenderViewportSet(FRenderer) OR
+    NOT SDL_GetRenderLogicalPresentation(FRenderer, nil, nil, @Mode) OR (Mode <> SDL_LOGICAL_PRESENTATION_DISABLED) then Exit;
+  { Display scale includes pixel density. Do not multiply it by density again. }
+  Scale:=SDL_GetWindowDisplayScale(FWindow);
+  if (Scale <= 0) OR NOT SDL_SetRenderScale(FRenderer, Scale, Scale) then Exit;
+  Scale:=EnsureRange(Scale, 1, 4);
+  if Assigned(FHost.FontRenderer) then FHost.FontRenderer.RasterScale:=Scale;
+  if Assigned(FHost.Canvas.Fonts) then FHost.Canvas.Fonts.SetRasterScale(Scale);
+end;
+
+procedure TGuiAppWindow.SyncViewport;
+begin
+  UpdateScale;
+  FHost.SyncViewport;
   FHost.Context.UpdateLayout;
 end;
 
@@ -434,7 +471,12 @@ var
   X, Y, W, H: Integer;
 begin
   if (SDL_GetWindowFlags(FWindow) AND (SDL_WINDOW_MINIMIZED OR SDL_WINDOW_MAXIMIZED OR SDL_WINDOW_FULLSCREEN)) <> 0 then Exit;
-  if NOT SDL_GetWindowPosition(FWindow, @X, @Y) OR NOT SDL_GetWindowSize(FWindow, @W, @H) then Exit;
+  if NOT SDL_GetWindowSize(FWindow, @W, @H) OR (W <= 0) OR (H <= 0) then Exit;
+  if NOT SDL_GetWindowPosition(FWindow, @X, @Y) then
+  begin
+    X:=Round(FNormal.Left);
+    Y:=Round(FNormal.Top);
+  end;
   FNormal:=GuiRect(X, Y, W, H);
   FNormalScale:=SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(FWindow));
   if FNormalScale <= 0 then FNormalScale:=1;
@@ -464,8 +506,6 @@ begin
   if (Previous < 0.1) OR (Previous > 16) OR (Saved.Width < 1) OR (Saved.Height < 1) OR
     NOT GuiRecoverSDLBounds(Saved, Previous, R, Scale) then Exit;
   if NOT SetBounds(Round(R.Left), Round(R.Top), Round(R.Width), Round(R.Height)) then Exit;
-  FNormal:=R;
-  FNormalScale:=Scale;
   if AIni.ReadBool(ASection, 'Maximized', False) then SDL_MaximizeWindow(FWindow);
   Result:=True;
 end;
@@ -478,9 +518,15 @@ begin
     Result:=TGuiWin32Frame(FPlatformFrame).SetBounds(X, Y, W, H, True)
   else
   {$ENDIF}
-    Result:=SDL_SetWindowPosition(FWindow, X, Y) AND SDL_SetWindowSize(FWindow, W, H);
+  begin
+    { Wayland controls absolute placement. A failed move must never skip the resize. }
+    SDL_SetWindowPosition(FWindow, X, Y);
+    Result:=SDL_SetWindowSize(FWindow, W, H);
+    if Result then SDL_SyncWindow(FWindow);
+  end;
   if Result then
   begin
+    SyncFrame;
     SyncViewport;
     RememberPosition;
   end;
@@ -534,8 +580,14 @@ begin
     RequestClose;
     Exit(True);
   end;
+  if FAutoScale AND NOT FHost.RendererLost AND (AEvent.type_ = SDL_EVENT_DID_ENTER_FOREGROUND) then UpdateScale;
+  if FAutoScale AND FHost.ReadyToRender AND (AEvent.window.windowID = SDL_GetWindowID(FWindow)) then
+    case AEvent.type_ of
+      SDL_EVENT_WINDOW_RESIZED, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_DISPLAY_CHANGED,
+      SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: UpdateScale;
+    end;
   Result:=FHost.ProcessEvent(AEvent);
-  if (AEvent.type_ >= SDL_EVENT_WINDOW_FIRST) AND (AEvent.type_ <= SDL_EVENT_WINDOW_LAST) AND
+  if FHost.ReadyToRender AND (AEvent.type_ >= SDL_EVENT_WINDOW_FIRST) AND (AEvent.type_ <= SDL_EVENT_WINDOW_LAST) AND
     (AEvent.window.windowID = SDL_GetWindowID(FWindow)) then
   begin
     SyncFrame;
@@ -543,8 +595,30 @@ begin
   end;
 end;
 
+function TGuiAppWindow.RecoverRenderer(AReplacement: PSDL_Renderer): Boolean;
+begin
+  Result:=False;
+  if NOT FHost.RendererLost OR FHost.Terminating OR FHost.Suspended then Exit;
+  if FOwnsWindow then
+  begin
+    if Assigned(AReplacement) then Exit;
+    if Assigned(FRenderer) then SDL_DestroyRenderer(FRenderer);
+    FRenderer:=GuiCreateSDLRenderer(FWindow, nil);
+    if NOT Assigned(FRenderer) then Exit;
+    UpdateScale;
+  end
+  else
+  begin
+    if NOT Assigned(AReplacement) OR (SDL_GetRenderWindow(AReplacement) <> FWindow) then Exit;
+    FRenderer:=AReplacement;
+  end;
+  Result:=FHost.ReattachRenderer(FRenderer);
+  if Result then SyncFrame;
+end;
+
 procedure TGuiAppWindow.Render;
 begin
+  if NOT FHost.ReadyToRender then Exit;
   SyncFrame;
   FHost.Render;
 end;

@@ -50,6 +50,8 @@ type
     FCaptionBesideImage: Boolean;
     FFit: TGuiImageFit;
     FDraggingBar: Boolean;
+    FTouchScroll, FTrackingTouch, FTouchMoved: Boolean;
+    FDragStartX: TGuiFloat;
     FDragStartY, FDragStartScroll: TGuiFloat;
     FOnSelect, FOnActivate: TGuiNotifyEvent;
     function Grid: TGrid;
@@ -67,6 +69,7 @@ type
     procedure SetSelected(AIndex: Integer);
     procedure RevealSelection;
     procedure HandleKey(var AEvent: TGuiEvent; const AGrid: TGrid);
+    procedure ContinueTouch(var AEvent: TGuiEvent; const AGrid: TGrid);
   protected
     FTileGap, FCaptionHeight: TGuiFloat;
     FSingleClick: Boolean;
@@ -104,6 +107,8 @@ type
     property ThumbnailHeight: TGuiFloat read FThumbnailHeight write SetThumbnailHeight;
     property SubTextHeight: TGuiFloat read FSubTextHeight write SetSubTextHeight;
     property CaptionBesideImage: Boolean read FCaptionBesideImage write SetCaptionBesideImage;
+    { Select a tapped item on release. A swipe scrolls without selecting. }
+    property TouchScroll: Boolean read FTouchScroll write FTouchScroll;
     property Fit: TGuiImageFit read FFit write FFit;
     property ScrollY: TGuiFloat read FScrollY write SetScrollY;
     property MaxScrollY: TGuiFloat read GetMaxScrollY;
@@ -208,7 +213,7 @@ end;
 
 function TGuiThumbnailList.SuppressReleaseClick: Boolean;
 begin
-  Result:=FSelectionLink.Suppress OR inherited SuppressReleaseClick;
+  Result:=FTouchMoved OR FSelectionLink.Suppress OR inherited SuppressReleaseClick;
 end;
 
 constructor TGuiThumbnailList.Create;
@@ -596,6 +601,36 @@ begin
   SetSelected(Target);
 end;
 
+procedure TGuiThumbnailList.ContinueTouch(var AEvent: TGuiEvent; const AGrid: TGrid);
+const
+  TAP_DISTANCE = 7;
+var
+  Index: Integer;
+  Guard: TControlGuard;
+begin
+  AEvent.Handled:=True;
+  if (Abs(AEvent.Position.Y - FDragStartY) >= TAP_DISTANCE) OR
+    (Abs(AEvent.Position.X - FDragStartX) >= TAP_DISTANCE) then FTouchMoved:=True;
+  if FTouchMoved then SetScrollY(FDragStartScroll + FDragStartY - AEvent.Position.Y);
+  if AEvent.Kind <> gekMouseUp then Exit;
+  FTrackingTouch:=False;
+  Index:=FPressedItem;
+  FPressedItem:=-1;
+  if FTouchMoved OR (Index < 0) OR (HitItem(AGrid, AEvent.Position) <> Index) then
+  begin
+    FTouchMoved:=True;
+    Exit;
+  end;
+  FSelectionLink.Choose(Index, Count, AEvent);
+  BeginGuard(Guard);
+  try
+    SetSelected(Index);
+    if Guard.Alive AND FSingleClick AND (FSelected = Index) AND Assigned(FOnActivate) then FOnActivate(Self);
+  finally
+    if Guard.Alive then EndGuard(Guard);
+  end;
+end;
+
 procedure TGuiThumbnailList.HandleEvent(var AEvent: TGuiEvent);
 var Layout: TGrid;
     Track, Thumb: TGuiRect;
@@ -608,11 +643,22 @@ begin
   begin
     FSelectionLink.Cancel;
     FDraggingBar:=False;
+    FTrackingTouch:=False;
     FPressedItem:=-1;
     Exit;
   end;
   if NOT Enabled OR AEvent.Handled then Exit;
   Layout:=Grid;
+  if AEvent.Kind = gekMouseDown then
+  begin
+    FTrackingTouch:=False;
+    FTouchMoved:=False;
+  end
+  else if FTrackingTouch AND (AEvent.Kind IN [gekMouseMove, gekMouseUp]) then
+  begin
+    ContinueTouch(AEvent, Layout);
+    Exit;
+  end;
   if FSelectionLink.Handle(AEvent, SelectionArea(Layout), FScrollY) then
   begin
     FPressedItem:=-1;
@@ -646,6 +692,14 @@ begin
         FDragStartY:=AEvent.Position.Y;
         FDragStartScroll:=FScrollY;
         FDraggingBar:=True;
+        AEvent.Handled:=True;
+      end
+      else if AEvent.IsTouch AND FTouchScroll then
+      begin
+        FTrackingTouch:=True;
+        FDragStartX:=AEvent.Position.X;
+        FDragStartY:=AEvent.Position.Y;
+        FDragStartScroll:=FScrollY;
         AEvent.Handled:=True;
       end
       else
@@ -685,6 +739,7 @@ procedure TGuiThumbnailList.DetachedFromContext;
 begin
   if Assigned(FSelectionLink) then FSelectionLink.Cancel;
   FDraggingBar:=False;
+  FTrackingTouch:=False;
   FPressedItem:=-1;
   inherited;
 end;

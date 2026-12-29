@@ -6,7 +6,7 @@ program LayoutPropertyTests;
   property that a layout file cannot reach fails here. }
 
 uses
-  SysUtils, Classes, Math, StrUtils, Winapi.ActiveX, PasSDL3.GUI, PasSDL3.GUI.Theme, PasSDL3.GUI.Loader.XML,
+  SysUtils, Classes, Math, StrUtils, PasSDL3.GUI.Loader.DOM, PasSDL3.GUI, PasSDL3.GUI.Theme, PasSDL3.GUI.Loader.XML,
   PasSDL3.GUI.Loader.Properties;
 
 type
@@ -300,7 +300,9 @@ begin
   Tree:=TGuiTreeView(Loader.LoadFromString('<treeview><node caption="A" expanded="false"><node caption="B"/></node><node text="C"/></treeview>'));
   Check((Tree.NodeCount = 3) AND NOT Tree.Nodes[0].Expanded AND (Tree.Nodes[1].Level = 1) AND (Tree.Nodes[2].Text = 'C'), 'tree nodes');
   Tree.Free;
-  Menu:=TGuiMenuBar(Loader.LoadFromString('<menubar><menu caption="File"><item caption="Open" onClick="x"/></menu><menu caption="Edit"/></menubar>'));
+  Menu:=TGuiMenuBar(Loader.LoadFromString('<menubar popupItemHeight="44"><menu caption="File">' +
+    '<item caption="Open" onClick="x"/></menu><menu caption="Edit"/></menubar>'));
+  Check(Menu.PopupItemHeight = 44, 'touch-sized popup rows');
   Check((Menu.Items.Count = 2) AND (Menu.Items[1] = 'Edit'), 'menu bar');
   Menu.Free;
   Graph:=TGuiNodeEditor(Loader.LoadFromString('<nodeeditor><graphnode id="a" caption="A"><output caption="Out" type="n"/></graphnode>' +
@@ -323,14 +325,17 @@ end;
 
 var
   Name, Missing: String;
-  Total: Integer;
+  Total, Shortcut: Integer;
+  Mods: TGuiEventModifiers;
 begin
-  CoInitialize(nil);
   App:=TApp.Create;
   Loader:=TGuiXmlLoader.Create;
   try
     Loader.OnResolveAction:=App.Resolve;
     Loader.OnResolveImage:=App.Image;
+    Check(GuiXmlParseShortcut('Primary+S', Shortcut, Mods) AND (Mods = [gemPrimary]), 'platform shortcut from XML');
+    Check(GuiXmlParseShortcut('Cmd+S', Shortcut, Mods) AND (Mods = [gemMeta]), 'Command shortcut from XML');
+    Check(GuiXmlParseShortcut('Meta+Ctrl+S', Shortcut, Mods) AND (Mods = [gemMeta, gemCtrl]), 'raw Meta and Ctrl from XML');
     Total:=0;
     Missing:='';
     for Name IN TGuiXmlLoader.ElementNames do

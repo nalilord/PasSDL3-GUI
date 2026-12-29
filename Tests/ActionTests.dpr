@@ -89,6 +89,14 @@ begin
     Panel.Add(Bar);
     Bar.Bounds:=GuiRect(0, 0, 400, 30);
     Item:=Bar.AddMenu('&Layer').Add('Grid');
+    Item.ShortcutKey:=Ord('s');
+    Item.ShortcutModifiers:=[gemMeta];
+    if gemPrimary = gemMeta then
+      Check(Item.ShortcutCaption = 'Cmd+S', 'Command shortcut caption')
+    else Check(Item.ShortcutCaption = 'Meta+S', 'Meta shortcut caption');
+    Check(Item.ShortcutCaption = TGuiHotkeyEdit.FormatShortcut(Ord('s'), [gemMeta]), 'menu and hotkey capture use the same modifiers');
+    Item.ShortcutKey:=0;
+    Item.ShortcutModifiers:=[];
     Palette:=TGuiCommandPalette.Create;
     Panel.Add(Palette);
     Palette.Bounds:=GuiRect(20, 200, 320, 240);
@@ -141,10 +149,18 @@ begin
     Local.Enabled:=False;
     Key(Ord('g'), [gemCtrl]);
     Check(Probe.FLast = Global, 'Disabled workspace shortcut falls through');
-    Global.SetShortcut(Ord('a'), [gemCtrl]);
+    Global.SetShortcut(Ord('s'), [gemPrimary]);
+    Count:=Probe.FCalls;
+    Key(Ord('s'), [gemCtrl, gemMeta] - [gemPrimary]);
+    Check(Probe.FCalls = Count, 'Control and Meta are distinct keys');
+    Key(Ord('s'), [gemPrimary]);
+    Check((Probe.FCalls = Count + 1) AND (Probe.FLast = Global) AND
+      (Global.ShortcutText = TGuiHotkeyEdit.FormatShortcut(Ord('s'), [gemPrimary])), 'primary shortcut works while editing');
+    Global.SetShortcut(Ord('a'), [gemPrimary]);
     Edit.Text:='select me';
     Count:=Probe.FCalls;
-    Key(Ord('a'), [gemCtrl]);
+    Key(Ord('a'), [gemPrimary]);
+    Check(Edit.SelectedText = 'select me', 'editor owns the primary Select All shortcut');
     Global.SetShortcut(Ord('g'), []);
     Key(Ord('g'));
     Check((Probe.FCalls = Count) AND Context.WantsKeyboard AND Context.WantsTextInput, 'Text editor owns editing keys and typing');

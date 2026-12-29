@@ -3,7 +3,7 @@ program LayoutXmlTests;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils, Winapi.ActiveX, PasSDL3.GUI, PasSDL3.GUI.Loader.XML;
+  SysUtils, PasSDL3.GUI.Loader.DOM, PasSDL3.GUI, PasSDL3.GUI.Loader.XML;
 
 var
   Failures: Integer;
@@ -207,11 +207,6 @@ begin
 end;
 
 begin
-  CoInitialize(nil);
-  try
-    Run;
-  finally
-    CoUninitialize;
-  end;
+  Run;
   if Failures > 0 then ExitCode:=1;
 end.

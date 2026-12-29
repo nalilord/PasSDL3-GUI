@@ -2099,6 +2099,7 @@ begin
     if ANode.HasAttribute('thumbnailHeight') then Thumbnails.ThumbnailHeight:=StrToFloat(Attr(ANode, 'thumbnailHeight', ''));
     if ANode.HasAttribute('subTextHeight') then Thumbnails.SubTextHeight:=StrToFloat(Attr(ANode, 'subTextHeight', ''));
     Thumbnails.CaptionBesideImage:=AttrBool(ANode, 'captionBesideImage', False);
+    Thumbnails.TouchScroll:=AttrBool(ANode, 'touchScroll', False);
     for I:=0 to ANode.ChildNodes.Count - 1 do
     begin
       ChildNode:=ANode.ChildNodes[I];

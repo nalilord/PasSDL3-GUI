@@ -7,7 +7,7 @@ program RenderBench;
 {$ENDIF}
 
 uses
-  SysUtils, SDL3, PasSDL3.GUI, PasSDL3.GUI.Theme, PasSDL3.GUI.Fonts, PasSDL3.GUI.Fonts.SDLTTF;
+  SysUtils, SDL3, PasSDL3.GUI.Video.SDL3, PasSDL3.GUI, PasSDL3.GUI.Theme, PasSDL3.GUI.Fonts, PasSDL3.GUI.Fonts.SDLTTF;
 
 type
   TWorkload = (bwLabels, bwLive, bwButtons, bwLayout, bwScroll, bwDesktop, bwIdle);
@@ -200,7 +200,7 @@ begin
   try
     Window:=SDL_CreateWindow('PasSDL3-GUI benchmark', WIDTH, HEIGHT, SDL_WINDOW_HIDDEN);
     Require(Assigned(Window), 'Window');
-    Renderer:=SDL_CreateRenderer(Window, Driver);
+    Renderer:=GuiCreateSDLRenderer(Window, Driver);
     Require(Assigned(Renderer), 'Renderer');
     {$IFDEF FPC}
     Write('# FPC ', {$I %FPCVERSION%});

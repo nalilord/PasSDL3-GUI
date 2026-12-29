@@ -1137,7 +1137,7 @@ var A, B, K, N, I: Integer;
     Delta, Distance: TGuiFloat;
 begin
   Result:=True;
-  Ctrl:=gemCtrl IN AEvent.Modifiers;
+  Ctrl:=gemPrimary IN AEvent.Modifiers;
   Shift:=gemShift IN AEvent.Modifiers;
   if Ctrl AND NOT ReadOnly then
     case AEvent.KeyCode of
@@ -1313,7 +1313,7 @@ begin
         if (I >= 0) AND (Down = I) AND ((FMode = gmmElement) OR (NOT HasSelection AND (K = CaretIndex))) then
         begin
           AEvent.Handled:=True;
-          Follow:=(FMode <> gmmVisual) OR (gemCtrl IN AEvent.Modifiers);
+          Follow:=(FMode <> gmmVisual) OR (gemPrimary IN AEvent.Modifiers);
           ActivatePart(I, Follow);
         end;
       end;

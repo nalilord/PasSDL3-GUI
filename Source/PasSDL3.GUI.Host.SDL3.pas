@@ -24,6 +24,9 @@ uses
 type
   TGuiWin11Mode = (gwmLight, gwmDark, gwmSystem);
   TGuiWin11ThemeEvent = procedure(const ATheme: TGuiTheme) of object;
+  TGuiSDL3Lifecycle = (gslSuspend, gslResume, gslLowMemory, gslTargetsReset,
+    gslDeviceReset, gslDeviceLost, gslRendererAttached, gslTerminate);
+  TGuiSDL3LifecycleEvent = procedure(ANotice: TGuiSDL3Lifecycle) of object;
 
   TGuiSDL3Host = class
   private
@@ -38,8 +41,16 @@ type
     FCanvas: TGuiSDL3Canvas;
     FOwnsContext: Boolean;
     FWindow: PSDL_Window;
+    FUseSafeArea: Boolean;
+    FSafeInsets: TGuiBox;
+    FContentOffset: TGuiPoint;
+    FContentViewport: TSDL_Rect;
+    FSuspended, FRendererLost, FTerminating: Boolean;
+    FOnLifecycle: TGuiSDL3LifecycleEvent;
+    FResumeFocus: TGuiControlRef;
+    FLastTick: UInt64;
     FGamepads: array of PSDL_Gamepad;
-    FManageTextInput: Boolean;
+    FManageTextInput, FRespectTextInputDismissal, FRestoreTextInputFocus, FTextInputStarted: Boolean;
     { Identity only; never dereferenced after a control may have been destroyed. }
     FTextInputControl: TGuiControl;
     FTextInputFocusRevision: UInt64;
@@ -54,11 +65,21 @@ type
     function OpenDesktop(ADialog: TGuiDialog; const APosition: TGuiPoint; AContinueDrag: Boolean): Boolean;
     procedure CollectDesktopWindows;
     procedure RenderFrame(const ARegion: TGuiRect; APartial: Boolean);
+    procedure PaintContext(const ARegion: TGuiRect; APartial: Boolean);
     procedure SyncMouseCursor;
+    procedure SetManageTextInput(AValue: Boolean);
+    procedure CheckTextInputDismissal;
     procedure SyncTextInput;
     procedure OpenGamepad(AID: TSDL_JoystickID);
     procedure CloseGamepad(AID: TSDL_JoystickID);
-    procedure SyncSize;
+    procedure SetUseSafeArea(AValue: Boolean);
+    procedure SetSafeInsets(const AValue: TGuiBox);
+    function GetReady: Boolean;
+    function HandleLifecycle(const AEvent: TSDL_Event): Boolean;
+    procedure NotifyLifecycle(ANotice: TGuiSDL3Lifecycle);
+    procedure PauseInput;
+    procedure ResumeInput;
+    procedure InvalidateTextures(ATargetsOnly: Boolean);
     function GetFontRenderer: TGuiSDLTTFFontRenderer;
     procedure SetFontRenderer(AValue: TGuiSDLTTFFontRenderer);
   public
@@ -75,8 +96,23 @@ type
     property FollowSystemTheme: Boolean read FFollowSystemTheme;
     property OnWin11ThemeChanged: TGuiWin11ThemeEvent read FOnWin11ThemeChanged write FOnWin11ThemeChanged;
     procedure CancelInput;
+    { Call on the same thread that owns the window and renderer. }
+    property OnLifecycle: TGuiSDL3LifecycleEvent read FOnLifecycle write FOnLifecycle;
+    property Suspended: Boolean read FSuspended;
+    property RendererLost: Boolean read FRendererLost;
+    property Terminating: Boolean read FTerminating;
+    property ReadyToRender: Boolean read GetReady;
+    function ReattachRenderer(ARenderer: PSDL_Renderer): Boolean;
+    function TakeFrameElapsedMS: UInt64;
     function ProcessEvent(const ASdlEvent: TSDL_Event): Boolean;
     procedure Resize(AWidth, AHeight: TGuiFloat);
+    { Re-read the renderer after the application changes its viewport or scale.
+      Insets are minimum distances from viewport edges in render coordinates.
+      They overlap SDL's safe area instead of adding a second margin. }
+    procedure SyncViewport;
+    property UseSafeArea: Boolean read FUseSafeArea write SetUseSafeArea;
+    property SafeInsets: TGuiBox read FSafeInsets write SetSafeInsets;
+    property ContentOffset: TGuiPoint read FContentOffset;
     procedure Render;
     procedure RenderRegion(const ARegion: TGuiRect);
     property Profiling: Boolean read FProfiling write FProfiling;
@@ -84,7 +120,13 @@ type
     property Context: TGuiContext read FContext;
     property Canvas: TGuiSDL3Canvas read FCanvas;
     property FontRenderer: TGuiSDLTTFFontRenderer read GetFontRenderer write SetFontRenderer;
-    property ManageTextInput: Boolean read FManageTextInput write FManageTextInput;
+    property ManageTextInput: Boolean read FManageTextInput write SetManageTextInput;
+    { When SDL ends a session after a system keyboard dismissal, wait for
+      a new focus request. Defaults to SDL_HasScreenKeyboardSupport. }
+    property RespectTextInputDismissal: Boolean read FRespectTextInputDismissal write FRespectTextInputDismissal;
+    { Keep an active editor across a transient window focus loss, for
+      example during rotation. Defaults to SDL_HasScreenKeyboardSupport. }
+    property RestoreTextInputFocus: Boolean read FRestoreTextInputFocus write FRestoreTextInputFocus;
     property ManageMouseCursor: Boolean read FManageMouseCursor write FManageMouseCursor;
   end;
 
@@ -175,6 +217,7 @@ begin
   inherited Create;
 
   FStats:=TGuiFrameStats.Create(RenderClockNS);
+  FResumeFocus:=TGuiControlRef.Create(nil);
   FDesktopWindows:=TList.Create;
   FOwnsContext:=NOT Assigned(AContext);
   if Assigned(AContext) then
@@ -187,8 +230,10 @@ begin
   FPreviousFloat:=FContext.OnDesktopFloat;
   FContext.OnDesktopFloat:=RequestDesktop;
   FManageTextInput:=True;
+  FRespectTextInputDismissal:=SDL_HasScreenKeyboardSupport;
+  FRestoreTextInputFocus:=FRespectTextInputDismissal;
   FManageMouseCursor:=True;
-  SyncSize;
+  SyncViewport;
   IDs:=SDL_GetGamepads(@Count);
   try
     ID:=IDs;
@@ -222,13 +267,14 @@ begin
   end;
   Dialog:=TGuiDialog(AControl);
   Continuing:=Dialog.GetWorkspaceDrag(StartAlign, StartBounds, Offset);
-  { Finger events are normalized against their originating window through
-    release. Let that path finish before changing contexts. }
-  if Continuing AND FTouchActive then Exit;
+  { Keep the drag in its original context until release. Touch coordinates
+    belong to the source window and Wayland has no global pointer position. }
+  if Continuing AND (FTouchActive OR (String(SDL_GetCurrentVideoDriver) = 'wayland')) then Exit;
   if NOT Continuing then Offset:=GuiPoint(0, 0);
   { Convert the grab point, then subtract the offset in the new window's
     local units. The host can have a different logical render scale. }
-  if NOT SDL_RenderCoordinatesToWindow(FCanvas.Renderer, AOrigin.X + Offset.X, AOrigin.Y + Offset.Y, @WX, @WY) then Exit;
+  if NOT SDL_RenderCoordinatesToWindow(FCanvas.Renderer, AOrigin.X + FContentOffset.X + Offset.X,
+    AOrigin.Y + FContentOffset.Y + Offset.Y, @WX, @WY) then Exit;
   Result:=OpenDesktop(Dialog, GuiPoint(X + WX - Offset.X, Y + WY - Offset.Y), Continuing);
   if Result AND Continuing then FContext.ClearHover;
 end;
@@ -243,7 +289,7 @@ var
   Peer: TGuiSDLDesktopWindow;
 begin
   Result:=False;
-  if NOT Assigned(FWindow) OR NOT Assigned(ADialog) OR NOT Assigned(ADialog.Parent) OR
+  if NOT ReadyToRender OR NOT Assigned(FWindow) OR NOT Assigned(ADialog) OR NOT Assigned(ADialog.Parent) OR
     NOT ADialog.HasContext(FContext) OR (ADialog.FloatScope <> gtfsDesktop) OR ADialog.DesktopFloating OR
     NOT ADialog.Visible OR NOT ADialog.Enabled then Exit;
   if NOT (ADialog IS TGuiToolWindow) AND ((ADialog.WindowMode = gdwmEmbedded) OR
@@ -312,6 +358,23 @@ begin
   if Assigned(Desired) AND (SDL_GetCursor <> Desired) then SDL_SetCursor(Desired);
 end;
 
+procedure TGuiSDL3Host.SetManageTextInput(AValue: Boolean);
+begin
+  if FManageTextInput = AValue then Exit;
+  FManageTextInput:=AValue;
+  FTextInputStarted:=False;
+  FTextInputControl:=nil;
+end;
+
+procedure TGuiSDL3Host.CheckTextInputDismissal;
+begin
+  if NOT FManageTextInput OR NOT FRespectTextInputDismissal OR NOT FTextInputStarted OR
+    NOT Assigned(FWindow) OR (FTextInputControl <> FContext.FocusedControl) OR
+    (FTextInputFocusRevision <> FContext.FocusRevision) OR SDL_TextInputActive(FWindow) then Exit;
+  FTextInputStarted:=False;
+  FContext.ClearFocus;
+end;
+
 procedure TGuiSDL3Host.SyncTextInput;
 var
   Control,Ancestor: TGuiControl;
@@ -320,6 +383,7 @@ var
   X, Y, RightValue, BottomValue: Single;
 begin
   if (NOT FManageTextInput) OR (NOT Assigned(FWindow)) then Exit;
+  CheckTextInputDismissal;
   Control:=FContext.FocusedControl;
   Ancestor:=Control;
   while Assigned(Ancestor) do
@@ -351,18 +415,23 @@ begin
   end;
   if Control IS TGuiEdit then
   begin
-    if NOT SDL_TextInputActive(FWindow) then SDL_StartTextInput(FWindow);
+    FTextInputStarted:=SDL_TextInputActive(FWindow) OR SDL_StartTextInput(FWindow);
     Bounds:=TGuiEdit(Control).TextInputRect(FCanvas);
-    SDL_RenderCoordinatesToWindow(FCanvas.Renderer, Bounds.Left, Bounds.Top, @X, @Y);
-    SDL_RenderCoordinatesToWindow(FCanvas.Renderer, Bounds.Left + Bounds.Width, Bounds.Top + Bounds.Height, @RightValue, @BottomValue);
+    Bounds.Left:=Bounds.Left + FContentOffset.X;
+    Bounds.Top:=Bounds.Top + FContentOffset.Y;
+    if NOT SDL_RenderCoordinatesToWindow(FCanvas.Renderer, Bounds.Left, Bounds.Top, @X, @Y) OR
+      NOT SDL_RenderCoordinatesToWindow(FCanvas.Renderer, Bounds.Left + Bounds.Width, Bounds.Top + Bounds.Height, @RightValue, @BottomValue) then Exit;
     Rect.x:=Floor(X);
     Rect.y:=Floor(Y);
     Rect.w:=Max(1,Ceil(RightValue)-Rect.x);
     Rect.h:=Max(1,Ceil(BottomValue)-Rect.y);
     SDL_SetTextInputArea(FWindow, @Rect, 0);
-  end else
-  if SDL_TextInputActive(FWindow) then
-    SDL_StopTextInput(FWindow);
+  end
+  else
+  begin
+    FTextInputStarted:=False;
+    if SDL_TextInputActive(FWindow) then SDL_StopTextInput(FWindow);
+  end;
 end;
 
 destructor TGuiSDL3Host.Destroy;
@@ -383,6 +452,7 @@ begin
   for I:=0 to Length(FGamepads) - 1 do
     SDL_CloseGamepad(FGamepads[I]);
   FCanvas.Free;
+  FResumeFocus.Free;
   FStats.Free;
 
   if FOwnsContext then
@@ -420,13 +490,56 @@ begin
     end;
 end;
 
-procedure TGuiSDL3Host.SyncSize;
-var
-  Viewport: TSDL_Rect;
+procedure TGuiSDL3Host.SetUseSafeArea(AValue: Boolean);
 begin
-  // SDL already expresses this viewport in scaled, logical rendering coordinates.
-  if SDL_GetRenderViewport(FCanvas.Renderer, @Viewport) then
-    FContext.Resize(Viewport.w, Viewport.h);
+  if FUseSafeArea = AValue then Exit;
+  FUseSafeArea:=AValue;
+  SyncViewport;
+end;
+
+procedure TGuiSDL3Host.SetSafeInsets(const AValue: TGuiBox);
+begin
+  FSafeInsets:=AValue;
+  if FUseSafeArea then SyncViewport;
+end;
+
+procedure TGuiSDL3Host.SyncViewport;
+var
+  Viewport, Safe: TSDL_Rect;
+  Left, Top, Right, Bottom: Integer;
+
+  function Margin(AValue: TGuiFloat; AMax: Integer): Integer;
+  begin
+    if IsNan(AValue) OR (AValue <= 0) then Exit(0);
+    if AValue >= AMax then Exit(AMax);
+    Result:=Ceil(AValue);
+  end;
+
+begin
+  if FRendererLost OR NOT SDL_GetRenderViewport(FCanvas.Renderer, @Viewport) then Exit;
+  FContentViewport:=Viewport;
+  if FUseSafeArea then
+  begin
+    Left:=Viewport.x + Margin(FSafeInsets.Left, Viewport.w);
+    Top:=Viewport.y + Margin(FSafeInsets.Top, Viewport.h);
+    Right:=Viewport.x + Viewport.w - Margin(FSafeInsets.Right, Viewport.w);
+    Bottom:=Viewport.y + Viewport.h - Margin(FSafeInsets.Bottom, Viewport.h);
+    { SDL returns a rectangle in render coordinates including the viewport
+      origin. Mouse events converted by SDL are already viewport-local. }
+    if SDL_GetRenderSafeArea(FCanvas.Renderer, @Safe) then
+    begin
+      Left:=Max(Left, Safe.x);
+      Top:=Max(Top, Safe.y);
+      Right:=Min(Right, Safe.x + Safe.w);
+      Bottom:=Min(Bottom, Safe.y + Safe.h);
+    end;
+    FContentViewport.x:=Left;
+    FContentViewport.y:=Top;
+    FContentViewport.w:=Max(0, Right - Left);
+    FContentViewport.h:=Max(0, Bottom - Top);
+  end;
+  FContentOffset:=GuiPoint(FContentViewport.x - Viewport.x, FContentViewport.y - Viewport.y);
+  FContext.Resize(FContentViewport.w, FContentViewport.h);
 end;
 
 function TGuiSDL3Host.ContextForWindow(AWindow: PSDL_Window): TGuiContext;
@@ -482,6 +595,141 @@ begin
   SyncTextInput;
 end;
 
+function TGuiSDL3Host.GetReady: Boolean;
+begin
+  Result:=NOT (FSuspended OR FRendererLost OR FTerminating);
+end;
+
+function TGuiSDL3Host.TakeFrameElapsedMS: UInt64;
+var
+  Ticks: UInt64;
+begin
+  Result:=0;
+  if NOT ReadyToRender then Exit;
+  Ticks:=SDL_GetTicks;
+  if (FLastTick <> 0) AND (Ticks >= FLastTick) then Result:=Ticks - FLastTick;
+  FLastTick:=Ticks;
+end;
+
+procedure TGuiSDL3Host.NotifyLifecycle(ANotice: TGuiSDL3Lifecycle);
+begin
+  if Assigned(FOnLifecycle) then FOnLifecycle(ANotice);
+end;
+
+procedure TGuiSDL3Host.PauseInput;
+var
+  I: Integer;
+  Peer: TGuiSDLDesktopWindow;
+begin
+  FLastTick:=0;
+  if Assigned(FContext.FocusedControl) then FResumeFocus.Control:=FContext.FocusedControl;
+  for I:=0 to FDesktopWindows.Count - 1 do
+  begin
+    Peer:=TGuiSDLDesktopWindow(FDesktopWindows[I]);
+    Peer.Paused:=True;
+    if Assigned(Peer.DesktopContext) then Peer.DesktopContext.CancelInput;
+    if FManageTextInput AND Assigned(Peer.Window) AND SDL_TextInputActive(Peer.Window) then SDL_StopTextInput(Peer.Window);
+  end;
+  CancelInput;
+end;
+
+procedure TGuiSDL3Host.ResumeInput;
+var
+  I: Integer;
+begin
+  if NOT ReadyToRender then Exit;
+  FLastTick:=0;
+  SyncViewport;
+  for I:=0 to FDesktopWindows.Count - 1 do TGuiSDLDesktopWindow(FDesktopWindows[I]).Paused:=False;
+  if Assigned(FResumeFocus.Control) AND NOT Assigned(FContext.FocusedControl) then FContext.SetFocus(FResumeFocus.Control);
+  FResumeFocus.Control:=nil;
+  FContext.UpdateLayout;
+  SyncTextInput;
+end;
+
+procedure TGuiSDL3Host.InvalidateTextures(ATargetsOnly: Boolean);
+var
+  I: Integer;
+begin
+  for I:=0 to FDesktopWindows.Count - 1 do
+    TGuiSDLDesktopWindow(FDesktopWindows[I]).InvalidateTarget(NOT ATargetsOnly);
+  if ATargetsOnly then Exit;
+  FCanvas.ReleaseUploads;
+  if Assigned(FCanvas.Fonts) then FCanvas.Fonts.ClearCache;
+  if Assigned(FontRenderer) then FontRenderer.ClearCache;
+end;
+
+function TGuiSDL3Host.HandleLifecycle(const AEvent: TSDL_Event): Boolean;
+begin
+  Result:=True;
+  case AEvent.type_ of
+    SDL_EVENT_WILL_ENTER_BACKGROUND, SDL_EVENT_DID_ENTER_BACKGROUND:
+    begin
+      if FSuspended OR FTerminating then Exit;
+      FSuspended:=True;
+      PauseInput;
+      NotifyLifecycle(gslSuspend);
+    end;
+    SDL_EVENT_WILL_ENTER_FOREGROUND: Exit;
+    SDL_EVENT_DID_ENTER_FOREGROUND:
+    begin
+      if NOT FSuspended OR FTerminating then Exit;
+      FSuspended:=False;
+      ResumeInput;
+      NotifyLifecycle(gslResume);
+    end;
+    SDL_EVENT_LOW_MEMORY:
+    begin
+      InvalidateTextures(False);
+      NotifyLifecycle(gslLowMemory);
+    end;
+    SDL_EVENT_TERMINATING:
+    begin
+      if FTerminating then Exit;
+      FTerminating:=True;
+      PauseInput;
+      NotifyLifecycle(gslTerminate);
+    end;
+    SDL_EVENT_RENDER_TARGETS_RESET, SDL_EVENT_RENDER_DEVICE_RESET, SDL_EVENT_RENDER_DEVICE_LOST:
+    begin
+      if (AEvent.render.windowID <> 0) AND
+        (NOT Assigned(FWindow) OR (AEvent.render.windowID <> SDL_GetWindowID(FWindow))) then Exit(False);
+      if FRendererLost OR FTerminating then Exit;
+      case AEvent.type_ of
+        SDL_EVENT_RENDER_TARGETS_RESET:
+        begin
+          InvalidateTextures(True);
+          NotifyLifecycle(gslTargetsReset);
+        end;
+        SDL_EVENT_RENDER_DEVICE_RESET:
+        begin
+          InvalidateTextures(False);
+          NotifyLifecycle(gslDeviceReset);
+        end;
+        SDL_EVENT_RENDER_DEVICE_LOST:
+        begin
+          FRendererLost:=True;
+          PauseInput;
+          InvalidateTextures(False);
+          FCanvas.BindRenderer(nil);
+          NotifyLifecycle(gslDeviceLost);
+        end;
+      end;
+    end;
+    else Result:=False;
+  end;
+end;
+
+function TGuiSDL3Host.ReattachRenderer(ARenderer: PSDL_Renderer): Boolean;
+begin
+  Result:=FRendererLost AND NOT FTerminating AND Assigned(ARenderer) AND (SDL_GetRenderWindow(ARenderer) = FWindow);
+  if NOT Result then Exit;
+  FCanvas.BindRenderer(ARenderer);
+  FRendererLost:=False;
+  ResumeInput;
+  NotifyLifecycle(gslRendererAttached);
+end;
+
 function TGuiSDL3Host.ProcessEvent(const ASdlEvent: TSDL_Event): Boolean;
 var
   Event: TGuiEvent;
@@ -493,7 +741,17 @@ var
   WindowHeight: Integer;
   WindowWidth: Integer;
 begin
+  if HandleLifecycle(ASdlEvent) then Exit(True);
   Result:=False;
+  if FTerminating then Exit;
+  { A controller can disappear while rendering and navigation are paused. }
+  case ASdlEvent.type_ of
+    SDL_EVENT_GAMEPAD_ADDED: OpenGamepad(ASdlEvent.gdevice.which);
+    SDL_EVENT_GAMEPAD_REMOVED: CloseGamepad(ASdlEvent.gdevice.which);
+  end;
+  if NOT ReadyToRender then Exit;
+  if (ASdlEvent.type_ = SDL_EVENT_FINGER_DOWN) OR (ASdlEvent.type_ = SDL_EVENT_MOUSE_BUTTON_DOWN) then
+    CheckTextInputDismissal;
   if ASdlEvent.type_ = SDL_EVENT_SYSTEM_THEME_CHANGED then
   begin
     if FFollowSystemTheme then UseWin11Theme(gwmSystem, FThemeDensity, FDarkFallback);
@@ -528,7 +786,8 @@ begin
       (ASdlEvent.type_=SDL_EVENT_FINGER_MOTION) OR
       (ASdlEvent.type_=SDL_EVENT_FINGER_CANCELED)) then
   begin
-    if ASdlEvent.tfinger.windowID<>SDL_GetWindowID(FWindow) then Exit;
+    { SDL_MOUSE_TOUCHID. Ignore touch synthesized from an already routed mouse. }
+    if (ASdlEvent.tfinger.touchID = High(TSDL_TouchID)) OR (ASdlEvent.tfinger.windowID <> SDL_GetWindowID(FWindow)) then Exit;
     if ASdlEvent.type_=SDL_EVENT_FINGER_DOWN then
     begin
       if FTouchActive then Exit;
@@ -587,15 +846,23 @@ begin
     Converted:=ASdlEvent;
   end;
   case ASdlEvent.type_ of
-    SDL_EVENT_GAMEPAD_ADDED: OpenGamepad(ASdlEvent.gdevice.which);
-    SDL_EVENT_GAMEPAD_REMOVED: CloseGamepad(ASdlEvent.gdevice.which);
     SDL_EVENT_WINDOW_MOUSE_LEAVE:
       if Assigned(FWindow) AND (ASdlEvent.window.windowID = SDL_GetWindowID(FWindow)) then FContext.ClearHover;
     SDL_EVENT_WINDOW_FOCUS_LOST:
-      if Assigned(FWindow) AND
-        (ASdlEvent.window.windowID = SDL_GetWindowID(FWindow)) then CancelInput;
-    SDL_EVENT_WINDOW_RESIZED, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-      if ASdlEvent.window.windowID = SDL_GetWindowID(FWindow) then SyncSize;
+      if Assigned(FWindow) AND (ASdlEvent.window.windowID = SDL_GetWindowID(FWindow)) then
+      begin
+        CheckTextInputDismissal;
+        if FManageTextInput AND FRestoreTextInputFocus AND FTextInputStarted AND
+          (FTextInputControl = FContext.FocusedControl) AND SDL_TextInputActive(FWindow) then
+          FResumeFocus.Control:=FContext.FocusedControl;
+        CancelInput;
+      end;
+    SDL_EVENT_WINDOW_FOCUS_GAINED:
+      if Assigned(FWindow) AND (ASdlEvent.window.windowID = SDL_GetWindowID(FWindow)) AND
+        Assigned(FResumeFocus.Control) then ResumeInput;
+    SDL_EVENT_WINDOW_RESIZED, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_DISPLAY_CHANGED,
+    SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED, SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+      if Assigned(FWindow) AND (ASdlEvent.window.windowID = SDL_GetWindowID(FWindow)) then SyncViewport;
   end;
   case ASdlEvent.type_ of
     SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP,
@@ -606,6 +873,8 @@ begin
   if NOT SDL_ConvertEventToRenderCoordinates(FCanvas.Renderer, @Converted) then Exit;
   if GuiEventFromSDL3(Converted, Event) then
   begin
+    if FUseSafeArea AND (Event.Kind IN [gekMouseDown, gekMouseMove, gekMouseUp, gekMouseWheel, gekDropPosition, gekDropFile]) then
+      Event.Position:=GuiPoint(Event.Position.X - FContentOffset.X, Event.Position.Y - FContentOffset.Y);
     InputControl:=FContext.FocusedControl;
     if InputControl IS TGuiEdit then TGuiEdit(InputControl).PrepareTextLayout(FCanvas);
     if Event.Kind IN [gekMouseDown,gekMouseMove,gekMouseUp] then
@@ -633,7 +902,59 @@ end;
 procedure TGuiSDL3Host.RenderRegion(const ARegion: TGuiRect);
 begin
   { Only an application-owned target can preserve pixels across presents. }
-  RenderFrame(ARegion, Assigned(SDL_GetRenderTarget(FCanvas.Renderer)));
+  if ReadyToRender then RenderFrame(ARegion, Assigned(SDL_GetRenderTarget(FCanvas.Renderer)));
+end;
+
+procedure TGuiSDL3Host.PaintContext(const ARegion: TGuiRect; APartial: Boolean);
+var
+  Renderer: PSDL_Renderer;
+  Viewport, Clip, LocalClip: TSDL_Rect;
+  ViewportSet, Changed, Clipped: Boolean;
+  Red, Green, Blue, Alpha: Single;
+  Blend: TSDL_BlendMode;
+begin
+  Renderer:=FCanvas.Renderer;
+  if FUseSafeArea AND ((FContentViewport.w <= 0) OR (FContentViewport.h <= 0)) then Exit;
+  Changed:=False;
+  ViewportSet:=False;
+  Clipped:=False;
+  if FUseSafeArea AND SDL_GetRenderViewport(Renderer, @Viewport) AND
+    ((Viewport.x <> FContentViewport.x) OR (Viewport.y <> FContentViewport.y) OR
+     (Viewport.w <> FContentViewport.w) OR (Viewport.h <> FContentViewport.h)) then
+  begin
+    ViewportSet:=SDL_RenderViewportSet(Renderer);
+    Clipped:=SDL_RenderClipEnabled(Renderer);
+    if Clipped AND NOT SDL_GetRenderClipRect(Renderer, @Clip) then Exit;
+    if NOT SDL_SetRenderViewport(Renderer, @FContentViewport) then Exit;
+    Changed:=True;
+  end;
+  SDL_GetRenderDrawColorFloat(Renderer, @Red, @Green, @Blue, @Alpha);
+  SDL_GetRenderDrawBlendMode(Renderer, @Blend);
+  try
+    if Clipped then
+    begin
+      { An owner's clip rectangle is relative to its original viewport. }
+      LocalClip:=Clip;
+      Inc(LocalClip.x, Viewport.x - FContentViewport.x);
+      Inc(LocalClip.y, Viewport.y - FContentViewport.y);
+      if NOT SDL_SetRenderClipRect(Renderer, @LocalClip) then Exit;
+    end;
+    if APartial then FCanvas.PushClipRect(ARegion);
+    try
+      FContext.Paint(FCanvas);
+    finally
+      if APartial then FCanvas.PopClipRect;
+    end;
+  finally
+    if Changed then
+    begin
+      if ViewportSet then SDL_SetRenderViewport(Renderer, @Viewport)
+      else SDL_SetRenderViewport(Renderer, nil);
+      if Clipped then SDL_SetRenderClipRect(Renderer, @Clip);
+    end;
+    SDL_SetRenderDrawColorFloat(Renderer, Red, Green, Blue, Alpha);
+    SDL_SetRenderDrawBlendMode(Renderer, Blend);
+  end;
 end;
 
 procedure TGuiSDL3Host.RenderFrame(const ARegion: TGuiRect; APartial: Boolean);
@@ -642,6 +963,7 @@ var
   Started: UInt64;
   Profile: Boolean;
 begin
+  if NOT ReadyToRender then Exit;
   Started:=0;
   Profile:=FProfiling;
   if Assigned(FContext.Observer) then FContext.Observer.BeginFrame;
@@ -655,12 +977,7 @@ begin
   try
     CollectDesktopWindows;
     SyncMouseCursor;
-    if APartial then FCanvas.PushClipRect(ARegion);
-    try
-      FContext.Paint(FCanvas);
-    finally
-      if APartial then FCanvas.PopClipRect;
-    end;
+    PaintContext(ARegion, APartial);
     for I:=0 to FDesktopWindows.Count - 1 do
       TGuiSDLDesktopWindow(FDesktopWindows[I]).Render(FManageTextInput);
     SyncTextInput;

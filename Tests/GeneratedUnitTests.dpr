@@ -5,7 +5,7 @@ program GeneratedUnitTests;
 { Compiles and runs the units that FormDesigner -self-test writes beside itself. }
 
 uses
-  SysUtils, Winapi.ActiveX, PasSDL3.GUI, GeneratedForm, GeneratedEvents;
+  SysUtils, PasSDL3.GUI.Loader.DOM, PasSDL3.GUI, GeneratedForm, GeneratedEvents;
 
 type
   TProbeForm = class(TMainForm)
@@ -74,18 +74,13 @@ begin
 end;
 
 begin
-  CoInitialize(nil);
   try
-    try
-      Run;
-    except
-      on E: Exception do
-      begin
-        WriteLn('FAIL: ' + E.Message);
-        ExitCode:=1;
-      end;
+    Run;
+  except
+    on E: Exception do
+    begin
+      WriteLn('FAIL: ' + E.Message);
+      ExitCode:=1;
     end;
-  finally
-    CoUninitialize;
   end;
 end.

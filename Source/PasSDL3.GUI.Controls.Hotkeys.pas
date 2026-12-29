@@ -58,6 +58,7 @@ begin
   if gemCtrl IN AModifiers then Result:=Result + 'Ctrl+';
   if gemAlt IN AModifiers then Result:=Result + 'Alt+';
   if gemShift IN AModifiers then Result:=Result + 'Shift+';
+  if gemMeta IN AModifiers then Result:=Result + GUI_META_KEY_NAME + '+';
   case AKey of
     0: Key:='';
     8: Key:='Backspace';

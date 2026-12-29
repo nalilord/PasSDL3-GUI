@@ -5,7 +5,7 @@ program FormDesigner;
 {$R FormDesigner.res}
 
 uses
-  SysUtils, Winapi.ActiveX, SDL3, FormDesigner.App;
+  SysUtils, PasSDL3.GUI.Loader.DOM, SDL3, FormDesigner.App;
 
 procedure Start;
 var
@@ -13,22 +13,17 @@ var
 begin
   { The XML loader uses COM. File dialogs call back from their own thread. }
   IsMultiThread:=True;
-  CoInitialize(nil);
+  if NOT SDL_Init(SDL_INIT_VIDEO) then
+    raise Exception.Create(String(SDL_GetError));
   try
-    if NOT SDL_Init(SDL_INIT_VIDEO) then
-      raise Exception.Create(String(SDL_GetError));
+    App:=TFormDesigner.Create;
     try
-      App:=TFormDesigner.Create;
-      try
-        App.Run;
-      finally
-        App.Free;
-      end;
+      App.Run;
     finally
-      SDL_Quit;
+      App.Free;
     end;
   finally
-    CoUninitialize;
+    SDL_Quit;
   end;
 end;
 

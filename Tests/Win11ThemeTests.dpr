@@ -7,7 +7,7 @@ program Win11ThemeTests;
 {$ENDIF}
 
 uses
-  SysUtils, Math, SDL3, PasSDL3.GUI, PasSDL3.GUI.Theme, PasSDL3.GUI.Theme.Files, PasSDL3.GUI.Host.SDL3,
+  SysUtils, Math, SDL3, PasSDL3.GUI.Video.SDL3, PasSDL3.GUI, PasSDL3.GUI.Theme, PasSDL3.GUI.Theme.Files, PasSDL3.GUI.Host.SDL3,
   PasSDL3.GUI.DevTools.Theme, PasSDL3.GUI.Fonts, PasSDL3.GUI.Fonts.SDLTTF;
 
 procedure Check(AOK: Boolean; const AName: String);
@@ -166,7 +166,7 @@ begin
   try
     Window:=SDL_CreateWindow('Themes', 400, 200, SDL_WINDOW_HIDDEN);
     if NOT Assigned(Window) then raise Exception.Create(String(SDL_GetError));
-    Renderer:=SDL_CreateRenderer(Window, nil);
+    Renderer:=GuiCreateSDLRenderer(Window, nil);
     if NOT Assigned(Renderer) then raise Exception.Create(String(SDL_GetError));
     Host:=TGuiSDL3Host.Create(Renderer);
     CheckHost(Host);

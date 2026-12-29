@@ -787,7 +787,7 @@ begin
     AEvent.Handled:=True;
     case AEvent.KeyCode of
       27: if FSelectable then SetSelected(-1) else AEvent.Handled:=False;
-      67, 99: if (gemCtrl IN AEvent.Modifiers) AND (FSelected >= 0) then
+      67, 99: if (gemPrimary IN AEvent.Modifiers) AND (FSelected >= 0) then
         GuiClipboardSetText(Messages[FSelected].Text) else AEvent.Handled:=False;
       $4000004A: SetScroll(0);
       $4000004D: ScrollToBottom;

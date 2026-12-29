@@ -7,7 +7,7 @@ program AtlasSamplingTests;
 {$ENDIF}
 
 uses
-  SysUtils, Math, SDL3, PasSDL3.GUI.Types, PasSDL3.GUI.Renderer.SDL3;
+  SysUtils, Math, SDL3, PasSDL3.GUI.Video.SDL3, PasSDL3.GUI.Types, PasSDL3.GUI.Renderer.SDL3;
 
 type
   TReferenceCanvas = class(TGuiSDL3Canvas);
@@ -173,7 +173,7 @@ begin
   Window:=SDL_CreateWindow('Atlas sampling test', 480, 150, SDL_WINDOW_HIDDEN);
   try
     Check(Assigned(Window), 'Create hidden window');
-    Renderer:=SDL_CreateRenderer(Window, nil);
+    Renderer:=GuiCreateSDLRenderer(Window, nil);
     Check(Assigned(Renderer), 'Create renderer');
     Canvas:=TGuiSDL3Canvas.Create(Renderer);
     TestRoundedShapes(Renderer, Canvas);

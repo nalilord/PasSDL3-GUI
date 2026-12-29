@@ -198,7 +198,7 @@ const
     'Lists;header;Header;320;30;-;;',
     'Lists;datagrid;Data grid;360;220;-;;readOnly:b=false filter' + GRID,
     'Lists;thumbnaillist;Thumbnail list;320;220;-;;selectedIndex:i=-1 thumbnailWidth:f thumbnailHeight:f subTextHeight:f ' +
-      'captionBesideImage:b=false editable:b=false',
+      'captionBesideImage:b=false touchScroll:b=false editable:b=false',
     'Lists;itemtemplate;Item template;280;64;-;caption=Item;caption',
     'Lists;breadcrumb;Breadcrumb;280;32;-;items=Home|Folder;items:l',
 

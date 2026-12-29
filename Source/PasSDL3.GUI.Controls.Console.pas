@@ -145,7 +145,7 @@ var Previous: TGuiFloat;
     Guard: TGuiControlRef;
 begin
   if NOT Enabled OR NOT Parent.Enabled then Exit;
-  if (AEvent.Kind = gekKeyDown) AND (gemCtrl IN AEvent.Modifiers) AND (AEvent.KeyCode = Ord('c')) then
+  if (AEvent.Kind = gekKeyDown) AND (gemPrimary IN AEvent.Modifiers) AND (AEvent.KeyCode = Ord('c')) then
   begin
     AEvent.Handled:=True;
     TGuiLogView(Parent).CopySelected;

@@ -7,7 +7,7 @@ unit PasSDL3.GUI.Host.SDL3.Desktop;
 interface
 
 uses
-  SysUtils, Math, SDL3,
+  SysUtils, Math, SDL3, PasSDL3.GUI.Video.SDL3,
   PasSDL3.GUI.Types, PasSDL3.GUI.Core, PasSDL3.GUI.Context,
   PasSDL3.GUI.Controls.Dialogs, PasSDL3.GUI.Renderer.Canvas, PasSDL3.GUI.Renderer.SDL3;
 
@@ -41,7 +41,7 @@ type
     FLastSize: TGuiSize;
     FAnchor: TGuiDockAnchor;
     FTarget: PSDL_Texture;
-    FPresented, FInspected, FRendering, FWatchingSize: Boolean;
+    FPresented, FInspected, FRendering, FWatchingSize, FPaused: Boolean;
     FPresentedRevision: UInt64;
     FWidth, FHeight: Integer;
     FDragging, FNativeDrag, FGlobalDrag, FWorkspaceDrag: Boolean;
@@ -74,6 +74,8 @@ type
     function RouteWorkspaceDrag(ASource: PSDL_Window; const AEvent: TSDL_Event): Boolean;
     procedure ProcessEvent(const AEvent: TSDL_Event; AManageTextInput: Boolean);
     procedure Render(AManageTextInput: Boolean);
+    procedure InvalidateTarget(ARelease: Boolean);
+    property Paused: Boolean read FPaused write FPaused;
     property Tool: TGuiToolWindow read FTool;
     property DesktopContext: TGuiContext read FContext;
     property Dialog: TGuiDialog read FDialog;
@@ -154,7 +156,7 @@ begin
   if ((AEvent^.type_ <> SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) AND
       (AEvent^.type_ <> SDL_EVENT_WINDOW_EXPOSED)) OR NOT SDL_IsMainThread then Exit;
   Peer:=TGuiSDLDesktopWindow(AData);
-  if Peer.FRendering OR NOT Assigned(Peer.FTool) OR NOT Peer.FTool.FloatingResizable OR
+  if Peer.FPaused OR Peer.FRendering OR NOT Assigned(Peer.FTool) OR NOT Peer.FTool.FloatingResizable OR
     (AEvent^.window.windowID <> SDL_GetWindowID(Peer.FWindow)) OR
     NOT SDL_GetWindowSize(Peer.FWindow,@W,@H) OR (W<=0) OR (H<=0) OR
     ((W=Round(Peer.FLastSize.Width)) AND (H=Round(Peer.FLastSize.Height))) OR
@@ -211,7 +213,7 @@ begin
     SDL_SetWindowMinimumSize(FWindow, Max(1, Ceil(ADialog.MinWidth)), Max(1, Ceil(ADialog.MinHeight)));
     SDL_SetWindowMaximumSize(FWindow, Max(0, Floor(ADialog.MaxWidth)), Max(0, Floor(ADialog.MaxHeight)));
   end;
-  if NOT Assigned(SDL_GetWindowSurface(FWindow)) OR NOT EnsureTarget(W, H) then Exit;
+  if NOT Assigned(GuiGetSDLWindowSurface(FWindow)) OR NOT EnsureTarget(W, H) then Exit;
   { Keep the source window's mouse capture until release. Backends without
     focusability changes keep the ordinary focusable utility window. }
   FRestoreFocusable:=FWorkspaceDrag AND SDL_SetWindowFocusable(FWindow, False);
@@ -319,6 +321,14 @@ begin
   inherited;
 end;
 
+procedure TGuiSDLDesktopWindow.InvalidateTarget(ARelease: Boolean);
+begin
+  FPresented:=False;
+  if NOT ARelease OR NOT Assigned(FTarget) then Exit;
+  SDL_DestroyTexture(FTarget);
+  FTarget:=nil;
+end;
+
 function TGuiSDLDesktopWindow.EnsureTarget(AWidth, AHeight: Integer): Boolean;
 var
   NewTarget: PSDL_Texture;
@@ -338,8 +348,13 @@ function TGuiSDLDesktopWindow.GetPlacement(out ABounds: TGuiRect; out AScale: TG
 var
   X, Y, W, H: Integer;
 begin
-  Result:=Assigned(FDialog) AND SDL_GetWindowPosition(FWindow, @X, @Y) AND SDL_GetWindowSize(FWindow, @W, @H);
+  Result:=Assigned(FDialog) AND SDL_GetWindowSize(FWindow, @W, @H);
   if NOT Result then Exit;
+  if NOT SDL_GetWindowPosition(FWindow, @X, @Y) then
+  begin
+    X:=0;
+    Y:=0;
+  end;
   ABounds:=GuiRect(X, Y, W, H);
   AScale:=SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(FWindow));
   if AScale <= 0 then AScale:=1;
@@ -383,14 +398,15 @@ begin
   Result:=False;
   if NOT Assigned(FDialog) OR FDragging OR (FDialog.WindowState <> gdsNormal) then Exit;
   if NOT GuiRecoverSDLBounds(ABounds, AScale, R, Scale) then Exit;
-  if NOT SDL_SetWindowPosition(FWindow, Round(R.Left), Round(R.Top)) then Exit;
+  if NOT FNativeTitle then SDL_SetWindowPosition(FWindow, Round(R.Left), Round(R.Top));
   if NOT Assigned(FTool) then
   begin
     if NOT SDL_SetWindowSize(FWindow, Round(R.Width), Round(R.Height)) then Exit;
     SDL_SyncWindow(FWindow);
     SyncDialogSize;
   end;
-  FLastScale:=Scale;
+  FLastScale:=SDL_GetDisplayContentScale(SDL_GetDisplayForWindow(FWindow));
+  if FLastScale <= 0 then FLastScale:=Scale;
   FPresented:=False;
   Result:=True;
 end;
@@ -548,7 +564,7 @@ begin
     if NOT SDL_GetWindowSize(FWindow, @W, @H) then Exit;
   end;
   if Assigned(FTool) then FLastSize:=GuiSize(W,H);
-  Surface:=SDL_GetWindowSurface(FWindow);
+  Surface:=GuiGetSDLWindowSurface(FWindow);
   if NOT Assigned(Surface) OR (W <= 0) OR (H <= 0) OR NOT EnsureTarget(Surface.w, Surface.h) then Exit;
 
   Stats:=FCanvas.FrameStats;
@@ -811,7 +827,7 @@ begin
     FContext.SetFocus(FDialog);
     FHoverEdge:=gaNone;
     FGlobalDrag:=False;
-    FDragging:=SDL_GetWindowPosition(FWindow, @FStartX, @FStartY);
+    FDragging:=NOT FNativeTitle AND SDL_GetWindowPosition(FWindow, @FStartX, @FStartY);
     FOffset:=Event.Position;
     Exit;
   end;

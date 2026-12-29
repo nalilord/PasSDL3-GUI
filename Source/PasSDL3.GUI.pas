@@ -768,6 +768,8 @@ const
   gemShift = PasSDL3.GUI.Types.gemShift;
   gemCtrl = PasSDL3.GUI.Types.gemCtrl;
   gemAlt = PasSDL3.GUI.Types.gemAlt;
+  gemMeta = PasSDL3.GUI.Types.gemMeta;
+  gemPrimary = PasSDL3.GUI.Types.gemPrimary;
   gifStretch = PasSDL3.GUI.Controls.Images.gifStretch;
   gifContain = PasSDL3.GUI.Controls.Images.gifContain;
   gifCover = PasSDL3.GUI.Controls.Images.gifCover;

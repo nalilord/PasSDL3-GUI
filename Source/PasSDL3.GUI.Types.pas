@@ -296,9 +296,24 @@ type
   TGuiEventModifier = (
     gemShift,
     gemCtrl,
-    gemAlt
+    gemAlt,
+    gemMeta
   );
 
+const
+  { Physical Control and the GUI key remain distinct. Applications bind a
+    portable command using gemPrimary. }
+  {$IFDEF MACOS}{$DEFINE PSG_COMMAND_SHORTCUTS}{$ENDIF}
+  {$IFDEF DARWIN}{$DEFINE PSG_COMMAND_SHORTCUTS}{$ENDIF}
+  {$IFDEF PSG_COMMAND_SHORTCUTS}
+  gemPrimary = gemMeta;
+  GUI_META_KEY_NAME = 'Cmd';
+  {$ELSE}
+  gemPrimary = gemCtrl;
+  GUI_META_KEY_NAME = 'Meta';
+  {$ENDIF}
+
+type
   TGuiEventModifiers = set of TGuiEventModifier;
 
   TGuiEvent = record
@@ -307,6 +322,7 @@ type
     FPosition: TGuiPoint;
     FDelta: TGuiPoint;
     FButton: TGuiMouseButton;
+    FIsTouch: Boolean;
     FClicks: Integer;
     FKeyCode: Integer;
     FKeyRepeat: Boolean;
@@ -321,6 +337,8 @@ type
     property Position: TGuiPoint read FPosition write FPosition;
     property Delta: TGuiPoint read FDelta write FDelta;
     property Button: TGuiMouseButton read FButton write FButton;
+    { True for a finger translated to the standard pointer event stream. }
+    property IsTouch: Boolean read FIsTouch write FIsTouch;
     property Clicks: Integer read FClicks write FClicks;
     property KeyCode: Integer read FKeyCode write FKeyCode;
     property KeyRepeat: Boolean read FKeyRepeat write FKeyRepeat;

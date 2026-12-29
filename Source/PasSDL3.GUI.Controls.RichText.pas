@@ -491,8 +491,8 @@ begin
     K:=FCaret;
     AEvent.Handled:=True;
     case AEvent.KeyCode of
-      65, 97: if gemCtrl IN AEvent.Modifiers then SelectAll else AEvent.Handled:=False;
-      67, 99: if gemCtrl IN AEvent.Modifiers then GuiClipboardSetText(SelectedText) else AEvent.Handled:=False;
+      65, 97: if gemPrimary IN AEvent.Modifiers then SelectAll else AEvent.Handled:=False;
+      67, 99: if gemPrimary IN AEvent.Modifiers then GuiClipboardSetText(SelectedText) else AEvent.Handled:=False;
       $40000050, $4000004F, $4000004A, $4000004D:
       begin
         case AEvent.KeyCode of

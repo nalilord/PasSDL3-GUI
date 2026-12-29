@@ -701,7 +701,7 @@ begin
     Model.FActive:=Self;
     Model.FStart:=Field.Value;
   end;
-  if (AEvent.Kind = gekKeyDown) AND (gemCtrl IN AEvent.Modifiers) AND NOT (gemAlt IN AEvent.Modifiers) AND
+  if (AEvent.Kind = gekKeyDown) AND (gemPrimary IN AEvent.Modifiers) AND NOT (gemAlt IN AEvent.Modifiers) AND
     ((AEvent.KeyCode = 89) OR (AEvent.KeyCode = 90) OR (AEvent.KeyCode = 121) OR (AEvent.KeyCode = 122)) AND
     UseDocumentHistory then
   begin

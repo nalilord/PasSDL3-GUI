@@ -384,7 +384,7 @@ procedure TEditPopup.HandleEvent(var AEvent: TGuiEvent);
 begin
   if (AEvent.Kind = gekKeyDown) AND PopupOpen then
   begin
-    if (AEvent.Modifiers = [gemCtrl]) AND inherited DispatchShortcut(AEvent) then Exit;
+    if (AEvent.Modifiers = [gemPrimary]) AND inherited DispatchShortcut(AEvent) then Exit;
     if (AEvent.Modifiers = []) AND (AEvent.KeyCode = 127) then
     begin
       AEvent.Handled:=True;
@@ -427,7 +427,7 @@ var CanCopy: Boolean;
   begin
     Item:=Menu.Add(ACaption, EditCommand);
     Item.ShortcutKey:=AKey;
-    if AKey <> 127 then Item.ShortcutModifiers:=[gemCtrl];
+    if AKey <> 127 then Item.ShortcutModifiers:=[gemPrimary];
     Item.Enabled:=AEnabled;
   end;
 begin
@@ -1530,13 +1530,13 @@ begin
     begin
       case AEvent.KeyCode of
         90, 122:
-          if gemCtrl IN AEvent.Modifiers then
+          if gemPrimary IN AEvent.Modifiers then
           begin
             if gemShift IN AEvent.Modifiers then Redo else Undo;
             AEvent.Handled:=True;
           end;
         89, 121:
-          if gemCtrl IN AEvent.Modifiers then
+          if gemPrimary IN AEvent.Modifiers then
           begin
             Redo;
             AEvent.Handled:=True;
@@ -1580,7 +1580,7 @@ begin
 
         65, 97:
         begin
-          if gemCtrl IN AEvent.Modifiers then
+          if gemPrimary IN AEvent.Modifiers then
           begin
             SelectAll;
             AEvent.Handled:=True;
@@ -1589,7 +1589,7 @@ begin
 
         67, 99:
         begin
-          if gemCtrl IN AEvent.Modifiers then
+          if gemPrimary IN AEvent.Modifiers then
           begin
             CopySelectionToClipboard;
             AEvent.Handled:=True;
@@ -1598,7 +1598,7 @@ begin
 
         86, 118:
         begin
-          if gemCtrl IN AEvent.Modifiers then
+          if gemPrimary IN AEvent.Modifiers then
           begin
             PasteFromClipboard;
             AEvent.Handled:=True;
@@ -1607,7 +1607,7 @@ begin
 
         88, 120:
         begin
-          if gemCtrl IN AEvent.Modifiers then
+          if gemPrimary IN AEvent.Modifiers then
           begin
             CutSelectionToClipboard;
             AEvent.Handled:=True;

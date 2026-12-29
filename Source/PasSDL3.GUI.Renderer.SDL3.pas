@@ -31,6 +31,7 @@ type
     procedure DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); override;
   public
     constructor Create(ARenderer: PSDL_Renderer);
+    procedure BindRenderer(ARenderer: PSDL_Renderer);
     function OutputScale: TGuiSize; override;
     function ReadTexture(ATexture: TGuiTexture; out AWidth, AHeight: Integer; out APixels: TGuiPixels): Boolean; override;
     function UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage; override;
@@ -185,6 +186,12 @@ end;
 constructor TGuiSDL3Canvas.Create(ARenderer: PSDL_Renderer);
 begin
   inherited Create;
+  BindRenderer(ARenderer);
+end;
+
+procedure TGuiSDL3Canvas.BindRenderer(ARenderer: PSDL_Renderer);
+begin
+  ReleaseUploads;
   FRenderer:=ARenderer;
   FSoftwareRenderer:=Assigned(ARenderer) AND (String(SDL_GetRendererName(ARenderer)) = 'software');
   FClipCount:=0;

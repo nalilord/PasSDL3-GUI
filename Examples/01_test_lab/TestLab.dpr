@@ -9,34 +9,25 @@ program TestLab;
 uses
   SysUtils,
   {$IFNDEF FPC}
-  Winapi.ActiveX,
+  PasSDL3.GUI.Loader.DOM,
   {$ENDIF}
   TestLab.App;
 
 var
   App: TTestLab;
 begin
-  {$IFNDEF FPC}
-  CoInitialize(nil);
-  {$ENDIF}
   try
+    App:=TTestLab.Create;
     try
-      App:=TTestLab.Create;
-      try
-        if NOT App.Run then ExitCode:=1;
-      finally
-        App.Free;
-      end;
-    except
-      on E: Exception do
-      begin
-        Writeln('TEST LAB ERROR: ', E.ClassName, ': ', E.Message);
-        ExitCode:=1;
-      end;
+      if NOT App.Run then ExitCode:=1;
+    finally
+      App.Free;
     end;
-  finally
-    {$IFNDEF FPC}
-    CoUninitialize;
-    {$ENDIF}
+  except
+    on E: Exception do
+    begin
+      Writeln('TEST LAB ERROR: ', E.ClassName, ': ', E.Message);
+      ExitCode:=1;
+    end;
   end;
 end.

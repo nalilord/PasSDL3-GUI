@@ -72,6 +72,7 @@ type
     FRasterFont: TGuiSDLTTFFontRenderer;
     FRasterScale: Single;
     FAcquiredTTF: Boolean;
+    FEmbeddedOnly: Boolean;
     FEmbeddedFontData: TBytes;
     FBuckets: array[0..CACHE_BUCKETS - 1] of TCacheNode;
     FNewest, FOldest: TCacheNode;
@@ -103,7 +104,9 @@ type
     constructor Create(const AFontFile: String; APointSize: Single); overload;
     constructor Create(const ASpec: TGuiFontSpec); overload;
     { Copies ASize bytes; callers may release AData after construction. }
-    constructor CreateFromMemory(AData: Pointer; ASize: NativeUInt; APointSize: Single);
+    constructor CreateFromMemory(AData: Pointer; ASize: NativeUInt; APointSize: Single); overload;
+    constructor CreateFromMemory(AData: Pointer; ASize: NativeUInt; const ASpec: TGuiFontSpec;
+      AAllowSystemFallback: Boolean = True); overload;
     destructor Destroy; override;
     procedure ClearCache;
     function MeasureText(const AText: String): TGuiSize;
@@ -141,6 +144,8 @@ type
     destructor Destroy; override;
     function AddFont(const ASpec: TGuiFontSpec): TGuiSDLTTFFontRenderer; overload;
     procedure AddFont(const AName: String; ARenderer: TGuiSDLTTFFontRenderer; AOwnsRenderer: Boolean = True); overload;
+    procedure SetRasterScale(AScale: Single);
+    procedure ClearCache;
     procedure RecordUsage(AStats: TGuiFrameStats; AAdditional: TGuiSDLTTFFontRenderer);
     function FindFont(const AName: String): TGuiSDLTTFFontRenderer;
     function ResolveFont(const AFamily: String; ASize: Integer; ABold, AItalic: Boolean): String;
@@ -225,8 +230,15 @@ end;
 
 constructor TGuiSDLTTFFontRenderer.CreateFromMemory(AData: Pointer;
   ASize: NativeUInt; APointSize: Single);
+begin
+  CreateFromMemory(AData, ASize, GuiFontSpec('', '', APointSize));
+end;
+
+constructor TGuiSDLTTFFontRenderer.CreateFromMemory(AData: Pointer; ASize: NativeUInt;
+  const ASpec: TGuiFontSpec; AAllowSystemFallback: Boolean);
 var
   FontStream: PSDL_IOStream;
+  Flags: TTTF_FontStyleFlags;
 begin
   inherited Create;
   if (AData = nil) OR (ASize = 0) OR (ASize > NativeUInt(High(Integer))) then
@@ -238,16 +250,22 @@ begin
   FCacheLimit:=DEFAULT_CACHE_LIMIT;
   AcquireTTF;
   FAcquiredTTF:=True;
-  FSpec:=GuiFontSpec('', '', APointSize);
+  FEmbeddedOnly:=NOT AAllowSystemFallback;
+  FSpec:=ASpec;
+  FSpec.FileName:='';
   FCenterYOffset:=FSpec.CenterYOffset;
   FontStream:=SDL_IOFromConstMem(@FEmbeddedFontData[0], ASize);
   if NOT Assigned(FontStream) then
     raise Exception.CreateFmt('SDL_IOFromConstMem failed: %s', [String(SDL_GetError)]);
 
-  FFont:=TTF_OpenFontIO(FontStream, True, APointSize);
+  FFont:=TTF_OpenFontIO(FontStream, True, ASpec.PointSize);
   if NOT Assigned(FFont) then
     raise Exception.CreateFmt('TTF_OpenFontIO failed: %s', [String(SDL_GetError)]);
-  OpenEmojiFont;
+  Flags:=TTF_STYLE_NORMAL;
+  if ASpec.Weight IN [gfwSemiBold, gfwBold] then Flags:=Flags OR TTF_STYLE_BOLD;
+  if ASpec.Slant = gfsItalic then Flags:=Flags OR TTF_STYLE_ITALIC;
+  if Flags <> TTF_STYLE_NORMAL then TTF_SetFontStyle(FFont, Flags);
+  if NOT FEmbeddedOnly then OpenEmojiFont;
 end;
 
 procedure TGuiSDLTTFFontRenderer.SetRasterScale(AValue: Single);
@@ -265,7 +283,7 @@ begin
     Spec:=FSpec;
     Spec.PointSize:=Spec.PointSize * AValue;
     if Length(FEmbeddedFontData) > 0 then
-      Raster:=TGuiSDLTTFFontRenderer.CreateFromMemory(@FEmbeddedFontData[0], Length(FEmbeddedFontData), Spec.PointSize)
+      Raster:=TGuiSDLTTFFontRenderer.CreateFromMemory(@FEmbeddedFontData[0], Length(FEmbeddedFontData), Spec, NOT FEmbeddedOnly)
     else Raster:=TGuiSDLTTFFontRenderer.Create(Spec);
   end;
   ClearCache;
@@ -490,6 +508,7 @@ var
 {$ENDIF}
 begin
   Result:=FFont;
+  if FEmbeddedOnly then Exit;
   {$IFDEF MSWINDOWS}
   { Open large language fonts only for relevant missing characters. Each
     size, including a scaled raster renderer, owns its own font handles. }
@@ -903,6 +922,24 @@ begin
     FDefaultFont:=ARenderer;
 end;
 
+procedure TGuiSDLTTFFontCollection.SetRasterScale(AScale: Single);
+var
+  I: Integer;
+begin
+  for I:=0 to FCount - 1 do
+    TGuiSDLTTFFontRenderer(FEntries[I].Renderer).RasterScale:=AScale;
+  if Assigned(FDefaultFont) then FDefaultFont.RasterScale:=AScale;
+end;
+
+procedure TGuiSDLTTFFontCollection.ClearCache;
+var
+  I: Integer;
+begin
+  for I:=0 to FCount - 1 do
+    TGuiSDLTTFFontRenderer(FEntries[I].Renderer).ClearCache;
+  if Assigned(FDefaultFont) then FDefaultFont.ClearCache;
+end;
+
 procedure TGuiSDLTTFFontCollection.RecordUsage(AStats: TGuiFrameStats; AAdditional: TGuiSDLTTFFontRenderer);
 var
   I: Integer;
@@ -952,7 +989,7 @@ begin
   Spec:=GuiFontSpec(Result, Base.FSpec.FileName, ASize);
   if ABold then Spec.Weight:=gfwBold;
   if AItalic then Spec.Slant:=gfsItalic;
-  AddFont(Spec);
+  AddFont(Spec).RasterScale:=Base.RasterScale;
 end;
 
 function TGuiSDLTTFFontCollection.GetFontName(AIndex: Integer): String;

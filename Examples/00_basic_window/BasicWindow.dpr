@@ -9,6 +9,7 @@ program BasicWindow;
 uses
   SysUtils,
   SDL3,
+  PasSDL3.GUI.Video.SDL3,
   PasSDL3.GUI,
   PasSDL3.GUI.Types,
   PasSDL3.GUI.Resources,
@@ -331,7 +332,7 @@ begin
 
     SDL_StartTextInput(Window);
 
-    Renderer:=SDL_CreateRenderer(Window, nil);
+    Renderer:=GuiCreateSDLRenderer(Window, nil);
     if NOT Assigned(Renderer) then
       raise Exception.CreateFmt('SDL_CreateRenderer failed: %s', [String(SDL_GetError)]);
 

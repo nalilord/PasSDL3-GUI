@@ -155,6 +155,12 @@ begin
     if SameText(Part, 'Ctrl') then
       Include(AModifiers, gemCtrl)
     else
+    if SameText(Part, 'Primary') then
+      Include(AModifiers, gemPrimary)
+    else
+    if SameText(Part, 'Meta') OR SameText(Part, 'Cmd') then
+      Include(AModifiers, gemMeta)
+    else
     if SameText(Part, 'Shift') then
       Include(AModifiers, gemShift)
     else

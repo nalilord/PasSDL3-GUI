@@ -8,7 +8,7 @@ program ThumbnailTests;
 
 uses
   SysUtils, PasSDL3.GUI.Types, PasSDL3.GUI.Controls, DataTestCanvas
-  {$IFNDEF FPC}, Winapi.ActiveX, PasSDL3.GUI.Loader.XML{$ENDIF};
+  {$IFNDEF FPC}, PasSDL3.GUI.Loader.DOM, PasSDL3.GUI.Loader.XML{$ENDIF};
 
 type
   TCaptionProbe = class(TDataTestCanvas)
@@ -41,20 +41,15 @@ var
   Parent: TGuiPanel;
   View: TGuiThumbnailList;
 begin
-  CoInitialize(nil);
+  Loader:=TGuiXmlLoader.Create;
+  Parent:=TGuiPanel.Create;
   try
-    Loader:=TGuiXmlLoader.Create;
-    Parent:=TGuiPanel.Create;
-    try
-      View:=Loader.LoadFromString('<thumbnaillist subTextHeight="18" captionBesideImage="true">' +
-        '<item caption="Clip" subText="Video"/></thumbnaillist>', Parent) AS TGuiThumbnailList;
-      Check(View.CaptionBesideImage AND (View.SubTextHeight = 18) AND (View[0].SubText = 'Video'), 'XML details');
-    finally
-      Parent.Free;
-      Loader.Free;
-    end;
+    View:=Loader.LoadFromString('<thumbnaillist subTextHeight="18" captionBesideImage="true" touchScroll="true">' +
+      '<item caption="Clip" subText="Video"/></thumbnaillist>', Parent) AS TGuiThumbnailList;
+    Check(View.CaptionBesideImage AND View.TouchScroll AND (View.SubTextHeight = 18) AND (View[0].SubText = 'Video'), 'XML details');
   finally
-    CoUninitialize;
+    Parent.Free;
+    Loader.Free;
   end;
 end;
 {$ENDIF}

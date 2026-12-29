@@ -223,7 +223,7 @@ var
   begin
     Result:=TGuiAction.Create(AID, ACaption, Command);
     if AKey = 0 then Exit;
-    Result.SetShortcut(AKey, [gemCtrl]);
+    Result.SetShortcut(AKey, [gemPrimary]);
     FHost.Context.Shortcuts.RegisterAction(Result);
   end;
   function Tool(AAction: TGuiAction; AGlyph: TGuiToolGlyph): TGuiToolButton;
@@ -282,7 +282,7 @@ begin
   Root.Add(FAddNote);
   FAddNote.Glyph:=gtgNew;
   FAddNote.Action:=FCreate;
-  FAddNote.Hint:='New note (Ctrl+N)';
+  FAddNote.Hint:='New note (' + FCreate.ShortcutText + ')';
   FList:=TNoteList.Create;
   Root.Add(FList);
   FList.Ellipsis:=True;
@@ -353,7 +353,7 @@ begin
   G:=FileTab.AddGroup('Notes');
   G.AddLargeButton(FCreate, gtgNew);
   FSave:=NewAction('file.save', 'Save');
-  FSave.SetShortcut(Ord('S'), [gemCtrl]);
+  FSave.SetShortcut(Ord('S'), [gemPrimary]);
   FHost.Context.Shortcuts.RegisterAction(FSave);
   FRedo:=NewAction('edit.redo', 'Redo');
   if FApp.TitleBar.Visible then
@@ -616,7 +616,7 @@ begin
     FOverlay.Anchors:=[ganLeft, ganTop, ganRight, ganBottom];
   end;
   FPrompt.Title:='Unsaved changes';
-  if AClosing then FPrompt.MessageText:='Discard changes and close Folio? Cancel to return to the notebook and save with Ctrl+S.'
+  if AClosing then FPrompt.MessageText:='Discard changes and close Folio? Cancel to return to the notebook and save with ' + FSave.ShortcutText + '.'
   else FPrompt.MessageText:='Discard changes and reload the last saved notebook?';
   FPrompt.Bounds:=GuiRect(0, 0, Min(440, FWidth - 24), 198);
   FPrompt.Visible:=True;
@@ -1213,11 +1213,11 @@ begin
   Check(FDirty AND NOT Assigned(FHost.Context.ModalControl), 'cancel keeps draft');
   Key:=Default(TGuiEvent);
   Key.Kind:=gekKeyDown;
-  Key.Modifiers:=[gemCtrl];
+  Key.Modifiers:=[gemPrimary];
   Key.KeyCode:=Ord('s');
   FHost.Context.SetFocus(FBody);
   FHost.Context.ProcessEvent(Key);
-  Check(NOT FDirty, 'Ctrl+S saves from the document');
+  Check(NOT FDirty, FSave.ShortcutText + ' saves from the document');
   FNote.FTitle:='Temporary';
   OpenNotebook;
   Check(FNote.FTitle = 'A weekend in the Alps', 'notebook round trip');

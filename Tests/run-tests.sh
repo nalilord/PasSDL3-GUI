@@ -2,28 +2,61 @@
 set -euo pipefail
 
 task_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-platform="${1:-Linux64}"
-case "$platform" in Linux64|Win64) ;; *) printf 'Use Linux64 or Win64\n' >&2; exit 1 ;; esac
-test_output="${OUTPUT_ROOT:-$task_root/Bin/Tests}"
-if [[ "$test_output" != /* ]]; then test_output="$task_root/$test_output"; fi
-export SDL_VIDEODRIVER=dummy
-if [[ "$platform" == Win64 ]]; then
-  export WSLENV="${WSLENV:+$WSLENV:}SDL_VIDEODRIVER"
-fi
+source "$task_root/Tests/test-target.sh"
 
 build_and_run() {
-  local project="$1" name="$2" extra_arg="${3:-}"
-  OUTPUT_ROOT="$test_output" bash "$task_root/build-wsl-generic.sh" "$project" "$platform"
-  local executable="$test_output/$platform/$name"
-  if [[ "$platform" == Win64 ]]; then
-    cp "$task_root/Bin/Win64/SDL3.dll" "$task_root/Bin/Win64/SDL3_ttf.dll" "$test_output/Win64/"
+  local project="$1" name="$2"
+  shift 2
+  bash "$task_root/build-wsl-generic.sh" "$project" "$PLATFORM" "$COMPILER"
+  local executable="$target_output/$name"
+  if [[ "$PLATFORM" == Win64 ]]; then
+    if [[ ! "$task_root/Bin/Win64" -ef "$target_output" ]]; then
+      cp "$task_root/Bin/Win64/SDL3.dll" "$task_root/Bin/Win64/SDL3_ttf.dll" "$target_output/"
+    fi
     executable="$executable.exe"
   fi
-  if [[ -n "$extra_arg" ]]; then "$executable" "$extra_arg"; else "$executable"; fi
+  "${test_runner[@]}" "$executable" "$@"
+}
+
+test_generated_units() {
+  local build_root="$test_output" fixtures="" file
+  local designer_defines="${DELPHI_DEFINES:-}"
+  if [[ "$PLATFORM" != Win64 ]]; then
+    echo "SKIP: Form Designer is Windows-only. Testing its generated forms on Linux."
+    build_root="$target_output/Designer"
+    fixtures="${PSG_DESIGNER_FIXTURES:-}"
+    # The generator uses the Windows SDL DLLs. Linux ABI switches, such as
+    # the extra pen event fields in SDL 3.4.18, belong to the Linux programs.
+    designer_defines="${PSG_DESIGNER_DEFINES:-}"
+  fi
+  if [[ -z "$fixtures" ]]; then
+    # Generate with Win64 once, including when WSL runs the Linux suite.
+    fixtures="$build_root/Win64"
+    OUTPUT_ROOT="$build_root" UNIT_SUBDIR=Units DCC_REUSE_UNITS=0 DELPHI_DEFINES="$designer_defines" \
+      bash "$task_root/build-wsl-generic.sh" Tools/FormDesigner/FormDesigner.dpr Win64 delphi
+    mkdir -p "$fixtures/Samples"
+    cp "$task_root/Tools/FormDesigner/"{Settings.xml,Studio.xml,logo.png} "$fixtures/Samples/"
+    if [[ ! "$task_root/Bin/Win64" -ef "$fixtures" ]]; then
+      cp "$task_root/Bin/Win64/SDL3.dll" "$task_root/Bin/Win64/SDL3_ttf.dll" "$fixtures/"
+    fi
+    PSG_DESIGNER_TEST_OUTPUT="$fixtures" WSLENV="${WSLENV:+$WSLENV:}SDL_VIDEODRIVER:PSG_DESIGNER_TEST_OUTPUT/p" \
+      "$fixtures/FormDesigner.exe" -self-test
+  fi
+  # Keep Windows DCUs, DLLs and executables off the Linux unit search path.
+  for file in GeneratedForm.pas GeneratedForm.xml.res GeneratedEvents.pas GeneratedEvents.xml; do
+    [[ -s "$fixtures/$file" ]] || { echo "Missing generated fixture: $fixtures/$file" >&2; return 1; }
+    if [[ ! "$fixtures" -ef "$target_output" ]]; then cp "$fixtures/$file" "$target_output/"; fi
+  done
+  SOURCE_PATHS="${SOURCE_PATHS:-Source;Lib/SDL3/units};$target_output" \
+    build_and_run Tests/GeneratedUnitTests.dpr GeneratedUnitTests
 }
 
 bash "$task_root/Tests/test-style-check.sh"
 bash "$task_root/Tests/test-unit-dependencies.sh"
+build_and_run Tests/PlatformProbe.dpr PlatformProbe
+build_and_run Tests/AssetTests.dpr AssetTests
+build_and_run Tests/ViewportTests.dpr ViewportTests
+build_and_run Tests/LifecycleTests.dpr LifecycleTests
 build_and_run Tests/GraphemeTests.dpr GraphemeTests
 build_and_run Tests/PublicApiTests.dpr PublicApiTests
 build_and_run Tests/BuilderTests.dpr BuilderTests
@@ -33,14 +66,13 @@ build_and_run Tests/Win11ThemeTests.dpr Win11ThemeTests
 build_and_run Tests/Win95ThemeTests.dpr Win95ThemeTests
 build_and_run Tests/AppWindowTests.dpr AppWindowTests
 build_and_run Tests/RibbonTests.dpr RibbonTests
-if [[ "$platform" == Win64 ]]; then build_and_run Tests/RibbonXmlTests.dpr RibbonXmlTests; fi
-if [[ "$platform" == Win64 ]]; then
+if [[ "$COMPILER" == delphi ]]; then
+  build_and_run Tests/RibbonXmlTests.dpr RibbonXmlTests
   build_and_run Tests/LayoutXmlTests.dpr LayoutXmlTests
   build_and_run Tests/LayoutPropertyTests.dpr LayoutPropertyTests
-  # The self-test writes the units that the next test compiles.
-  PSG_DESIGNER_TEST_OUTPUT="$test_output/Win64" WSLENV="$WSLENV:PSG_DESIGNER_TEST_OUTPUT/p" \
-    build_and_run Tools/FormDesigner/FormDesigner.dpr FormDesigner -self-test
-  SOURCE_PATHS="Source;Lib/SDL3/units;$test_output/Win64" build_and_run Tests/GeneratedUnitTests.dpr GeneratedUnitTests
+  test_generated_units
+else
+  echo "SKIP: XML, generated units and Form Designer require Delphi."
 fi
 build_and_run Examples/04_folio/Folio.dpr Folio -self-test
 build_and_run Examples/05_wallboard/Wallboard.dpr Wallboard -self-test
@@ -95,7 +127,7 @@ build_and_run Tests/MenusCompatibilityTests.dpr MenusCompatibilityTests
 build_and_run Tests/BarsCompatibilityTests.dpr BarsCompatibilityTests
 build_and_run Tests/ToolWindowTests.dpr ToolWindowTests
 build_and_run Tests/DialogsCompatibilityTests.dpr DialogsCompatibilityTests
-bash "$task_root/Tests/run-category-import-tests.sh" "$platform"
+bash "$task_root/Tests/run-category-import-tests.sh" "$PLATFORM" "$COMPILER"
 build_and_run Tests/CoreTests.dpr CoreTests
 build_and_run Tests/AtlasSamplingTests.dpr AtlasSamplingTests
 build_and_run Tests/SDLTests.dpr SDLTests
@@ -103,4 +135,4 @@ build_and_run Examples/01_test_lab/TestLab.dpr TestLab -self-test
 build_and_run Examples/00_basic_window/BasicWindow.dpr BasicWindow -smoke-test
 build_and_run Examples/02_shop_menu/ShopMenu.dpr ShopMenu -smoke-test
 build_and_run Examples/03_reactor_hud/ReactorHud.dpr ReactorHud -smoke-test
-printf 'All tests and example smoke checks passed for %s.\n' "$platform"
+printf 'All tests and example smoke checks passed for %s (%s).\n' "$PLATFORM" "$COMPILER"

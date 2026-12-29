@@ -84,6 +84,9 @@ type
     procedure DrawImageRegion(ATexture: TGuiTexture; const ASourceRect, ADestRect: TGuiRect); virtual;
   public
     destructor Destroy; override;
+    { Drop renderer-owned uploads. Live images remain safe to free and their
+      Canvas becomes nil, so controls can upload fresh pixels next frame. }
+    procedure ReleaseUploads;
     function OutputScale: TGuiSize; virtual;
     function ReadTexture(ATexture: TGuiTexture; out AWidth, AHeight: Integer; out APixels: TGuiPixels): Boolean; virtual;
     function UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage; virtual;
@@ -331,10 +334,10 @@ begin
   inherited;
 end;
 
-destructor TGuiCanvas.Destroy;
+procedure TGuiCanvas.ReleaseUploads;
 var Image: TGuiPixelImage;
 begin
-  FDither.Free;
+  FreeAndNil(FDither);
   while Assigned(FUploads) do
   begin
     Image:=FUploads;
@@ -344,6 +347,11 @@ begin
     Image.FPrevious:=nil;
     Image.FNext:=nil;
   end;
+end;
+
+destructor TGuiCanvas.Destroy;
+begin
+  ReleaseUploads;
   inherited;
 end;
 
@@ -356,7 +364,7 @@ begin
   if (R.Width <= 0) OR (R.Height <= 0) then Exit;
   { Cache one even-sized tile per canvas. Keep its pixels at logical size
     and clip the last tile instead of resampling the pattern. }
-  if NOT CompareMem(@FDitherLight, @ALight, SizeOf(TGuiColor)) OR
+  if NOT Assigned(FDither) OR NOT CompareMem(@FDitherLight, @ALight, SizeOf(TGuiColor)) OR
     NOT CompareMem(@FDitherDark, @ADark, SizeOf(TGuiColor)) then
   begin
     FreeAndNil(FDither);

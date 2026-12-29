@@ -8500,6 +8500,14 @@ begin
     Mouse(gekMouseDown, 30, 150, gmbRight);
     SendKey(27);
     Check(Context.FocusedControl = Edit, 'Escape dismisses context menu and restores focus');
+    Check(Popup.PopupItemHeight = 28, 'Default popup row height');
+    Popup.PopupItemHeight:=44;
+    Popup.PopupAt(GuiPoint(30, 150));
+    Check((Popup.HitTestOverlay(GuiPoint(43, 242)) = Popup) AND (Popup.HitTestOverlay(GuiPoint(43, 249)) = nil),
+      'Touch menu bounds include both enlarged rows');
+    Mouse(gekMouseDown, 54, 194);
+    Mouse(gekMouseUp, 54, 194);
+    Check((Probe.MenuClicks = 4) AND NOT Popup.PopupOpen, 'Touch at lower edge of first menu row invokes that item');
     Popup.Free;
     Check(Edit.PopupMenu = nil, 'Removing menu clears non-owning popup references');
     GuiRegisterClipboardProvider(SpinClipboardText, SpinClipboardWrite);
@@ -8543,7 +8551,7 @@ begin
     Context.ShowModal(Dialog);
     Dialog.Activate;
     SendKey(Ord('s'), [gemCtrl]);
-    Check(Probe.MenuClicks = 3, 'Modal blocks background application shortcuts');
+    Check(Probe.MenuClicks = 4, 'Modal blocks background application shortcuts');
     Context.CloseModal(Dialog);
     Check(Canvas.ClipDepth = 0, 'Context menu rendering restores clipping');
   finally

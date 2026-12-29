@@ -2,20 +2,7 @@
 set -euo pipefail
 
 task_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-platform="${1:-Linux64}"
-
-case "$platform" in
-  Linux64|Win64) ;;
-  *)
-    printf 'Use Linux64 or Win64\n' >&2
-    exit 1
-    ;;
-esac
-
-test_output="${OUTPUT_ROOT:-$task_root/Bin/Tests}"
-if [[ "$test_output" != /* ]]; then
-  test_output="$task_root/$test_output"
-fi
+source "$task_root/Tests/test-target.sh"
 
 projects=(
   BaseImportTests
@@ -70,13 +57,13 @@ projects=(
 )
 
 for project in "${projects[@]}"; do
-  OUTPUT_ROOT="$test_output" bash "$task_root/build-wsl-generic.sh" \
-    "Tests/CategoryImports/$project.dpr" "$platform"
-  executable="$test_output/$platform/$project"
-  if [[ "$platform" == Win64 ]]; then
+  bash "$task_root/build-wsl-generic.sh" \
+    "Tests/CategoryImports/$project.dpr" "$PLATFORM" "$COMPILER"
+  executable="$target_output/$project"
+  if [[ "$PLATFORM" == Win64 ]]; then
     executable="$executable.exe"
   fi
-  "$executable"
+  "${test_runner[@]}" "$executable"
 done
 
-printf 'All standalone category import tests passed for %s.\n' "$platform"
+printf 'All standalone category import tests passed for %s (%s).\n' "$PLATFORM" "$COMPILER"
