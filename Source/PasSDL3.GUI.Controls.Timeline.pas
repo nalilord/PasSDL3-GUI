@@ -438,7 +438,9 @@ end;
 function TGuiTimeline.ContentWidth: Double;
 begin
   Result:=Duration / 1000 * FPixelsPerSecond + 80;
-  if FAutoHideScrollBars OR OverlayScrollBars then Result:=RoundTo(Result, -4);
+  { Keep whole pixels exact. On AArch64 RoundTo's negative power of ten
+    can turn an exact fit into a fraction of a pixel of overflow. }
+  if FAutoHideScrollBars OR OverlayScrollBars then Result:=Round(Result * 10000.0) / 10000.0;
 end;
 
 procedure TGuiTimeline.ClampScroll;

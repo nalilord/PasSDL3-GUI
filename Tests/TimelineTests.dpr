@@ -30,7 +30,7 @@ type
   private
     FCount: Integer;
   public
-    Moved, Before: TGuiTimelineItem;
+    FMoved, FBefore: TGuiTimelineItem;
     procedure Reorder(Sender: TGuiControl; AItem, ABefore: TGuiTimelineItem);
     procedure Changed(Sender: TGuiControl);
     procedure DestroySender(Sender: TGuiControl);
@@ -83,8 +83,8 @@ end;
 procedure TObserver.Reorder(Sender: TGuiControl; AItem, ABefore: TGuiTimelineItem);
 begin
   Inc(FCount);
-  Moved:=AItem;
-  Before:=ABefore;
+  FMoved:=AItem;
+  FBefore:=ABefore;
 end;
 
 procedure TObserver.Changed(Sender: TGuiControl);
@@ -439,11 +439,11 @@ begin
     Check((Observer.Count=0) AND (Timeline.InsertionTrack=-1), 'Escape cancels reorder');
     PointerEvent(Context,gekMouseDown,X,Y);
     PointerEvent(Context,gekMouseUp,Target,Y);
-    Check((Observer.Count=1) AND (Observer.Moved=First) AND (Observer.Before=Third) AND
+    Check((Observer.Count=1) AND (Observer.FMoved=First) AND (Observer.FBefore=Third) AND
       NOT Timeline.Editing AND NOT Timeline.CanUndo, 'Owner receives one reorder after capture');
     PointerEvent(Context,gekMouseDown,X,Y);
     PointerEvent(Context,gekMouseUp,Timeline.TimeToX(2850),Y);
-    Check((Observer.Count=2) AND (Observer.Before=nil), 'Append after the last clip');
+    Check((Observer.Count=2) AND (Observer.FBefore=nil), 'Append after the last clip');
     PointerEvent(Context,gekMouseDown,X,Y);
     PointerEvent(Context,gekMouseUp,Target,Timeline.AbsoluteBounds.Top+4);
     Check(Observer.Count=2, 'Releasing outside the lane cancels');
