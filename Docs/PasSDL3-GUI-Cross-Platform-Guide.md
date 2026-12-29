@@ -2,32 +2,38 @@
 
 [Overview](../README.md) · [Architecture](ARCHITECTURE.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Framework roadmap](FRAMEWORK_ROADMAP.md) · [Test evidence](#test-evidence)
 
-**Start with Delphi on Linux x86-64.** A temporary build already ran Test Lab there, including its XML tests.
-The first change belongs in [SDL3-for-Pascal](https://github.com/nalilord/SDL3-for-Pascal).
-The Delphi control tree compiled for all six additional targets we tried. The pinned SDL bindings blocked every full host build.
-The most serious finding is an application binary interface (ABI) error. On those targets, two types that should occupy four bytes actually occupy eight. Even a successful build could read input events at the wrong offsets.
+**The binding fix is published and pinned.** The same control tree, SDL host,
+XML form loader and [Field notes](../Examples/06_portable/README.md) UI now
+compile with all six additional Delphi targets. Delphi Linux x86-64 also
+links and runs the shared suite, XML tests and generated forms. The
+[desktop packages](../Examples/06_portable/README.md#package-field-notes)
+and [Android debug builds](../Examples/06_portable/Native.md#android)
+have passed the launch and recovery checks described below.
 
-**Goal** — Run the same Pascal UI on desktop and mobile, with one control tree, one renderer interface and a small platform-specific startup layer.
-Preserve existing Windows and Linux APIs, themes, game loops and borrowed renderers. An application should be able to use PSG without FMX, a desktop window manager or the XML loader.
+**Goal** — Run the same Pascal UI on desktop and mobile, with one control tree,
+one renderer interface and a small platform-specific startup layer.
+Preserve existing Windows and Linux APIs, themes, game loops and borrowed
+renderers. Applications can use PSG without FMX, a desktop window manager or XML.
 
 ## Where we stand
 
-Audit of PSG `bfe5c317` with `Lib/SDL3` at `0f457bfe`, 27 December 2026. Only the first two rows have repository test runners.
-The experiments below used disposable copies. They made no changes to the shipped bindings or runtime.
+29 December 2026. PSG working tree based on `3bf5b7d`, including Wallboard and
+Field notes, with [SDL3-for-Pascal `3e29801`](https://github.com/nalilord/SDL3-for-Pascal/commit/3e298019fdb1f529e2472170ab4dcb5d37d5791f).
+The [test evidence](#test-evidence) distinguishes automated checks from physical acceptance.
 
-| Target and compiler | Result with the pinned sources | Best evidence so far | Next proof required |
-| --- | --- | --- | --- |
-| Windows x64, Delphi 37 | Passed | 121 programs built and ran, Test Lab 2,006/2,006 | Keep green on every change |
-| Linux x86-64, FPC 3.2.2 | Passed | 116 programs built and ran, Test Lab 1,750/1,750 | Real X11 and Wayland sessions |
-| Linux x86-64, Delphi 37 | Missing `X` unit | Linked and ran with temporary binding and DOM changes, Test Lab 2,006/2,006 | Reproducible build and packaged desktop run |
-| Linux ARM64, FPC | Untried | Existing Linux script uses the host compiler | Native ARM64 build, ABI checks and device run |
-| macOS ARM64 and x86-64, Delphi 37 | Missing C aliases in `SDL3_ttf` | Unit compilation after temporary binding fixes on both targets | Link, bundle and launch on each architecture |
-| Android ARM64, Delphi 37 | Missing library constant and invalid declarations | Unit compilation after temporary binding fixes | Load Pascal code from an installed APK |
-| iOS device ARM64 and simulator ARM64, Delphi 37 | Same `SDL3_ttf` failure as macOS | Unit compilation after temporary binding fixes on both targets | Link each slice, launch in Simulator and on a signed device |
-| macOS, Android and iOS, FPC | Untried | No build or packaging evidence | Prove each toolchain separately after the first native host works |
+| Target and compiler | Verified | Next proof required |
+| --- | --- | --- |
+| Windows x64, Delphi 37 | Full suite, designer and generated forms, Test Lab 2,251/2,251, Direct3D 11 package launch | Preserve baseline and check physical input |
+| Linux x86-64, FPC 3.2.2 | Full suite on Gentoo and Ubuntu, Test Lab 1,992/1,992, packaged restarts, X11 and Wayland at 1× and 2× | Physical desktop and mixed DPI |
+| Linux x86-64, Delphi 37 | Shared and XML suites, Test Lab 2,251/2,251, packaged restarts, X11 and Wayland at 1× and 2× | Physical desktop and mixed DPI |
+| Linux ARM64, FPC 3.2.2 | 122 programs, 520 ABI checks and extracted package on Wayland and X11 under QEMU | Native ARM64 machine, acceleration and physical input |
+| macOS ARM64 and x86-64, Delphi 37 | Separate callback archives, 514 ABI checks per CPU, C launchers, framework imports and bundle checks with link fixtures | Link and launch Pascal on each architecture |
+| Android ARM64, Delphi 37 | APK installs, 514 ABI checks and journal recovery on Android 11 and 15 emulators, 4 and 16 KiB pages | Physical ARM64 device and release signing |
+| iOS device ARM64 and simulator ARM64, Delphi 37 | Separate Pascal archives, 514 ABI checks, C launcher and framework imports per target | Link with Xcode, launch in Simulator and on a signed device |
+| macOS, Android and iOS, FPC | Untried | Prove each toolchain separately after the first native host works |
 
-All suite runs above used SDL's dummy video driver. A compiled unit establishes Pascal source compatibility only.
-A target earns a support claim after a clean build, a packaged launch outside the checkout and [interactive validation](#release-checklist) on the named OS and architecture.
+A target earns a support claim after a clean build, a packaged launch outside
+the checkout and [interactive validation](#release-checklist) on the named OS and architecture.
 
 ## Delivery order
 
@@ -47,31 +53,31 @@ The two mobile ports share step 6. [FPC XML support](#independent-work) can prog
 
 ## 1. Fix and test the bindings
 
-**First pull request** — Work in the binding repository. Keep the existing submodule pinned until the corrected revision is available upstream, as described in [Contributing](../CONTRIBUTING.md).
+The [published fixes and tests](https://github.com/nalilord/SDL3-for-Pascal/tree/psg-delphi-platforms/tests) are pinned in PSG. The [binding results](#binding-results) list native coverage. The Android checks ran with ARM translation. The Apple cross-compilers agree on layouts. Both Apple platforms still need a native run.
 
-- [ ] Add failing compile probes for `SDL3`, `SDL3_ttf` and the fixed-width types. Compare Pascal `SizeOf` and field offsets with a C helper built against **matching** SDL headers for each target. Keep the current Windows and FPC paths in the matrix.
-- [ ] In `units/ctypes.inc`, give Delphi `cint32`, `cuint32` and `DWord` explicit 32-bit widths. Use a pointer-sized unsigned type for `csize_t` in the same patch. Audit signedness, pointer aliases, C `long`, enum widths, alignment and callback calling conventions. [Delphi integer widths vary by platform](https://docwiki.embarcadero.com/RADStudio/Florence/en/Simple_Types_%28Delphi%29).
-- [ ] Separate Delphi and FPC imports in `SDL3.pas` and `SDL3_ttf.pas`. Preserve the FPC X11 dependencies where required. Import `SDL3` for the Delphi Apple TTF branch. Provide valid Android declarations and library names. Test the actual exported names at link time on each platform.
-- [ ] Check IDs, the event union, keyboard, text, mouse, wheel, finger, drop, pen and renderer records, surfaces and callback arguments. Run the existing `tests/type-sizes.sh` against the reference version and separately against newer headers. Account for the [new pen fields](#binding-results) before exposing them to PSG.
-- [ ] Publish the binding revision, then update only the `Lib/SDL3` reference in PSG. Rebuild both baseline suites and the cross-target imports from fresh output directories. Keep the probe sources and versioned results in the corresponding repositories.
+- [x] Add failing compile probes for `SDL3`, `SDL3_ttf` and the fixed-width types. Compare Pascal `SizeOf` and field offsets with a C helper built against **matching** SDL headers for each target. Keep the current Windows and FPC paths in the matrix.
+- [x] In `units/ctypes.inc`, give Delphi `cint32`, `cuint32` and `DWord` explicit 32-bit widths. Use a pointer-sized unsigned type for `csize_t` in the same patch. Audit signedness, pointer aliases, C `long`, enum widths, alignment and callback calling conventions. [Delphi integer widths vary by platform](https://docwiki.embarcadero.com/RADStudio/Florence/en/Simple_Types_%28Delphi%29).
+- [x] Separate Delphi and FPC imports in `SDL3.pas` and `SDL3_ttf.pas`. Preserve the FPC X11 dependencies where required. Import `SDL3` for the Delphi Apple TTF branch. Provide valid Android declarations and library names. Native export results are tracked by target below.
+- [x] Check IDs, the event union, keyboard, text, mouse, wheel, finger, drop, pen and renderer records, surfaces and callback arguments. Run the existing `tests/type-sizes.sh` against the reference version and separately against newer headers. Account for the [new pen fields](#binding-results) before exposing them to PSG.
+- [x] Publish the binding revision, then update only the `Lib/SDL3` reference in PSG. Rebuild both baseline suites and the cross-target imports from fresh output directories. Keep the probe sources and versioned results in the corresponding repositories.
 
 **Exit** — No unexplained size or offset differences for a declared version and target. The six Delphi host probes compile without private include files.
 Require a native ABI comparison and a real SDL call before promoting each individual port. Cross-compiled probes can unblock work while devices are pending.
 
 ## 2. Ship a reproducible Delphi Linux build
 
-- [ ] Extend [the build helper](../build-wsl-generic.sh), [test runner](../Tests/run-tests.sh) and [category import runner](../Tests/run-category-import-tests.sh) with an explicit compiler choice. Keep `Linux64` defaulting to FPC and `Win64` to Delphi. Use separate compiler, CPU and target output directories. Reject a mismatched compiler target.
-- [ ] Document `dcclinux64`, its release RTL, a supported Linux SDK/sysroot, linker search paths and the oldest tested runtime. Verify the executable's dynamic dependencies on a clean machine. Choose system packages or a private library directory with a relative run path. Include SDL3_ttf's dependencies and font licences.
-- [ ] Centralize XML initialization for the Delphi examples and tests. Keep COM setup on Windows. Select [OmniXML](https://docwiki.embarcadero.com/RADStudio/Florence/en/Using_the_Document_Object_Model) on Linux before loading layouts. Gate the loader, generated form tests and the Form Designer executable separately.
-- [ ] Run the shared test set plus `LayoutXmlTests`, `LayoutPropertyTests`, `RibbonXmlTests` and `GeneratedUnitTests`. Generate fixtures on Win64, or provide a deterministic fixture build, including the embedded resource and external XML. Report any skipped tests and why.
+- [x] Extend [the build helper](../build-wsl-generic.sh), [test runner](../Tests/run-tests.sh) and [category import runner](../Tests/run-category-import-tests.sh) with an explicit compiler choice. Keep `Linux64` defaulting to FPC and `Win64` to Delphi. Use separate compiler, CPU and target output directories. Reject a mismatched compiler target.
+- [x] Document `dcclinux64`, its release RTL, a supported Linux SDK/sysroot, linker search paths and the oldest tested runtime. Verify the executable's dynamic dependencies on a clean machine. Choose system packages or a private library directory with a relative run path. Include SDL3_ttf's dependencies and font licences.
+- [x] Centralize XML initialization for the Delphi examples and tests. Keep COM setup on Windows. Select [OmniXML](https://docwiki.embarcadero.com/RADStudio/Florence/en/Using_the_Document_Object_Model) on Linux before loading layouts. Gate the loader, generated form tests and the Form Designer executable separately.
+- [x] Run the shared test set plus `LayoutXmlTests`, `LayoutPropertyTests`, `RibbonXmlTests` and `GeneratedUnitTests`. Generate fixtures on Win64, or provide a deterministic fixture build, including the embedded resource and external XML. Report any skipped tests and why.
 
 **Exit** — A clean checkout builds and runs the suite without hand-edited entry points. Basic Window opens, Folio saves and reopens a note, and the same generated form handles clicks on Win64 and Delphi Linux. Record the SDL versions, Linux distribution and display backend.
 
 ## 3. Build one portable reference application
 
-Create a small `Examples/05_portable` as a proposed acceptance test. One shared Pascal unit builds a scrollable list with thumbnails, an editable note, a menu, a modal dialog and a save action. Thin launchers provide the SDL window, renderer and platform startup. Start with a code-built UI so XML remains optional.
+[Field notes](../Examples/06_portable/README.md) is the acceptance test. One shared Pascal unit builds a scrollable list with thumbnails, an editable note, a menu, a modal dialog and a save action. Thin launchers provide the SDL window, renderer and platform startup. The code-built UI keeps XML optional. [ViewportTests](../Tests/ViewportTests.dpr) verifies the renderer contract at four scales. [AssetTests](../Tests/AssetTests.dpr) covers input streams and theme data.
 
-| Concern | Reuse today | Work to add and verify |
+| Concern | Existing foundation | Acceptance contract |
 | --- | --- | --- |
 | Ownership | [TGuiAppWindow](../Source/PasSDL3.GUI.Window.pas) has `Create` and `Attach` | Exercise owned and borrowed renderers. Only the owner destroys SDL objects or changes global settings. A borrowed renderer must still draw after PSG is detached. |
 | Layout | [Folio.UpdateScale](../Examples/04_folio/Folio.App.pas) sets render and font scales. [The host](../Source/PasSDL3.GUI.Host.SDL3.pas) synchronizes its viewport and translates input. | Offer opt-in logical sizing. Recompute on window, display, pixel size, scale and safe-area changes. Apply insets once in render coordinates, including popup placement, clipping and hit testing. |
@@ -92,18 +98,25 @@ Keep [filesystem browsing](../Source/PasSDL3.GUI.Controls.Files.pas) separate fr
 
 ## 4. Qualify Linux desktops and ARM64
 
-- [ ] Run the packaged sample and Folio with native X11 and Wayland sessions. Record the actual driver, renderer, window size, output pixels and scale using an extended [PlatformProbe](../Tests/PlatformProbe.dpr). Keep dummy runs separate.
-- [ ] In [Window.SetBounds](../Source/PasSDL3.GUI.Window.pas), handle size independently of absolute position. A rejected position must still permit resizing and restoring a visible layout. Read back the compositor's result. Add a test with a backend that refuses positioning.
-- [ ] Exercise the existing Wayland-specific handling in [desktop floating](../Source/PasSDL3.GUI.Host.SDL3.Desktop.pas). [Wayland restricts global position and pointer operations](https://wiki.libsdl.org/SDL3/README-wayland). Prefer compositor-managed moves, native decorations and explicit redock commands. Fall back to `gtfsWorkspace` and `DockTo` when a desktop drag cannot be supported.
+See [Linux launches](#linux-launches) for the automated evidence and remaining hardware checks.
+
+- [x] Run the staged applications on X11 and Wayland with [PlatformProbe](../Tests/PlatformProbe.dpr). Record the driver, renderer, window size, output pixels, input transfers and display scale separately from dummy runs.
+- [ ] Repeat on physical multi-display systems, including a move between differently scaled monitors.
+- [x] In [Window.SetBounds](../Source/PasSDL3.GUI.Window.pas), handle size independently of absolute position. A rejected position must still permit resizing and restoring a visible layout. Read back the compositor's result. Add a test with a backend that refuses positioning.
+- [x] Exercise [desktop floating](../Source/PasSDL3.GUI.Host.SDL3.Desktop.pas) under Wayland. [AppWindowTests](../Tests/AppWindowTests.dpr) verifies an explicit redock keeps live controls and input without global pointer tracking.
+- [ ] Test physical title dragging and fallback on multiple compositors. [Wayland restricts global position and pointer operations](https://wiki.libsdl.org/SDL3/README-wayland). Prefer compositor-managed moves. Use `gtfsWorkspace` and `DockTo` where a desktop drag cannot be supported.
 - [ ] Run native FPC on a 64-bit ARM Linux machine with matching development packages, including the current binding's X11 units. Check the ELF architecture, record layouts, acceleration and software fallback. Repeat the suite and packaged sample on the device.
 
 **Exit** — On each claimed backend, resize and restore, open and dismiss a modal, detach or float a tool, redock it without global pointer tracking, paste from another app and drop a file. Verify ARM64 separately before adding an ARM64 badge.
 
 ## 5. Package macOS
 
+The [native build instructions](../Examples/06_portable/Native.md#apple) cover separate archives and the Xcode project. [The staging script](../Tools/package-portable-macos.sh) checks a linked desktop executable and both release frameworks. The [Apple evidence](#apple-builds) separates the archive checks from the missing native launch.
+
 - [ ] Start on Apple Silicon with a Mac, Xcode, a compatible Delphi SDK and remote deployment tools. Link a minimal native SDL window and render one TTF string before adding the shared UI. Check the [compiler target list](https://docwiki.embarcadero.com/RADStudio/Florence/en/Supported_Target_Platforms) for the installed release.
 - [ ] Build an [SDL macOS app bundle](https://wiki.libsdl.org/SDL3/README-macos). Include resources, SDL3, SDL3_ttf and required dependencies. Match the Pascal import names to framework or dylib install names. Inspect `otool -L`, run paths and slices. Test launch from Finder on a machine without development libraries.
-- [ ] Default to native frames. Keep Win32 integration isolated. Check Retina scaling, display moves, menus, trackpad scrolling, text composition, file opening, close and quit. Add a platform shortcut policy in [SDL input](../Source/PasSDL3.GUI.Input.SDL3.pas) and the action layer so Command shortcuts and displayed hints agree without changing raw Ctrl input.
+- [ ] Default to native frames. Keep Win32 integration isolated. Check Retina scaling, display moves, menus, trackpad scrolling, text composition, file opening, close and quit.
+- [x] Route platform shortcuts through `gemPrimary` in [SDL input](../Source/PasSDL3.GUI.Input.SDL3.pas), menus, actions and editors. Display Command hints on Apple platforms and retain raw Ctrl input.
 - [ ] Test Intel separately. Build a universal package only once each executable and dependency has matching tested slices. For distribution, sign nested dependencies and the app, then [notarize and validate](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
 **Exit** — The packaged sample and Folio launch from Finder, display crisp text, accept Command shortcuts and restore state. Record architecture, OS and signing status for each build.
@@ -111,28 +124,34 @@ Keep [filesystem browsing](../Source/PasSDL3.GUI.Controls.Files.pas) separate fr
 ## 6. Add a mobile lifecycle and input path
 
 Keep the existing polling API. SDL supports [several entry-point models](https://wiki.libsdl.org/SDL3/README-main-functions).
-The binding has callback types, but the pinned units lack the startup helpers. Prove a tiny native launcher before adding a framework runner.
+The [native launcher](../Source/Native/psg_main.c) uses SDL's C headers. The [Pascal adapter](../Source/PasSDL3.GUI.Callbacks.SDL3.pas) is optional. [NativeProbe](../Examples/06_portable/callbacks/NativeProbe.dpr) renders text before [the journal](../Examples/06_portable/Portable.Callbacks.pas) exercises the framework. See [the callback checks](#callback-and-lifecycle-checks).
 
-- [ ] For callback hosts, compile one C entry unit with `SDL_MAIN_USE_CALLBACKS` and `SDL_main.h`. Forward initialization, events, one frame and shutdown to Pascal through a small C-compatible interface. Keep SDL's [internal callback handoff](https://wiki.libsdl.org/SDL3/SDL_EnterAppMainCallbacks) in the entry layer. Catch Pascal exceptions before returning to C. Assign one owner for presentation and [shutdown](https://wiki.libsdl.org/SDL3/SDL_AppQuit).
-- [ ] [SDL_AppEvent can run concurrently](https://wiki.libsdl.org/SDL3/SDL_AppEvent). Serialize UI updates on the owning thread. Copy transient text, editing and drop payloads before deferral. Guard shutdown against late callbacks. Test ordering and partial initialization failure.
-- [ ] Observe [mobile lifecycle events](https://wiki.libsdl.org/SDL3/SDL_EventType) using [SDL_AddEventWatch](https://wiki.libsdl.org/SDL3/SDL_AddEventWatch) where required. Keep callbacks thread-safe and avoid duplicate delivery. Save incrementally, cancel input on backgrounding, pause rendering and reset elapsed time on resume. Handle low memory and a cold restart without relying on a quit callback.
-- [ ] On target reset, redraw target contents. On device reset, recreate textures including text caches and notify application texture owners. On device loss, let the owner recreate or replace the renderer. Exercise [ClearCache](../Source/PasSDL3.GUI.Fonts.SDLTTF.pas), reattachment, scale, focus and redraw.
-- [ ] Use one surface with in-host dialogs, popups and tool windows. Offer touch-sized targets and explicit commands for hover-only actions. Distinguish a tap from a scroll or selection drag. Keep pinch and inertia optional.
-- [ ] Extend [SDLTests](../Tests/SDLTests.dpr). The host already tracks one finger by device and finger ID, handles cancellation and suppresses touch-generated mouse input. Test the reverse [mouse-generated touch](https://wiki.libsdl.org/SDL3/SDL_HINT_MOUSE_TOUCH_EVENTS) path too. Cover a second finger, interrupted capture, keyboard occlusion, composition, rotation and dismissal.
+- [x] For callback hosts, compile one C entry unit with `SDL_MAIN_USE_CALLBACKS` and `SDL_main.h`. Forward initialization, events, one frame and shutdown to Pascal through a small C-compatible interface. Keep SDL's [internal callback handoff](https://wiki.libsdl.org/SDL3/SDL_EnterAppMainCallbacks) in the entry layer. Catch Pascal exceptions before returning to C. Assign one owner for presentation and [shutdown](https://wiki.libsdl.org/SDL3/SDL_AppQuit).
+- [x] [SDL_AppEvent can run concurrently](https://wiki.libsdl.org/SDL3/SDL_AppEvent). Serialize UI updates on the owning thread. Copy transient text, editing and drop payloads before deferral. Guard shutdown against late callbacks. Test ordering and partial initialization failure.
+- [x] Observe [mobile lifecycle events](https://wiki.libsdl.org/SDL3/SDL_EventType) using [SDL_AddEventWatch](https://wiki.libsdl.org/SDL3/SDL_AddEventWatch) where required. Keep callbacks thread-safe and avoid duplicate delivery. Save incrementally, cancel input on backgrounding, pause rendering and reset elapsed time on resume. Handle low memory and a cold restart without relying on a quit callback.
+- [x] On target reset, redraw target contents. On device reset, recreate textures including text caches and notify application texture owners. On device loss, let the owner recreate or replace the renderer. Exercise [ClearCache](../Source/PasSDL3.GUI.Fonts.SDLTTF.pas), reattachment, scale, focus and redraw.
+- [x] Use one surface with in-host dialogs, popups and tool windows. Offer touch-sized targets and explicit commands for hover-only actions. Distinguish a tap from a scroll or selection drag. Keep pinch and inertia optional.
+- [x] Extend SDL coverage in [ViewportTests](../Tests/ViewportTests.dpr) and [LifecycleTests](../Tests/LifecycleTests.dpr). The host already tracks one finger by device and finger ID, handles cancellation and suppresses touch-generated mouse input. Test the reverse [mouse-generated touch](https://wiki.libsdl.org/SDL3/SDL_HINT_MOUSE_TOUCH_EVENTS) path too. Cover a second finger, interrupted capture, keyboard occlusion, composition, rotation and dismissal.
 
 **Exit** — On the desktop harness, polling and callback launchers run the same actions once each. Repeated suspend, resume, renderer reset and teardown leave no stuck capture, duplicate click or stale texture. Recheck on each mobile device before marking that target ready.
 
 ## 7. Run on Android
 
-- [ ] Start with the [SDL Android project](https://wiki.libsdl.org/SDL3/README-android) from the same SDL release. Pin JDK, Gradle, SDK, NDK, API levels and `arm64-v8a`. Prove an installed app can call Pascal, initialize its RTL, render text and shut down before adding PSG.
-- [ ] Match [SDLActivity's library and entry-point contract](https://github.com/libsdl-org/SDL/blob/release-3.4.4/android-project/app/src/main/java/org/libsdl/app/SDLActivity.java#L265-L304). Start with `libmain.so` and `SDL_main`. If the Delphi library requires its own startup code, keep SDL's entry point in a native shim and load the Pascal library behind it. Verify exports, load order and initialization on the device.
-- [ ] Package SDL3, SDL3_ttf, transitive native dependencies and sample assets. Inspect the final APK, including [16 KB page compatibility](https://developer.android.com/guide/practices/page-sizes) of every native library. Verify on a physical ARM64 device. Keep signing keys outside the repository.
-- [ ] Test Back with a keyboard, popup and modal open, rotation during a drag, gesture navigation, app switching, process recreation and loss of the render surface. Capture startup and resume errors with `adb logcat`.
+Use the [Android instructions](../Examples/06_portable/Native.md#android) and [APK checks](../Tests/check-android-package.py). The sample uses the SDLActivity classes from the official SDL Android release and the SDK command-line build tools directly. It has no Gradle dependency.
+
+- [x] Start with the [SDL Android project](https://wiki.libsdl.org/SDL3/README-android) from the same SDL release. Pin JDK, SDK, NDK, API levels and `arm64-v8a`. Prove an installed app can call Pascal, initialize its RTL, render text and shut down before adding PSG.
+- [x] Match [SDLActivity's library and entry-point contract](https://github.com/libsdl-org/SDL/blob/release-3.4.4/android-project/app/src/main/java/org/libsdl/app/SDLActivity.java#L265-L304). Start with `libmain.so` and `SDL_main`. Keep SDL's entry point in the native shim. Supply the Java context on the SDL thread before Delphi starts. Check exports, load order and initialization on both emulator images.
+- [x] Package SDL3, SDL3_ttf, transitive native dependencies and sample assets. Inspect the final APK, including [16 KB page compatibility](https://developer.android.com/guide/practices/page-sizes) of every native library. Keep signing keys outside the repository.
+- [x] On the emulators, test Back with a keyboard, popup and modal open, rotation during a drag, gesture navigation, app switching, process recreation and loss of the render surface. Check startup and resume with `adb logcat`.
+- [ ] Repeat on physical ARM64 hardware and test a release-signed build.
 
 **Exit** — Install a fresh APK, edit and save a note, switch away and return, rotate, terminate and relaunch. The note, focus and UI recover as appropriate. Record OS, device, ABI and graphics backend. Verify a release build separately before distribution.
 
 ## 8. Run on iOS
 
+The [Xcode project generator](../Examples/06_portable/apple/CMakeLists.txt) selects an ARM64 simulator or device archive from [the WSL build](../Tools/build-apple-archive.sh). Follow [the native instructions](../Examples/06_portable/Native.md#apple) on the Mac.
+
+- [x] Compile the C entry point for both SDKs. Compare the Delphi object layouts against the headers of each framework slice and check that dead stripping preserves the Pascal startup hooks.
 - [ ] Use [SDL's iOS integration](https://wiki.libsdl.org/SDL3/README-ios) and an Xcode project with one owner of the executable entry point. Prove Pascal RTL initialization and shutdown against that launcher. Confirm the compiler can supply compatible objects or a library before expanding the port.
 - [ ] Start with `SDL3.xcframework`. Verify SDL3_ttf and its dependencies independently. Choose static or embedded frameworks based on actual artifacts. Link and inspect **separate** ARM64 simulator and device slices. Package resources and set deployment targets consistently.
 - [ ] Run the shared UI in Simulator. Provision, sign and install on an iPhone or iPad. Test safe areas, orientation, keyboard dismissal, background and foreground, memory pressure and restoring private documents. Add iPad resizing to the checklist if enabled.
@@ -151,7 +170,8 @@ The binding has callback types, but the pinned units lack the startup helpers. P
 
 ## Release checklist
 
-- [ ] **Automation** — Keep the [source checks](../.github/workflows/quality.yml). Add a Linux FPC job with pinned native dependencies and a known font. Run Delphi jobs on licensed machines. Separate compile, link, headless run, install and device results. Fail on missing required tests.
+- [x] **Public automation** — [CI](../.github/workflows/quality.yml) checks the source, builds pinned SDL libraries and runs the FPC suite, native callbacks, X11, Weston at two densities and an extracted-package clipboard check with known fonts.
+- [ ] **Licensed automation** — Run Delphi jobs on licensed machines. Separate compile, link, headless run, install and device results. Fail on missing required tests.
 - [ ] **Desktop** — Run the [physical desktop checks](WINDOWS_DESKTOP_PLAN.md#physical-desktop-checklist) where applicable. Record windowing backend, multiple display scales, clipboard, IME, cursor, drag and drop, keyboard shortcuts, docking fallback and gamepad hotplug if claimed.
 - [ ] **Mobile** — Run the shared scenario on physical devices with touch, soft keyboard, lifecycle interruptions, safe areas and renderer recovery. Test a hardware keyboard where available. Confirm that exposed commands are reachable without hover.
 - [ ] **Packaging** — Verify a clean install and upgrade without the checkout, compiler or developer search paths. Record library versions, licences, minimum OS, signing status, storage paths, known limitations and uninstall behavior.
@@ -161,54 +181,231 @@ For each run, record the PSG and binding revisions, toolchain and SDK, OS and CP
 
 ## Test evidence
 
-The audit used clean exports of [PSG](https://github.com/nalilord/PasSDL3-GUI/tree/bfe5c317c45d51128ccafd824affc08bf88d9ae7) and its [binding revision](https://github.com/nalilord/SDL3-for-Pascal/tree/0f457bfec699064c114fb4e28edfce58f32bc3bd). To repeat the baseline, follow [setup](../README.md#quick-start) and run the applicable commands from the repository root.
+The Windows, Free Pascal Linux and Delphi Linux runs used fresh output directories.
+[Set up the native libraries](../README.md#quick-start) first. Use a glibc WSL
+distribution with Windows interop for the [Delphi Linux setup](DEVELOPER_GUIDE.md#delphi-linux-x86-64).
+Prepare the SDK once, or select an existing one with `DELPHI_LINUX_SDK`.
 
 ```sh
 node Tools/check-pascal-style.js
 bash Tests/test-unit-dependencies.sh
-bash Tests/run-tests.sh Linux64
+bash Tests/test-build-targets.sh
+bash Tests/compile-platforms.sh
 BDS_VERSION=37.0 bash Tests/run-tests.sh Win64
+bash Tools/prepare-delphi-linux-sdk.sh
+bash Tests/run-tests.sh Linux64 delphi
+bash Tests/run-tests.sh Linux64 fpc
 ```
 
-- **Windows** — Delphi 37 Win64, SDL 3.4.4, SDL3_ttf 3.2.2. All 121 builds and runs passed, including Form Designer, generated units and XML.
-- **Linux** — WSL2 x86-64, FPC 3.2.2, SDL 3.4.20, SDL3_ttf 3.2.2. All 116 builds and runs passed. The linker warned about missing `crtbegin.o` and `crtend.o`. Check the build environment before using it for distribution.
-- **Scope** — Counts reflect the programs selected by the runners at this revision. Both use `SDL_VIDEODRIVER=dummy`. These runs do not establish native desktop or mobile behavior.
+| Headless suite | Programs built and run | Test Lab | SDL / SDL3_ttf |
+| --- | ---: | ---: | --- |
+| Windows x64 Delphi 37 | 127 | 2,251 | 3.4.4 / 3.2.2 |
+| Gentoo WSL2 x86-64 Delphi 37 | 126 Linux + 1 Win64 generator | 2,251 | 3.4.20 / 3.2.2 |
+| Gentoo WSL2 x86-64 FPC 3.2.2 | 122 | 1,992 | 3.4.20 / 3.2.2 |
+| Ubuntu 24.04 x86-64 FPC 3.2.2, isolated userspace | 122 | 1,992 | 3.4.20 and 3.4.4 / 3.2.2 |
+| Debian ARM64 FPC 3.2.2, QEMU user mode | 122 | 1,992 | 3.4.22 / 3.2.2 |
+
+The main suites use `SDL_VIDEODRIVER=dummy`. Both Delphi targets load XML
+layouts, properties, ribbons and Win64-generated forms with embedded and
+external XML and connected callbacks. Both checked 9,468 properties across 119 elements. The designer executable runs on Win64.
+FPC skips XML, generated units and the designer. Gentoo and ARM64 runs used a local
+emoji font override. Ubuntu used the bundled face and Noto Color Emoji. The [compile-only matrix](../Tests/compile-platforms.sh)
+checks Linux x86-64, both macOS CPUs, Android ARM64 and the ARM64 iOS simulator
+and device targets with separate release RTLs.
 
 ### Binding results
 
-For each Delphi 37 target, rebuild a minimal unit with `-B`, target release RTL, `Source` and `Lib/SDL3/units` on the search path and a fresh output directory. First import `PasSDL3.GUI.Context` and `PasSDL3.GUI.Controls`. Then import `PasSDL3.GUI`, `PasSDL3.GUI.Host.SDL3` and `PasSDL3.GUI.Window`. Probe `sdl.inc` and `ctypes.inc` in isolation so a missing unit cannot hide an incorrect type width.
+At [the pinned revision](../Lib/SDL3/tests/README.md), Delphi 37 passed three
+compile probes on each of eight targets, including Win32 and Win64. Both
+Windows architectures and both Linux x86-64 compilers matched all 514 C sizes
+and offsets against SDL 3.4.4. Both Linux compilers also matched all 520
+comparisons against 3.4.20. Both FPC type-size runs passed 150/150.
+SDL runtime calls and the callback smoke test passed on those four builds.
+Core, TTF, image and mixer export checks passed. The optional gfx library was
+unavailable. The Win32 checks here cover the binding only.
 
-| Delphi compiler | First stock host failure |
-| --- | --- |
-| `dcclinux64` | `SDL3.pas:33` requires `X` in the Unix branch |
-| `dccosxarm64`, `dccosx64`, `dcciosarm64`, `dcciossimarm64` | `SDL3_ttf.pas:112` cannot resolve `cint`, followed by `pcint` |
-| `dccaarm64` | Empty constant block before `ctypes.inc:24` and missing `SDL_LibName` at `SDL_log.inc:136` |
+[The import check](../Lib/SDL3/tests/target-imports.sh) also compared each
+Delphi target's object files with released Apple and Android binaries.
+All 1,145 SDL and 117 TTF imports resolved on each of five targets.
+The check caught a duplicated underscore on Apple import names before
+the corrected binding was published. Android NDK and Delphi ARM64 layout
+comparisons also passed on both [installed probes](#android-builds).
 
-All six reported **8 bytes** for both `cint32` and `cuint32`. The binding declares them as `LongInt` and `LongWord`. Its non-Win64 Delphi branch also maps `csize_t` to `cuint32`, so changing the latter alone would shrink `size_t` to four bytes.
+The default pen records target 3.4.4. Define `SDL3_PEN_3_4_16` for the
+3.4.16 proximity state or `SDL3_PEN_3_4_18` for the subsequent device type too.
+Match the runtime headers and rebuild all units with the same definition.
+PSG does not consume pen-specific fields. The binding probes choose the
+matching definition from the headers.
 
-The temporary copy used `Int32`, `UInt32` and `NativeUInt`, omitted the X11 imports for Delphi and imported `SDL3` in the TTF unit. It used `libSDL3.so.0` and `libSDL3_ttf.so.0` on Linux, unversioned `.so` names on Android and placeholder library names on Apple targets. The full imports plus `PasSDL3.GUI.Loader.Form` compiled on all six. Only Linux was linked and executed.
+### Windows launch
 
-On Linux x86-64, stock FPC and the adapted Delphi build agreed with C against the installed SDL 3.4.20 headers for these probes. All values are bytes.
+On the Windows host, the native Direct3D 11 probe resized a 480 × 320 window
+to 640 × 400 at 1× and reported three displays. The extracted Win64 archive
+passed 46 journal checks with that backend, including a separate launch to
+reopen the saved file. The native run used a hidden window. Physical input
+and movement between differently scaled displays remain open.
 
-| Sizes or offsets in probe order | Observed values |
-| --- | --- |
-| Sizes of `SDL_Event`, `SDL_WindowID`, `SDL_TouchFingerEvent`, `SDL_TextInputEvent`, `SDL_DropEvent`, `SDL_MouseWheelEvent`, `SDL_KeyboardEvent`, `SDL_Surface` | 128, 4, 56, 32, 48, 56, 40, 48 |
-| Offsets within `SDL_Event` of `tfinger.windowID`, `text.text`, `drop.data`, `wheel.mouse_x`, `key.mod` | 52, 24, 40, 36, 32 |
+### Linux launches
 
-The broader FPC comparison passed **150/150** against the matching [SDL 3.4.4 headers](https://github.com/libsdl-org/SDL/blob/release-3.4.4/include/SDL3/SDL_events.h#L826-L922).
-With [SDL 3.4.20 headers](https://github.com/libsdl-org/SDL/blob/release-3.4.20/include/SDL3/SDL_events.h#L826-L928), the same comparison reported **three size differences**. Pascal and C sizes were 40/48 for `SDL_PenButtonEvent`, 24/32 for `SDL_PenProximityEvent` and 40/48 for `SDL_PenTouchEvent`. SDL added proximity state in 3.4.16 and device type in 3.4.18. Some new fields occupy padding, so also check offsets and API coverage when updating bindings.
-
-To compare header versions on Linux, set `SDL_REFERENCE` to the extracted SDL 3.4.4 source directory. The second command uses the system headers.
+Run these commands after the main Linux suites. Select the corresponding
+session from a shell connected to the requested display.
 
 ```sh
-C_INCLUDE_PATH="$SDL_REFERENCE/include" bash Lib/SDL3/tests/type-sizes.sh
-bash Lib/SDL3/tests/type-sizes.sh
+for compiler in fpc delphi; do
+  OUTPUT_ROOT=Bin/Tests bash Tests/check-portable-linux.sh Linux64 "$compiler"
+  bash Tests/run-linux-session.sh wayland Linux64 "$compiler"
+  bash Tests/run-linux-session.sh x11 Linux64 "$compiler"
+done
 ```
 
-### Delphi Linux experiment
+[The virtual runner](../Tests/run-linux-virtual-sessions.sh) starts private
+Xvfb and Weston displays on Ubuntu 24.04. It requires Xvfb, xauth, Weston,
+Mesa software OpenGL, and an SDL build with both video drivers. See [the
+workflow](../.github/workflows/quality.yml) for the complete package list.
+Set `LD_LIBRARY_PATH` to the private SDL library directory if needed.
 
-A temporary linker directory supplied Linux libraries to `dcclinux64` alongside the release RTL. The test entry points and Test Lab used `Xml.omnixmldom` in place of Windows COM initialization. The manual run covered the Linux runner's programs plus the XML layout, property, ribbon and generated unit tests. The property test exercised 9,352 properties across 118 elements. Win64-generated fixtures loaded from both embedded resources and external XML, with connected event handlers.
+```sh
+bash Tests/run-linux-virtual-sessions.sh Linux64 fpc
+bash Tests/run-linux-virtual-sessions.sh Linux64 delphi
+```
 
-This experiment reused compiled units and staged libraries. A clean, maintained build with a documented SDK is the next proof. The Windows Form Designer executable itself was only tested on Windows.
+For cross-application input, run `Bin/Tests/Linux64/PlatformProbe -transfer-test`
+or its `Linux64-Delphi` counterpart. The probe waits up to 90 seconds. Copy
+some text in another app, focus the editor, paste with the keyboard and drop
+one file into the editor. Set `PSG_PROBE_TEXT` and `PSG_PROBE_FILE` for exact
+comparisons. It does not open the file or print the contents.
 
-Direct FPC 3.2.2 imports failed on `Xml.XMLDoc` in the XML loader and `System.Rtti` in the property loader. The Delphi DOM change leaves both of those FPC dependencies unresolved.
+The [automated transfer test](../Tests/check-linux-transfers.sh) uses
+a [GTK sender](../Tests/transfer-source.py) on a private Xvfb display and
+on a nested Weston compositor. It sets a temporary clipboard, pastes Unicode
+text and drags a file URI into the PSG memo. It uses Weston's scene graph
+to locate both windows after each application switch. On Ubuntu 24.04
+install `python3-gi`, `gir1.2-gtk-3.0`, `openbox` and `xdotool` in addition
+to the virtual display dependencies. Pass one or both compiled probes.
+
+```sh
+bash Tests/check-linux-transfers.sh Bin/Tests/Linux64/PlatformProbe \
+  Bin/Tests/Linux64-Delphi/PlatformProbe
+```
+
+- **Virtual displays** — Both compilers passed Xvfb and Weston 13 with Mesa
+  OpenGL on Ubuntu. The 640 × 400 window produced 640 × 400 pixels at 1× and
+  1280 × 800 at 2× on Weston. Both sessions resized, restored placement,
+  opened a modal, floated a palette and redocked it. Wayland rejected position
+  and always-on-top. The latter is a reported skip when even a direct SDL call
+  cannot change the window flag. A separate GTK process supplied Unicode text
+  and a file URI on X11 and nested Weston. Both programs matched the expected
+  text and decoded path, including spaces and non-ASCII characters.
+- **Driver compatibility** — The Linux build uses SDL 3.4.20. With 3.4.4,
+  a Weston session lacking `zwp_text_input_v3` refused basic text input.
+  [The video helpers](../Source/PasSDL3.GUI.Video.SDL3.pas) also isolate Mesa
+  context creation from FPC x86-64 arithmetic traps. This applies to the
+  accelerated framebuffer of a detached palette as well as the main window.
+- **Desktop packages** — [The package script](../Tools/package-portable-desktop.sh)
+  extracted and ran the Win64, Linux64 FPC and Delphi, and LinuxARM64 FPC
+  samples. All four saved the same Unicode journal byte for byte in folders
+  with spaces and non-ASCII names. Each package reopened all four files in
+  separate processes, passing 16 combinations. Both x86-64 Linux builds
+  also loaded their bundled SDL libraries from `$ORIGIN` on a clean Ubuntu
+  runtime. The [private X11 test](../Tests/check-portable-x11.sh)
+  used Ctrl+V, Ctrl+S and Ctrl+C, checked the saved Unicode text and resized
+  the editor to 380 × 620.
+- **Isolated runtime** — Field notes launched and reopened saved text under
+  bubblewrap with a read-only application, temporary home, runtime libraries
+  and no system fonts, compiler or source tree. Debian-style or Gentoo package
+  names may differ. The Delphi Linux runtime also needs ICU, loaded dynamically.
+- **Clean Ubuntu runtime** — A second Ubuntu 24.04 userspace without a
+  compiler or checkout ran Field notes, Folio, the platform probe, viewport
+  and lifecycle checks with the private SDL 3.4.4 and TTF 3.2.2 build.
+  The Delphi executable built on Gentoo also passed layout, property,
+  ribbon and generated XML form checks with glibc 2.39 and ICU 74.
+- **WSLg** — Both compilers passed Wayland and X11 through XWayland. The
+  OpenGL renderer reported a 640 × 400 window, pixel output and viewport at
+  1×. Wayland refused absolute positioning but resized from 480 × 320.
+  The compositor declined always-on-top, so that assertion was skipped.
+  Mesa emitted EGL warnings. Renderer names alone do not prove GPU acceleration.
+- **ARM64** — `LinuxARM64` selects AArch64 Linux FPC and rejects a compiler
+  reporting x86-64. In an isolated tool directory, the AArch64 FPC 3.2.2
+  compiler and generated binaries ran under QEMU user mode with Debian ARM64
+  libraries. C and Pascal agreed on 520/520 entries with SDL 3.4.22 headers.
+  The SDL probe reported 3.4.22, SDL3_ttf 3.2.2 and the dummy software renderer.
+  The full suite passed after correcting the timeline's rounding at whole
+  pixel boundaries. Wayland with software Mesa and X11 with the SDL
+  software renderer also passed the session checks. The host was WSLg.
+  The extracted AArch64 package uses its own SDL 3.4.20 and SDL3_ttf 3.2.2
+  libraries. It passed 46 journal checks on each backend with Debian 13
+  runtime libraries under QEMU, including a restart outside the source tree.
+  A separate, native ARM64 machine is still required. For emulation only,
+  `PSG_TEST_RUNNER` takes the absolute path of a wrapper that runs its first
+  argument with the remaining test arguments.
+
+### Callback and lifecycle checks
+
+The [native harness](../Tests/run-callback-tests.sh) ran on Linux with FPC,
+first with the dummy driver, then with WSLg Wayland and X11. The callback
+probe presented a TTF string and received its user event. A missing font
+failed cleanly. The callback and polling versions both ran the journal checks
+and read the saved Unicode text back in another process. The C queue tests
+also passed AddressSanitizer and UndefinedBehaviorSanitizer on Ubuntu and Gentoo.
+The latest [lifecycle checks](../Tests/LifecycleTests.dpr) exercise three
+suspend and resume cycles, device loss, borrowed renderers, focus removal
+and a keyboard dismissed outside PSG.
+
+### Apple builds
+
+For each of macOS arm64, macOS x86-64, iOS ARM64 and iOS simulator ARM64,
+[the archive check](../Tests/check-apple-archives.sh) verified all four
+exported callbacks in both applications and linked the 1,262 SDL and TTF
+imports to the appropriate XCFrameworks. The [layout generator](../Tests/generate-apple-layout.py)
+extracted Delphi's sizes and offsets from each target's Mach-O object. Clang
+20 with Zig 0.15.2 Darwin libc headers and the corresponding SDL 3.4.4
+framework headers agreed on all 514 measurements per target. Changing the
+timestamp offset by one byte caused compilation to fail.
+
+The checks also compiled the actual C entry point for each target. Temporary
+executable links retained the four callbacks and Pascal initializer and
+finalizer sections in both apps. The link leaves Apple system symbols
+unresolved. Delphi's native link needs the Apple SDK,
+including libiconv. The [desktop bundle helper](../Tools/package-portable-macos.sh)
+was tested with Mach-O link fixtures for both architectures and rejected
+a mismatched architecture. These checks do not launch Pascal code on Apple hardware.
+The Command policy was also exercised on Linux by building action, SDL,
+Folio and journal tests with `DELPHI_DEFINES=PSG_COMMAND_SHORTCUTS`.
+
+### Android builds
+
+The [command-line build](../Examples/06_portable/Native.md#android) produced
+two ARM64 debug APKs. Both passed signature, ZIP and ELF alignment, callback,
+asset and NDK API 23 dependency checks. [The probe](../Tests/run-android-probe.sh)
+verified RTL startup, SDL_ttf text presentation, event delivery and shutdown.
+The NDK and Delphi computed the same 514 SDL 3.4.4 sizes and field offsets
+inside the installed probe on each image.
+
+| Emulator image | Page size | Installed ABI | Journal backend | Input |
+| --- | ---: | --- | --- | --- |
+| Android 11, API 30, Google APIs | 4 KiB | arm64-v8a | android / opengles2 | Three-button navigation |
+| Android 15, API 35, Google APIs | 16 KiB | arm64-v8a | android / opengles2 | Gesture navigation |
+
+Both Windows-hosted emulators used x86-64 images with ARM translation, a
+720 × 1440 display at 320 dpi and an on-screen keyboard. The journal
+accepted a swipe, selection and multiline edit, kept the draft through
+rotation with the keyboard open and continued editing on the next line.
+Back dismissed the keyboard, popup and confirmation dialog in turn.
+Rotating during a swipe preserved selection. Going Home destroyed the
+surface, and returning recreated it in the same process. A cold launch with
+a new process and a signed debug upgrade from version code 1 to 2 both
+preserved the saved bytes. The upgraded probe passed on each image.
+See the [portrait keyboard](images/portable-android-keyboard.png) and
+[landscape dialog](images/portable-android-dialog.png). Physical ARM64,
+release signing and store distribution are still unverified.
+
+### Historical baseline from 27 December 2026
+
+The original audit used PSG [`bfe5c31`](https://github.com/nalilord/PasSDL3-GUI/tree/bfe5c317c45d51128ccafd824affc08bf88d9ae7)
+and [binding `0f457bf`](https://github.com/nalilord/SDL3-for-Pascal/tree/0f457bfec699064c114fb4e28edfce58f32bc3bd).
+The Windows and Linux FPC suites ran 121 and 116 programs. At that revision
+the Delphi Linux experiment needed temporary XML and binding changes. The
+old Delphi C aliases widened 32-bit IDs on the new targets. The old Linux
+headers also disagreed with three pen records on SDL 3.4.20. These observations
+motivated the versioned binding tests above. FPC XML remains independent work
+because both the DOM and the property loader depend on Delphi facilities.

@@ -33,6 +33,7 @@ You can also follow the system appearance.
 | --- | --- |
 | [Folio](Examples/04_folio/README.md) | Build a desktop notebook with a custom window, adaptive ribbon and keyboard shortcuts. |
 | [Wallboard](Examples/05_wallboard/README.md) | Monitor simulated traffic, stream health, host loads and availability on two rotating dashboards. |
+| [Field notes](Examples/06_portable/README.md) | Try a portable journal with bundled assets, touch scrolling, a compact layout and saved Unicode notes. |
 | [Basic Window](Examples/00_basic_window/BasicWindow.dpr) | [Add controls to an existing SDL renderer](#add-a-control-to-your-sdl-application) and keep your event loop. |
 | [Test Lab](Examples/01_test_lab/README.md) | Rearrange a docking workspace, inspect live controls and switch themes while editing. |
 | [Markdown](Docs/DEVELOPER_GUIDE.md#markdown) | Render a document, select text or whole elements and edit the source or the formatted preview. |
@@ -82,8 +83,8 @@ your event methods beside each form and previews it in a real window.
 bash build-wsl-generic.sh Tools/FormDesigner/FormDesigner.dpr Win64
 ```
 
-Designing and previewing forms works without Delphi. Building the designer
-from source and compiling applications with the XML loader require Delphi on Windows.
+Designing and previewing forms works without Delphi. Building the designer itself
+requires Delphi on Windows. The XML loader and generated forms also run on Delphi Linux64.
 
 ## Quick start
 
@@ -121,6 +122,19 @@ bash build-wsl-generic.sh Examples/04_folio/Folio.dpr Linux64
 
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Linux64
 ./Bin/Linux64/TestLab
+```
+
+### Linux · Delphi x86-64 from WSL
+
+Use RAD Studio 37 with the Linux64 compiler, a checkout on a Windows drive
+and a glibc x86-64 WSL distribution with GCC, binutils, ICU, SDL3 and SDL3_ttf.
+The [Delphi Linux setup](Docs/DEVELOPER_GUIDE.md#delphi-linux-x86-64)
+describes the linker inputs, XML startup and Windows-generated test fixtures.
+
+```sh
+bash Tools/prepare-delphi-linux-sdk.sh
+bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Linux64 delphi
+./Bin/Linux64-Delphi/TestLab
 ```
 
 Test Lab opens on **Desktop ribbon**. Drag the width slider to see how groups fold into flyouts.
@@ -183,7 +197,8 @@ For labels and editors, attach a [font renderer](Docs/DEVELOPER_GUIDE.md#integra
 | Reproduce a problem | [Test Lab checks and captures](Examples/01_test_lab/README.md#unattended-runs) · [Contributing](CONTRIBUTING.md) |
 
 GitHub Actions checks source style and unit dependencies. Run the native suites locally
-with `bash Tests/run-tests.sh Win64` or `bash Tests/run-tests.sh Linux64`.
+with `bash Tests/run-tests.sh Win64`, `bash Tests/run-tests.sh Linux64`
+or `bash Tests/run-tests.sh Linux64 delphi`.
 The [verification guide](Docs/DEVELOPER_GUIDE.md#verification) describes coverage and hardware checks.
 
 ## License

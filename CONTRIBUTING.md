@@ -19,6 +19,7 @@ Run the source checks from the repository root.
 ```sh
 node Tools/check-pascal-style.js
 bash Tests/test-unit-dependencies.sh
+bash Tests/test-build-targets.sh
 ```
 
 Run the native suites for the available toolchains. The Win64 runner copies
@@ -27,10 +28,13 @@ Run the native suites for the available toolchains. The Win64 runner copies
 ```sh
 bash Tests/run-tests.sh Win64
 bash Tests/run-tests.sh Linux64
+bash Tests/run-tests.sh Linux64 delphi
 ```
 
 Use an unused `OUTPUT_ROOT` when retaining fresh build evidence. The XML loader
-is available on Delphi only.
+is available on Delphi only. See the [Delphi Linux setup](Docs/DEVELOPER_GUIDE.md#delphi-linux-x86-64)
+for the SDK and generated form fixtures. Run `bash Tests/compile-platforms.sh` on
+a Windows machine with WSL and the additional Delphi targets installed.
 
 ## Documenting a control
 

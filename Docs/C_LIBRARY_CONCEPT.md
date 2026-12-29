@@ -130,11 +130,7 @@ answer. Most events only name their sender. Drag and drop, custom painting and s
 **Recommendation:** Delphi for the first releases. Users of the library only need the binaries. The generated description
 from `GetAPI` is also most of what Free Pascal would need, so that road stays open.
 
-Delphi for Linux needs two corrections in the SDL3-for-Pascal fork:
-
-- `ctypes.inc` declares `cint32`, `cuint32` and `DWord` through `LongInt` and `LongWord`. These have 64 bits in Delphi for Linux.
-  Every SDL struct is then misread. In the prototype, mouse clicks did not arrive until this was changed.
-- `SDL3.pas` uses the units `X` and `XLib`, which only Free Pascal has.
+The [pinned SDL binding](PasSDL3-GUI-Cross-Platform-Guide.md#binding-results) now fixes the two Linux prototype blockers. It gives the 32-bit C aliases explicit widths and limits the X11 Pascal units to FPC.
 
 The Linux build must link against the oldest system it should run on. The prototype needs glibc 2.34.
 

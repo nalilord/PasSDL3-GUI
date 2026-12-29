@@ -161,6 +161,12 @@ Scrub the entrance, resize a paused frame or switch between three palettes.
 
 ## Standalone examples
 
+### [Field notes](../Examples/06_portable/README.md)
+
+[![A lake journal with illustrated entries and a note editor](images/portable-field-notes.png)](images/portable-field-notes.png)
+
+[See the same journal at 360 × 640](images/portable-compact.png). Swipe the list to browse without changing the open note.
+
 ### [Wallboard](../Examples/05_wallboard/README.md)
 
 [![Live overview of network links, encoder, workstation, latency and availability](images/wallboard-overview.png)](images/wallboard-overview.png)

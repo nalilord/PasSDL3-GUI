@@ -24,3 +24,69 @@ jobs:
 
       - name: Check unit dependencies
         run: bash Tests/test-unit-dependencies.sh
+
+      - name: Check build target selection
+        run: bash Tests/test-build-targets.sh
+
+  linux-fpc:
+    name: Linux x86-64, FPC and SDL 3.4.20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build curl ca-certificates pkg-config nodejs \
+            fp-compiler fp-units-base fp-units-fcl fp-units-gfx fp-units-misc \
+            libfreetype-dev libharfbuzz-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxkbcommon-dev libxss-dev \
+            libxtst-dev libxrender-dev libgl-dev libegl-dev fonts-noto-color-emoji \
+            libwayland-dev wayland-protocols libdecor-0-dev libdecor-0-plugin-1-cairo \
+            libdbus-1-dev libibus-1.0-dev libgl1-mesa-dri xvfb xauth weston openbox xclip xdotool \
+            python3-gi gir1.2-gtk-3.0
+
+      - name: Build pinned SDL and SDL_ttf
+        run: bash Tools/prepare-linux-sdl.sh "$RUNNER_TEMP/psg-sdl"
+
+      - name: Check Linux SDK staging from the private SDL prefix
+        run: |
+          export PSG_SDL_PREFIX="$RUNNER_TEMP/psg-sdl"
+          bash Tools/prepare-delphi-linux-sdk.sh "$RUNNER_TEMP/psg-sdk"
+          for lib in SDL3 SDL3_ttf; do
+            cmp "$PSG_SDL_PREFIX/lib/lib$lib.so.0" "$RUNNER_TEMP/psg-sdk/lib$lib.so"
+          done
+
+      - name: Run the shared suite and native callback tests
+        env:
+          DELPHI_DEFINES: SDL3_PEN_3_4_18
+          SDL_VIDEODRIVER: dummy
+          PASSDL3_GUI_FONT: ${{ github.workspace }}/Examples/06_portable/Portable.assets/LiberationSans-Regular.ttf
+          PASSDL3_GUI_EMOJI_FONT: /usr/share/fonts/truetype/noto/NotoColorEmoji.ttf
+        run: |
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/psg-sdl/lib"
+          export PKG_CONFIG_PATH="$LD_LIBRARY_PATH/pkgconfig"
+          export FPC_EXTRA_ARGS="-Fl$LD_LIBRARY_PATH"
+          test -s "$PASSDL3_GUI_FONT"
+          test -s "$PASSDL3_GUI_EMOJI_FONT"
+          bash Tests/run-tests.sh Linux64 fpc
+          PSG_SANITIZE=1 bash Tests/run-callback-tests.sh
+
+      - name: Test X11 and Wayland with Mesa at 1x and 2x
+        run: |
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/psg-sdl/lib"
+          bash Tests/run-linux-virtual-sessions.sh Linux64 fpc
+          bash Tests/check-linux-transfers.sh Bin/Tests/Linux64/PlatformProbe
+
+      - name: Check an extracted release and a separate restart
+        env:
+          DELPHI_DEFINES: SDL3_PEN_3_4_18
+        run: |
+          PSG_SDL_PREFIX="$RUNNER_TEMP/psg-sdl" bash Tools/package-portable-desktop.sh Linux64 fpc
+          tar -xzf Bin/Releases/FieldNotes-Linux64.tar.gz -C "$RUNNER_TEMP"
+          bash Tests/check-portable-x11.sh "$RUNNER_TEMP/FieldNotes-Linux64/FieldNotes"

@@ -17,8 +17,8 @@
 ## Build and run
 
 Start with the [repository setup](../README.md#quick-start) to fetch the binding
-submodule and install the native libraries. Both Delphi Win64 and FPC 3.2.2
-Linux64 use SDL3 and SDL3_ttf. The optional [XML loader](#xml-layouts) requires Delphi.
+submodule and install the native libraries. Delphi Win64, Delphi Linux64 and
+FPC Linux64 use SDL3 and SDL3_ttf. The optional [XML loader](#xml-layouts) requires Delphi.
 
 `uses PasSDL3.GUI;` exposes the visual classes, context, public control enums
 and geometry, colour and style factories. The [public API test](../Tests/AllPublicApiTests.dpr)
@@ -49,6 +49,103 @@ override it. An executable-local `font.ttf` is another fallback.
 
 Set `PASSDL3_GUI_EMOJI_FONT` separately to choose an [emoji face](#emoji-font-fallback).
 
+### Delphi Linux x86-64
+
+Use a Windows-mounted checkout in a **glibc x86-64 WSL** distribution with
+Windows interop, Bash, GCC, binutils and Node.js. Install Delphi's Linux64
+compiler and release RTL on Windows. The Linux target defaults to RAD Studio
+folder `37.0`. Set `BDS_VERSION` or override `DCCLINUX64` (WSL path to
+`dcclinux64.exe`) and `DELPHI_LIB_LINUX64` (Windows path to `lib\linux64\release`).
+
+```sh
+bash Tools/prepare-delphi-linux-sdk.sh
+bash build-wsl-generic.sh Examples/00_basic_window/BasicWindow.dpr Linux64 delphi
+./Bin/Linux64-Delphi/BasicWindow
+bash Tests/run-tests.sh Linux64 delphi
+bash Tests/run-category-import-tests.sh Linux64 delphi
+```
+
+If your distribution does not provide SDL3 and SDL3_ttf, use the same
+[private build](../Tools/prepare-linux-sdl.sh) as the desktop package.
+Install [the Linux dependencies](../.github/workflows/quality.yml) first.
+Run the following from the repository root in place of the system setup.
+
+```sh
+export PSG_SDL_PREFIX="$PWD/Bin/SDK/SDL"
+bash Tools/prepare-linux-sdl.sh "$PSG_SDL_PREFIX"
+export LD_LIBRARY_PATH="$PSG_SDL_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export DELPHI_DEFINES=SDL3_PEN_3_4_18
+bash Tools/prepare-delphi-linux-sdk.sh
+bash Tests/run-tests.sh Linux64 delphi
+```
+
+The SDK helper takes both SDL libraries from `PSG_SDL_PREFIX/lib` when
+set. The Linux runtime still needs the versioned shared objects on its
+library search path or beside the executable.
+
+The SDK helper stages versioned ELF objects under the link names `libc.so`,
+`libm.so`, `libdl.so`, `libpthread.so`, `libgcc_s.so`, `libSDL3.so` and
+`libSDL3_ttf.so` in a new `Bin/SDK/Linux64` directory. This avoids GNU
+linker scripts with absolute Linux paths. To use an existing target SDK,
+set `DELPHI_LINUX_SDK` to a Windows-accessible library directory with these
+names. The build passes the release RTL and this directory to the linker.
+Keep the SDK out of the installation. Refresh it in a new directory when
+changing the target libraries.
+
+Use the system runtime packages on the destination. The tested Gentoo WSL2
+environment used glibc 2.43, SDL 3.4.20 and SDL3_ttf 3.2.2. Its TTF package
+also loads FreeType, HarfBuzz and PlutoSVG. The oldest tested combination
+was Ubuntu 24.04 with glibc 2.39, SDL 3.4.4 and SDL3_ttf 3.2.2 linked to
+FreeType and HarfBuzz. Install the ICU runtime as well. Delphi loads ICU
+dynamically, so a clean `ldd` report alone can miss this dependency.
+The Ubuntu run used `libicu74` and Gentoo used `libicui18n.so.78` with
+its matching common and data libraries.
+For current Linux packages use SDL 3.4.20. It also supports basic text
+input on the tested Weston compositor without `zwp_text_input_v3`.
+[Field notes packaging](../Examples/06_portable/README.md#package-field-notes)
+uses a private SDL prefix and checks an extracted installation.
+Check the actual package dependencies on each distribution.
+
+```sh
+readelf -h Bin/Linux64-Delphi/BasicWindow
+readelf -d Bin/Linux64-Delphi/BasicWindow
+ldd Bin/Linux64-Delphi/BasicWindow
+```
+
+Confirm x86-64, a relative `$ORIGIN` run path and no unresolved libraries.
+Install a licensed font or ship one with its notices. The optional emoji
+checks need a face with the controller symbols.
+
+The Delphi runner exercises the shared tests plus XML and generated forms.
+By default it builds the **Win64** designer in a separate directory and
+generates the inputs with its self-test. Provide `Bin/Win64/SDL3.dll` and
+`Bin/Win64/SDL3_ttf.dll` for that step. Alternatively set `PSG_DESIGNER_FIXTURES`
+to a previous Win64 run's directory containing `GeneratedForm.pas`,
+`GeneratedForm.xml.res`, `GeneratedEvents.pas` and `GeneratedEvents.xml`.
+Missing fixtures fail the run. Only the generated forms run on Linux.
+The Win64 fixture build ignores Linux compiler defines. Use
+`PSG_DESIGNER_DEFINES` if its Windows runtime needs separate defines.
+
+For the build helper use the third argument or `PSG_COMPILER` to select
+`fpc` or `delphi`. Test runners take the compiler as the second argument.
+Windows defaults to Delphi. Linux defaults to FPC. The default executable
+directories remain `Bin/Win64` and `Bin/Linux64`. Delphi Linux uses
+`Bin/Linux64-Delphi`. Use `LinuxARM64` only with an AArch64 Linux FPC.
+Tests use the same structure under `Bin/Tests` or `OUTPUT_ROOT`. Delphi
+Linux suites start with fresh units and reuse them within that run.
+Set `DCC_REUSE_UNITS=0` for full recompilation of each program.
+
+Run these checks after building the suite. The first uses bubblewrap and
+user namespaces. For the other two, connect to the requested display first.
+The [session runner](../Tests/run-linux-session.sh) stages its executables
+and assets outside the checkout. Use `fpc` for the Free Pascal build.
+
+```sh
+OUTPUT_ROOT=Bin/Tests bash Tests/check-portable-linux.sh Linux64 delphi
+bash Tests/run-linux-session.sh wayland Linux64 delphi
+bash Tests/run-linux-session.sh x11 Linux64 delphi
+```
+
 ### Test Lab and other examples
 
 For a comprehensive interactive gallery, build
@@ -65,6 +162,15 @@ The other examples are `Examples/02_shop_menu/ShopMenu.dpr` and
 and shut down. This exercises initialization, layout, rendering, and cleanup.
 
 ## Integration and ownership
+
+On Linux x86-64, some Mesa drivers perform floating-point operations during
+context creation that trigger Free Pascal's arithmetic traps. The optional
+[PasSDL3.GUI.Video.SDL3](../Source/PasSDL3.GUI.Video.SDL3.pas) helpers
+`GuiCreateSDLRenderer`, `GuiCreateSDLWindowAndRenderer` and
+`GuiGetSDLWindowSurface` use the corresponding SDL signatures. They preserve
+ownership, return values and SDL error reporting. They restore the caller's
+floating-point environment even on failure. Owned PSG windows and desktop
+palettes already use these helpers.
 
 Given a live SDL renderer, create a host with `TGuiSDL3Host.Create(Renderer)`.
 Add the controls to `Host.Context.Root`. For an existing context use
@@ -151,6 +257,52 @@ Include `PasSDL3.GUI.Clipboard.SDL3` to register the OS clipboard provider.
   is detected before layout/input/painting. For a nested update such as changing
   only `Bounds.Width`, copy the record, modify it, and assign `Bounds` back; see
   the [public-field migration](ARCHITECTURE.md#public-field-migration).
+
+### Suspension and renderer recovery
+
+Forward lifecycle events through the same `ProcessEvent` call as input.
+A host pauses on the first background event. It cancels input, retains a
+weak reference to the focused control and resumes on
+`SDL_EVENT_DID_ENTER_FOREGROUND`. Read `Host.TakeFrameElapsedMS` once per
+frame if you own animation timing. The first call after resume returns zero.
+While `Suspended`, continue processing events. While `ReadyToRender` is false,
+skip drawing and presentation. Exit on `Terminating`.
+
+Use `Host.OnLifecycle` to handle the application's resources. PSG owns
+its uploads and releases text caches. The application owns external textures.
+[Field notes](../Examples/06_portable/Portable.App.pas) shows how to keep
+edits alive while rebuilding a texture atlas.
+
+| Notification | Application action |
+| --- | --- |
+| `gslSuspend`, `gslTerminate` | Flush pending edits. Also save incrementally in case the OS never sends a quit event. |
+| `gslResume` | Recheck visibility and scale. Focus can return if the old control is still attached. |
+| `gslLowMemory` | Release optional assets. Reload on demand. |
+| `gslTargetsReset` | Draw the contents of render targets again. |
+| `gslDeviceReset` | Rebuild textures against the existing renderer. |
+| `gslDeviceLost` | Release application textures. On the active thread, call `App.RecoverRenderer` for an owned window. For `Attach`, the game supplies a replacement on the same SDL window to `App.RecoverRenderer(NewRenderer)`. |
+| `gslRendererAttached` | Rebind external resources to the new renderer. |
+
+A plain host accepts a replacement with `Host.ReattachRenderer`. Never
+destroy a game-owned renderer from PSG. Wait for the foreground if loss
+happens during suspension. [LifecycleTests](../Tests/LifecycleTests.dpr)
+covers ownership, keyboard dismissal and recovery.
+
+Both `RespectTextInputDismissal` and `RestoreTextInputFocus` default to SDL's
+screen keyboard capability. The first clears edit focus when the OS ends text
+input. The second restores an active editor after a transient window focus
+loss, for example during rotation. A dismissed keyboard stays closed until
+the next focus request. Set `ManageTextInput` to false if a game manages the
+keyboard itself. For hosts using SDL's callback entry points, see the
+[callback contract](../Examples/06_portable/Native.md#callback-contract).
+
+### Portable shortcuts
+
+Use `gemPrimary` for a standard action such as
+`Save.SetShortcut(Ord('S'), [gemPrimary])`. It maps to Command on Apple
+platforms and Ctrl elsewhere. Menus and hotkey editors display the matching
+name. Use `gemCtrl` or `gemMeta` when the physical modifier matters.
+XML accepts `Primary+S`, `Ctrl+S`, `Cmd+S` and `Meta+S`.
 
 ## Building a dynamic panel
 
@@ -393,6 +545,11 @@ The default CSV pools three runs of 300 frames, each after 60 warm-up frames wit
 Delphi applications can import [PasSDL3.GUI.Loader.XML](../Source/PasSDL3.GUI.Loader.XML.pas)
 and build a subtree with `LoadFromString` or `LoadFromFile`. FPC applications
 can construct the same controls directly in Pascal.
+
+In a standalone Delphi program, add [PasSDL3.GUI.Loader.DOM](../Source/PasSDL3.GUI.Loader.DOM.pas)
+to the program's `uses` clause. It initializes and balances Windows COM or
+selects OmniXML on Linux. An application that manages its own DOM can keep
+its existing startup. The loader and facade leave this choice to the host.
 
 ```pascal
 procedure LoadSign(Host: TGuiSDL3Host);
@@ -1292,6 +1449,52 @@ Both [Light](../Themes/Win11Light.gui-theme.ini) and [Dark](../Themes/Win11Dark.
 
 The Windows presets give edit, memo, spin and combo fields a subtle lower edge. `InputUnderline` is a theme and style color. Setting its alpha to zero removes this line, useful for borderless document editors. The other bundled themes leave it transparent.
 
+### Portable layout and resources
+
+[Field notes](../Examples/06_portable/README.md) shows a code-built UI, a
+separate launcher and writable data in a private directory. For automatic
+sizing, assign fonts first, then opt in on a window that owns its renderer.
+
+```pascal
+App.Host.Canvas.Fonts:=Fonts;
+App.AutoScale:=True;
+App.Host.UseSafeArea:=True;
+App.Host.SafeInsets:=GuiBoxLTRB(0, 0, 0, KeyboardHeight);
+```
+
+- `AutoScale` applies the display scale to SDL and the raster scale to text
+  when the window owns the renderer and uses the default viewport. It leaves
+  a render target, logical presentation and an attached game renderer alone.
+  Leave it off when applying a scale yourself. Disabling it stops updates and
+  leaves the current render scale in place.
+- `UseSafeArea` intersects SDL's safe area with the viewport reduced by
+  `SafeInsets`. Specify each inset in logical render units from the corresponding
+  edge. Overlapping margins count once. Use `GuiBox(0)` when the keyboard closes.
+  The root starts at zero in the remaining region. Drawing, hit testing, menus
+  and text input share that origin. The offset in the original viewport is
+  `App.Host.ContentOffset`. Keep forwarding size, display and safe-area events.
+- Call `App.Host.SyncViewport` after changing the renderer's scale, viewport
+  or logical presentation directly. PSG preserves an existing clip rectangle,
+  drawing color and blend mode through painting. The owner clears and presents.
+  Use `ManageTextInput` and `ManageMouseCursor` to choose which services to
+  delegate. The SDL host tags translated finger events with `Event.IsTouch`.
+
+Use [PasSDL3.GUI.Assets.SDL3](../Source/PasSDL3.GUI.Assets.SDL3.pas) for
+installed resources. `GuiReadAsset('Portable.assets/Journal.ini')` uses the SDL
+base path, or a relative SDL asset name on Android. Pass a second argument to
+choose the parent directory. Resource names are relative and use forward
+slashes. For an open stream, `GuiReadStreamBytes` reads from its current
+position to EOF, supports short reads and leaves the stream open. Supply an
+expected length to detect truncation. Both APIs default to a 64 MiB limit.
+
+Decode UTF-8 with `GuiUtf8Text` and pass the result to `GuiLoadThemeFromString`
+or the Delphi XML loader. The optional second argument to `GuiUtf8Text` can
+disable BOM removal inside a document. `GuiTextureFromBytes` returns an
+SDL texture to destroy before the renderer. The font renderer copies its
+input in `CreateFromMemory`. Pass `False` after the font specification to
+disable system fallbacks for a bundled face. `TGuiSDLTTFFontCollection`
+provides `SetRasterScale` and `ClearCache` for all registered faces.
+
 ### Application window ownership
 
 Include `PasSDL3.GUI.Window`. Initialize SDL video first. `TGuiAppWindow.Create` owns the new SDL window and renderer. `TGuiAppWindow.Attach(Renderer, gfsNative)` leaves ownership with the caller. Both create a host, accessible as `App.Host`. Use one host to route events. Keep `App.TitleBar` attached for the lifetime of the frame.
@@ -1312,6 +1515,9 @@ Folio requests `gfsCustom` and starts with its ribbon visible. For a standard OS
 
 Use `App.SetBounds(X, Y, Width, Height)` for a saved client size and position.
 On Windows this accounts for the native margins removed by custom frames.
+Compositors such as Wayland may ignore absolute placement. PSG still requests
+the size and synchronizes the layout to the resulting bounds. Use the actual
+window position when saving again. A successful resize can keep the old position.
 Place interactive controls such as a menu inside `App.TitleBar`. Their bounds
 are excluded from the caption drag area.
 
@@ -3458,6 +3664,10 @@ get insertion markers and edge scrolling.
 
 ### Thumbnail lists
 
+Set `TouchScroll:=True` to select on finger release. Moving seven logical units
+or more cancels the tap and scrolls the list vertically. A mouse press still
+selects immediately. The corresponding XML attribute is `touchScroll`.
+
 `TGuiThumbnailList` lays out images in a wrapping grid with captions below them.
 Set `ThumbnailWidth` and `ThumbnailHeight` to size the preview frames.
 `Fit` accepts `gifContain` (default), `gifCover`, or `gifStretch`. Use a
@@ -4109,6 +4319,11 @@ handler)` for commands/submenus and `AddSeparator` for separators. Items expose
 `Enabled`, `Checked`, and `AutoCheck`; handlers have the `TNotifyEvent` signature
 (`Sender: TObject`, the menu item). Menus own their descendants: do not free
 items separately. Existing `AddItem`/`Items` flat-selector usage remains valid.
+
+Use `PopupItemHeight` on a menu bar or a popup menu to set the height of
+command rows in logical units. The default is 28. [Field notes](../Examples/06_portable/Portable.App.pas)
+uses 44 for touch. Submenus, highlighting and hit testing use the same height.
+The Delphi XML attribute is `popupItemHeight`.
 
 Top-level captions use `TextHorizontalAlign` and `TextVerticalAlign` within each
 `ItemWidth` slot. The bar defaults to left-aligned, vertically centered text and

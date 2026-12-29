@@ -18,10 +18,12 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Renderer.Canvas` / `.Renderer.SDL3` | Canvas drawing contract and SDL rendering backend |
 | `PasSDL3.GUI.Resources` | Named images, atlas regions and drawables |
 | `PasSDL3.GUI.Fonts` / `.Fonts.SDLTTF` | Font discovery, rendering, caches and emoji fallback |
+| `PasSDL3.GUI.Assets.SDL3` | Bounded stream and bundled resource reads, UTF-8 decoding and caller-owned textures |
 | `PasSDL3.GUI.Clipboard` / `.Clipboard.SDL3` | Clipboard provider and operating system adapter |
 | `PasSDL3.GUI.Input.SDL3` | Conversion of SDL input into GUI events |
 | `PasSDL3.GUI.Video.SDL3` | Renderer and surface creation with scoped floating-point exception handling for Mesa on Linux x86-64 FPC |
 | `PasSDL3.GUI.Loader.Form` | Optional base class for the code behind an XML form |
+| `PasSDL3.GUI.Loader.DOM` | Opt-in program startup for Delphi XML, with Windows COM or OmniXML |
 | `PasSDL3.GUI.Loader.XML` | Optional [Delphi layout loader](DEVELOPER_GUIDE.md#xml-layouts) |
 | `PasSDL3.GUI.Core` | `TGuiControl`, `TGuiContainer`, `TGuiPopupControl`, base events/layout state, the context-services contract, and shared scroll/focus helpers |
 | `PasSDL3.GUI.Context` | `TGuiContext`, layer controls/kinds, focus, capture, modal state, routing, tooltips, and scheduled interaction updates |
@@ -93,7 +95,8 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Controls.Docking` | Shared document strip and docking workspace, client hosts and tab interaction |
 | `PasSDL3.GUI.Controls.Dialogs` | Dialogs, modal overlay, window modes, dockable tool windows, and the desktop peer contract |
 | `PasSDL3.GUI.Theme` / `.Theme.Files` | Theme data/application and optional INI persistence |
-| `PasSDL3.GUI.Host.SDL3` / adapters | SDL event, rendering, clipboard, font, and host integration |
+| `PasSDL3.GUI.Host.SDL3` / adapters | SDL events, safe layout, lifecycle, renderer recovery and input |
+| `PasSDL3.GUI.Callbacks.SDL3` and `Source/Native/psg_main.c` | Optional native startup. SDL owns the pump and final shutdown. The bridge defers events from other threads before entering Pascal. |
 | `PasSDL3.GUI.Controls.Forms` | `TGuiForm`, the root of an XML layout, with the window settings that `TGuiAppWindow.UseForm` applies |
 | `PasSDL3.GUI.Controls.TitleBar` / `.Controls.Ribbon` | Portable title strip, hit regions, tabs, responsive groups, gallery and action layout |
 | `PasSDL3.GUI.Window` / `.Window.Win32` | SDL application window creation, attachment and placement. Win32 adapter for native caption messages |
@@ -211,6 +214,9 @@ bash Tests/run-category-import-tests.sh Win64
 bash Tests/run-category-import-tests.sh Linux64
 bash Tests/run-tests.sh Win64
 bash Tests/run-tests.sh Linux64
+bash Tests/run-tests.sh Linux64 delphi
+bash Tests/compile-platforms.sh
+bash Tests/run-callback-tests.sh
 ```
 
 Use an unused `OUTPUT_ROOT` for fresh evidence. Build the normal interactive lab
@@ -221,7 +227,7 @@ bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Linux64
 ```
 
-The XML loader is Delphi-only. Automated SDL runs use the dummy video driver and
-do not certify physical gamepads, native IME candidate UI, native cursor appearance,
-clipboard integration, or mixed-DPI displays. The available manual platform scope
-is Windows with mouse and keyboard.
+The XML loader is Delphi-only. The main suites use the dummy video driver.
+[Session checks](../Tests/run-linux-session.sh) run selected programs on
+Wayland or X11. The [platform guide](PasSDL3-GUI-Cross-Platform-Guide.md)
+separates compiler imports, packaged launches and physical input checks.
