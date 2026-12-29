@@ -53,7 +53,7 @@ The two mobile ports share step 6. [FPC XML support](#independent-work) can prog
 
 ## 1. Fix and test the bindings
 
-The [published fixes and tests](https://github.com/nalilord/SDL3-for-Pascal/tree/psg-delphi-platforms/tests) are pinned in PSG. The [binding results](#binding-results) list native coverage. The Android checks ran with ARM translation. The Apple cross-compilers agree on layouts. Both Apple platforms still need a native run.
+The [published fixes and tests](https://github.com/nalilord/SDL3-for-Pascal/tree/3e298019fdb1f529e2472170ab4dcb5d37d5791f/tests) are pinned in PSG. The [binding results](#binding-results) list native coverage. The Android checks ran with ARM translation. The Apple cross-compilers agree on layouts. Both Apple platforms still need a native run.
 
 - [x] Add failing compile probes for `SDL3`, `SDL3_ttf` and the fixed-width types. Compare Pascal `SizeOf` and field offsets with a C helper built against **matching** SDL headers for each target. Keep the current Windows and FPC paths in the matrix.
 - [x] In `units/ctypes.inc`, give Delphi `cint32`, `cuint32` and `DWord` explicit 32-bit widths. Use a pointer-sized unsigned type for `csize_t` in the same patch. Audit signedness, pointer aliases, C `long`, enum widths, alignment and callback calling conventions. [Delphi integer widths vary by platform](https://docwiki.embarcadero.com/RADStudio/Florence/en/Simple_Types_%28Delphi%29).
