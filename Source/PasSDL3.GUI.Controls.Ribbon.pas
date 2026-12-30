@@ -369,11 +369,11 @@ begin
   begin
     if Hovered OR Pressed then
       ACanvas.FillRect(GuiRect(R.Left + 3, R.Top + 43, R.Width - 6, 1), GuiMixColor(Style.HoverBackgroundColor, Ink, 0.24));
-    ACanvas.DrawChevron(GuiRect(R.Left + (R.Width - 8) / 2, R.Top + 68, 8, 4), Ink);
+    DrawControlChevron(ACanvas, GuiRect(R.Left + (R.Width - 8) / 2, R.Top + 68, 8, 4), Ink);
   end else
   if FSplit then
   begin
-    ACanvas.DrawChevron(GuiRect(R.Left + R.Width - 13, R.Top + R.Height / 2 - 2, 8, 4), Ink);
+    DrawControlChevron(ACanvas, GuiRect(R.Left + R.Width - 13, R.Top + R.Height / 2 - 2, 8, 4), Ink);
     R.Width:=R.Width - 18;
     ACanvas.FillRect(GuiRect(R.Left + R.Width, R.Top + 5, 1, R.Height - 10), Style.HoverBackgroundColor);
   end;
@@ -1059,7 +1059,7 @@ begin
       if (G = FOpen) OR (Hovered AND Assigned(Context) AND GuiRectContains(R, Context.MousePosition)) then
         ACanvas.DrawSurface(Style.Selection, GuiInflateRect(R, GuiBox(3)), 4);
       DrawControlText(ACanvas, ACanvas.FitCaption(G.Caption, R.Width - 16), GuiInflateRect(R, GuiBoxLTRB(2, 0, 14, 0)), Style.TextColor, ghtaCenter);
-      ACanvas.DrawChevron(GuiRect(R.Left + R.Width - 16, R.Top + R.Height / 2 - 2, 8, 4), Style.TextColor);
+      DrawControlChevron(ACanvas, GuiRect(R.Left + R.Width - 16, R.Top + R.Height / 2 - 2, 8, 4), Style.TextColor);
     end else
     if G.Presentation < ggpCollapsed then G.Paint(ACanvas);
   end;

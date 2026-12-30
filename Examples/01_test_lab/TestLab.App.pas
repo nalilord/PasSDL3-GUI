@@ -15,10 +15,10 @@ uses
   PasSDL3.GUI.Theme, PasSDL3.GUI.Theme.Files, PasSDL3.GUI.Renderer.Canvas,
   PasSDL3.GUI.Clipboard.SDL3, TestLab.Mixer, TestLab.Timeline, TestLab.Designer, TestLab.Displays, TestLab.Gallery, TestLab.Curves,
   TestLab.Nodes, TestLab.Desktop, TestLab.Editors, TestLab.Creative, TestLab.Chat, TestLab.Transform, TestLab.Docking, TestLab.DevTools, TestLab.Plots,
-  TestLab.Console, TestLab.Textures, TestLab.Prompts, TestLab.Feedback, TestLab.Ribbon, TestLab.VectorAnimation;
+  TestLab.Console, TestLab.Textures, TestLab.Prompts, TestLab.Feedback, TestLab.Ribbon, TestLab.VectorAnimation, TestLab.Game;
 
 const
-  LAB_PAGE_COUNT = 32;
+  LAB_PAGE_COUNT = 33;
 
 type
   TLabControlClass = class of TGuiControl;
@@ -50,6 +50,7 @@ type
     FReorderList: TGuiListBox;
     FActionCombo, FColumnCombo: TGuiComboBox;
     FShowComboIcon: TGuiCheckBox;
+    FGameDemo: TGameDemo;
     FPages: array[0..LAB_PAGE_COUNT - 1] of TGuiScrollBox;
     FManual: array[0..LAB_PAGE_COUNT - 1] of String;
     FNavigation: TGuiListBox;
@@ -179,7 +180,7 @@ type
 implementation
 
 uses
-  PasSDL3.GUI.Text, PasSDL3.GUI.Controls.Bars,
+  PasSDL3.GUI.Text, PasSDL3.GUI.Input.SDL3, PasSDL3.GUI.Controls.Bars,
   TestLab.Inspector, TestLab.Workspace,
   {$IFNDEF FPC}
   PasSDL3.GUI.Loader.XML, PasSDL3.GUI.Bindings,
@@ -239,7 +240,7 @@ const
     'Lifetime & stress', 'Checks & reports', 'Studio inspector', 'VU meters & mixer', 'Timeline editor', 'Composition designer',
     'Segment displays', 'Thumbnail gallery', 'Curve editor', 'Node editor', 'Data grid', 'Commands & tags', 'File browser',
     'Date, time & fonts', 'Text & code', 'Keyframes', 'Waveform & pan', 'Colour & position', 'Chat & emoji', 'LED matrix', 'Desktop ribbon',
-    'Vector animation', 'Markdown', 'Wallboard');
+    'Vector animation', 'Markdown', 'Wallboard', 'Game');
   EXPECTED_CLASSES = 'TGuiControl,TGuiContainer,TGuiLayerControl,TGuiPanel,TGuiFrame,TGuiStackPanel,TGuiGridPanel,' +
     'TGuiScrollBox,TGuiLabel,TGuiLinkLabel,TGuiImage,TGuiIcon,TGuiValueLabel,TGuiEdit,TGuiMemo,TGuiListBox,TGuiImageListBox,TGuiThumbnailList,' +
     'TGuiTreeView,TGuiHeaderControl,TGuiListView,TGuiItemTemplate,TGuiButton,TGuiToggleButton,TGuiCheckBox,' +
@@ -252,6 +253,7 @@ const
     'TGuiColorPicker,TGuiPropertyInspector,TGuiRangeSlider,TGuiWheelPicker,TGuiTimeline,TGuiDesignerSurface,' +
     'TGuiVectorEdit,TGuiTransformEdit,TGuiAngleEdit,TGuiVectorAnimation,' +
     'TGuiPlot,TGuiHistogram,TGuiSparkline,TGuiMeterBank,' +
+    'TGuiRadialMenu,TGuiInventoryGrid,TGuiCarousel,TGuiDialogueChoices,TGuiVirtualJoystick,' +
     'TGuiConsole,TGuiLogView,' +
     'TGuiTextureViewer,' +
     'TGuiMessageDialog,TGuiInputDialog,TGuiProgressDialog,' +
@@ -364,7 +366,7 @@ begin
   Build;
   ApplyTheme;
   FHost.Context.OnFocusChanged:=FocusChanged;
-  SelectPage(28);
+  if FindCmdLineSwitch('game') then SelectPage(32) else SelectPage(28);
   FQuiet:=False;
   Log('Ready. Choose a section and follow the manual checklist.');
 end;
@@ -463,7 +465,9 @@ begin
   FThemeSelect.AddItem('System');
   FThemeSelect.AddItem('Windows 95');
   FThemeSelect.AddItem('Wallboard');
-  if FindCmdLineSwitch('win95') then FThemeSelect.SelectedIndex:=6
+  FThemeSelect.AddItem('Pixel');
+  if FindCmdLineSwitch('pixel') OR FindCmdLineSwitch('game') then FThemeSelect.SelectedIndex:=8
+  else if FindCmdLineSwitch('win95') then FThemeSelect.SelectedIndex:=6
   else FThemeSelect.SelectedIndex:=2;
   FThemeSelect.OnSelect:=Changed;
   FFontSelect:=TGuiComboBox(Place(TGuiComboBox, Root, 'Font', 346, 17, 136, 34));
@@ -590,6 +594,9 @@ begin
   MakePage(30, 'Markdown',
     'Pick a heading to explore the syntax. Edit the source on the left or try the preview modes on the right.', 610).Add(FMarkdown);
   BuildWallboard;
+  FGameDemo:=TGameDemo.Create;
+  MakePage(32, 'Game  /  Ember Camp',
+    'Drag items, cast a spell or talk to Mira. Use arrows to navigate and Enter to confirm.', 638).Add(FGameDemo);
 end;
 
 procedure TTestLab.BuildWallboard;
@@ -827,7 +834,7 @@ begin
   FEdit.Text:=String(UTF8Encode(UnicodeString(#$D83C#$DFAE + ' Sub Count')));
   FEdit.OnChange:=Changed;
   FEdit.OnSubmit:=Changed;
-  ButtonAt(P, 'Load Unicode sample', 20, 150, 20);
+  ButtonAt(P, 'Load Unicode', 20, 150, 20);
   for I:=0 to 2 do
   begin
     E:=TGuiEdit(Place(TGuiEdit, P, 'Edit variant ' + IntToStr(I), 20, 198 + I * 40, 552, 32));
@@ -2024,6 +2031,7 @@ begin
     24: Lines:=Lines + 'Seek / select' + #10 + 'Add markers' + #10 + 'Zoom / pan' + #10 + 'Centre balance';
     29: Lines:=Lines + 'Replay / pause' + #10 + 'Scrub and resume' + #10 + 'Change palette and size' + #10 + 'Toggle light sweep';
     30: Lines:=Lines + 'Jump to a heading' + #10 + 'Edit both panes' + #10 + 'Toggle a task' + #10 + 'Switch samples';
+    32: Lines:=Lines + 'Stack the red elixirs' + #10 + 'Try D-pad mode' + #10 + 'Rebind Cast spell' + #10 + 'Choose a reply';
     31: Lines:=Lines + 'Inspect both traces' + #10 + 'Check meter colors' + #10 + 'Switch themes';
     28: Lines:=Lines + 'Drag width slider' + #10 + 'Try all three modes' + #10 + 'Save and revert' + #10 + 'Alt, H, 1, Enter';
     27: Lines:=Lines + 'Edit the sign' + #10 + 'Change shape and glow' + #10 + 'Scroll a long message' + #10 + 'Test every LED';
@@ -2045,6 +2053,7 @@ begin
     5: Result:=GuiResolveWin11Theme(gwmSystem, SDL_GetSystemTheme);
     6: Result:=GuiWin95Theme;
     7: Result:=GuiWallboardTheme;
+    8: Result:=GuiPixelTheme;
   end;
 end;
 
@@ -2085,10 +2094,11 @@ begin
     else FFonts.DefaultFont:=FFonts.FindFont('body');
   end else
     FFonts.DefaultFont:=FFonts.FindFont(FFontSelect.Items[FFontSelect.SelectedIndex]);
+  if FFontSelect.SelectedIndex > 0 then Theme.PixelFontScale:=0;
   FHost.ApplyTheme(Theme);
   for Layer:=Low(TGuiLayerKind) to High(TGuiLayerKind) do Skin(FHost.Context.Layers[Layer]);
   S:=FNavigation.Style;
-  if NOT Theme.ClassicEdges then
+  if NOT Theme.ClassicEdges AND NOT Theme.PixelEdges then
   begin
     S.SelectionIndicatorWidth:=3;
     S.CornerRadius:=4;
@@ -2105,7 +2115,7 @@ begin
   FLog.Style:=S;
   if FThemeSelect.SelectedIndex = 5 then
     FInspectorDemo.ResetTheme(Theme, 3 + Ord(SDL_GetSystemTheme = SDL_SYSTEM_THEME_DARK))
-  else if FThemeSelect.SelectedIndex = 7 then FInspectorDemo.ResetTheme(Theme, 6)
+  else if FThemeSelect.SelectedIndex >= 7 then FInspectorDemo.ResetTheme(Theme, FThemeSelect.SelectedIndex - 1)
   else if Theme.ClassicEdges then FInspectorDemo.ResetTheme(Theme, 5)
   else FInspectorDemo.ResetTheme(Theme, FThemeSelect.SelectedIndex);
   Log('Theme applied.');
@@ -3473,7 +3483,7 @@ end;
 function TTestLab.Run: Boolean;
 var
   Event: TSDL_Event;
-  MenuEvent: TGuiEvent;
+  MenuEvent, GameInput: TGuiEvent;
   WindowA, WindowB: TGuiDialog;
   Draft: TGuiEdit;
   SavedTooltipDelay: Cardinal;
@@ -4835,6 +4845,8 @@ begin
         end;
       end;
     end;
+    SelectPage(32);
+    Check(FGameDemo.Exercise, 'Game inventory, spell wheel, dialogue and bindings');
     SelectPage(31);
     ExecuteAction(33);
     Tick;
@@ -4901,7 +4913,8 @@ begin
       if (Event.type_ = SDL_EVENT_QUIT) OR ((Event.type_ = SDL_EVENT_WINDOW_CLOSE_REQUESTED) AND
         (Event.window.windowID = SDL_GetWindowID(FWindow))) then FRunning:=False
       else if (Event.type_ = SDL_EVENT_SYSTEM_THEME_CHANGED) AND (FThemeSelect.SelectedIndex = 5) then ApplyTheme
-      else FHost.ProcessEvent(Event);
+      else if NOT FHost.ProcessEvent(Event) AND (FCurrentPage = 32) AND GuiEventFromSDL3(Event, GameInput) then
+        FGameDemo.TryCast(GameInput);
     end;
     if FPending <> 0 then
     begin

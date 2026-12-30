@@ -221,6 +221,8 @@ type
 
 implementation
 
+uses PasSDL3.GUI.Pixel;
+
 constructor TGuiSlider.Create;
 begin
   inherited Create;
@@ -467,6 +469,11 @@ begin
     Exit;
   end;
   Face:=GuiResolveBackgroundDrawable(AStyle, AStates);
+  if AStyle.PixelEdges AND (Face.Kind = gdkBrush) AND (Face.Brush.Kind = gbkColor) then
+  begin
+    GuiPixelFace(ACanvas, ARect, Face.Brush.Color, GuiResolveBorderColor(AStyle, AStates), gcvsPressed IN AStates);
+    Exit;
+  end;
   Radius:=ARect.Width / 2;
   if (Face.Kind = gdkBrush) AND (Face.Brush.Kind = gbkColor) AND (Face.Brush.Color.A > 0) AND
     (AStyle.SurfaceHighlight.A > 0) AND NOT (gcvsDisabled IN AStates) then
@@ -1303,18 +1310,34 @@ begin
       Color:=Style.BorderColor;
       if (I+1)/64<=Ratio then Color:=Style.CheckedBorderColor;
       if NOT Enabled then Color:=Style.DisabledTextColor;
-      ACanvas.DrawLine(P,Q,2,Color);
+      if Style.PixelEdges then
+      begin
+        if (I MOD 2) = 0 then ACanvas.FillRect(GuiRect(Round(P.X) - 1, Round(P.Y) - 1, 3, 3), Color);
+      end else
+        ACanvas.DrawLine(P,Q,2,Color);
     end;
     Body:=GuiInflateRect(R,GuiBox(Min(8,R.Width/4)));
-    ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),Body,Body.Width/2);
-    ACanvas.DrawRoundedBorder(Body,Body.Width/2,Style.BorderWidth,GuiResolveBorderColor(Style,States));
+    if Style.PixelEdges AND (GuiResolveBackgroundDrawable(Style,States).Kind = gdkBrush) then
+    begin
+      GuiPixelDisc(ACanvas, Center, Body.Width / 2, GuiResolveBorderColor(Style,States));
+      GuiPixelDisc(ACanvas, Center, Body.Width / 2 - 2, GuiResolveBackgroundColor(Style,States));
+    end else
+    begin
+      ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),Body,Body.Width/2);
+      ACanvas.DrawRoundedBorder(Body,Body.Width/2,Style.BorderWidth,GuiResolveBorderColor(Style,States));
+    end;
     A:=DegToRad(FStartAngle+(FEndAngle-FStartAngle)*Ratio);
     Radius:=Body.Width/2;
     P:=GuiPoint(Center.X+Cos(A)*Radius*0.4,Center.Y+Sin(A)*Radius*0.4);
     Q:=GuiPoint(Center.X+Cos(A)*Radius*0.8,Center.Y+Sin(A)*Radius*0.8);
     Color:=Style.CheckedBorderColor;
     if NOT Enabled then Color:=Style.DisabledTextColor;
-    ACanvas.DrawLine(P,Q,3,Color);
+    if Style.PixelEdges then
+    begin
+      for I:=0 to Round(Radius * 0.4) do
+        ACanvas.FillRect(GuiRect(Round(P.X + Cos(A) * I) - 1, Round(P.Y + Sin(A) * I) - 1, 3, 3), Color);
+    end else
+      ACanvas.DrawLine(P,Q,3,Color);
     if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas,AbsoluteBounds,Style);
   finally
     ACanvas.PopClipRect;

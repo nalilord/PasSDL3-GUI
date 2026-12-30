@@ -64,6 +64,8 @@ build_and_run Tests/BindingTests.dpr BindingTests
 build_and_run Tests/ActionTests.dpr ActionTests
 build_and_run Tests/Win11ThemeTests.dpr Win11ThemeTests
 build_and_run Tests/Win95ThemeTests.dpr Win95ThemeTests
+build_and_run Tests/PixelThemeTests.dpr PixelThemeTests
+build_and_run Tests/GameControlTests.dpr GameControlTests
 build_and_run Tests/AppWindowTests.dpr AppWindowTests
 build_and_run Tests/RibbonTests.dpr RibbonTests
 if [[ "$COMPILER" == delphi ]]; then
@@ -76,6 +78,7 @@ else
 fi
 build_and_run Examples/04_folio/Folio.dpr Folio -self-test
 build_and_run Examples/05_wallboard/Wallboard.dpr Wallboard -self-test
+build_and_run Examples/07_ember_camp/EmberCamp.dpr EmberCamp -self-test
 (
   PSG_PORTABLE_TEST_DIR="$(mktemp -d "$target_output/notes.XXXXXXXX")"
   export PSG_PORTABLE_TEST_DIR

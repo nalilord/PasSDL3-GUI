@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Control index](CONTROLS.md) · [Developer guide](DEVELOPER_GUIDE.md) · [Run Test Lab](../Examples/01_test_lab/README.md#start-it)
 
-Explore all 32 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
+Explore all 33 Test Lab sections. Select an image for the full PNG or a section title for its Pascal source.
 The captions suggest an interaction to try in the running example.
 
 [Design](#design-and-animation) · [Audio](#audio-and-displays) · [Editing](#browsing-and-editing) · [Controls](#application-controls) · [Diagnostics](#diagnostics) · [Standalone examples](#standalone-examples)
@@ -159,7 +159,20 @@ Drag the width slider and try selecting a style in a collapsed group. Caption bu
 
 Scrub the entrance, resize a paused frame or switch between three palettes.
 
+### [Game](../Examples/01_test_lab/TestLab.Game.pas)
+
+[![Pixel theme in Test Lab with inventory sprites, a spell wheel, movement stick, replies and settings](images/test-lab-game-pixel.png)](images/test-lab-game-pixel.png)
+
+Launch with `-game`. Drag the two red potions together, then ask Mira about the trail.
+See the same controls in [Dark](images/test-lab-game-dark.png), [Reactor](images/test-lab-game-reactor.png) and [Studio](images/test-lab-game-studio.png).
+
 ## Standalone examples
+
+### [Ember Camp](../Examples/07_ember_camp/README.md)
+
+[![Pixel menu and campfire overlooking the valley at night](images/ember-camp.png)](images/ember-camp.png)
+
+Adjust the fire, switch off the fireflies or [rest until dawn](images/ember-camp-dawn.png).
 
 ### [Field notes](../Examples/06_portable/README.md)
 

@@ -2670,9 +2670,9 @@ begin
   ACanvas.FillRect(GuiRect(UpRect.Left, UpRect.Top + 3, 1, Max(0, BoundsRect.Height - 8)), Style.HoverBorderColor);
 
   GlyphRect:=GuiRect(UpRect.Left + (UpRect.Width / 2) - 4, UpRect.Top + (UpRect.Height / 2) - 2, 8, 4);
-  ACanvas.DrawChevron(GlyphRect, GuiResolveTextColor(Style, States), True);
+  DrawControlChevron(ACanvas, GlyphRect, GuiResolveTextColor(Style, States), True);
   GlyphRect:=GuiRect(DownRect.Left + (DownRect.Width / 2) - 4, DownRect.Top + (DownRect.Height / 2) - 2, 8, 4);
-  ACanvas.DrawChevron(GlyphRect, GuiResolveTextColor(Style, States));
+  DrawControlChevron(ACanvas, GlyphRect, GuiResolveTextColor(Style, States));
   finally
     ACanvas.PopClipRect;
   end;

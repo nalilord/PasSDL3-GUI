@@ -37,6 +37,7 @@ uses
   PasSDL3.GUI.Controls.Nodes,
   PasSDL3.GUI.Columns, PasSDL3.GUI.Controls.DataGrid,
   PasSDL3.GUI.Controls.Hotkeys,
+  PasSDL3.GUI.Controls.Game,
   PasSDL3.GUI.Controls.Tags,
   PasSDL3.GUI.Controls.Breadcrumb,
   PasSDL3.GUI.Controls.Commands,
@@ -952,8 +953,26 @@ begin
   begin
     TGuiWaveform(AControl).SetSamples([], StrToInt(Attr(ANode, 'sampleRate', '48000')));
   end;
+  if AControl IS TGuiGameChoices then
+  begin
+    TGuiGameChoices(AControl).Items.Text:=GuiXmlListText(Attr(ANode, 'items', ''));
+    if ANode.HasAttribute('selectedIndex') then
+      TGuiGameChoices(AControl).SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '0'));
+  end;
+  if AControl IS TGuiInventoryGrid then
+  begin
+    TGuiInventoryGrid(AControl).Columns:=StrToInt(Attr(ANode, 'columns', '4'));
+    TGuiInventoryGrid(AControl).SlotCount:=StrToInt(Attr(ANode, 'slotCount', '8'));
+    TGuiInventoryGrid(AControl).SelectedIndex:=StrToInt(Attr(ANode, 'selectedIndex', '0'));
+  end;
+  if AControl IS TGuiVirtualJoystick then
+  begin
+    TGuiVirtualJoystick(AControl).DPad:=AttrBool(ANode, 'dpad', False);
+    TGuiVirtualJoystick(AControl).DeadZone:=DecimalValue(Attr(ANode, 'deadZone', '0.15'));
+  end;
   if AControl IS TGuiHotkeyEdit then
   begin
+    TGuiHotkeyEdit(AControl).AllowDeviceButtons:=AttrBool(ANode, 'allowDeviceButtons', False);
     Modifiers:=[];
     if AttrBool(ANode, 'ctrl', False) then Include(Modifiers, gemCtrl);
     if AttrBool(ANode, 'shift', False) then Include(Modifiers, gemShift);
@@ -1293,7 +1312,7 @@ begin
 end;
 
 const
-  ELEMENTS: array[0..118] of TGuiXmlLoader.TElement = (
+  ELEMENTS: array[0..123] of TGuiXmlLoader.TElement = (
     (FName: 'gui'; FControl: TGuiForm),
     (FName: 'root'; FControl: TGuiForm),
     (FName: 'panel'; FControl: TGuiPanel),
@@ -1318,6 +1337,11 @@ const
     (FName: 'curveeditor'; FControl: TGuiCurveEditor),
     (FName: 'nodeeditor'; FControl: TGuiNodeEditor),
     (FName: 'datagrid'; FControl: TGuiDataGrid),
+    (FName: 'radialmenu'; FControl: TGuiRadialMenu),
+    (FName: 'inventorygrid'; FControl: TGuiInventoryGrid),
+    (FName: 'carousel'; FControl: TGuiCarousel),
+    (FName: 'dialoguechoices'; FControl: TGuiDialogueChoices),
+    (FName: 'virtualjoystick'; FControl: TGuiVirtualJoystick),
     (FName: 'hotkeyedit'; FControl: TGuiHotkeyEdit),
     (FName: 'tagedit'; FControl: TGuiTagEdit),
     (FName: 'breadcrumb'; FControl: TGuiBreadcrumb),

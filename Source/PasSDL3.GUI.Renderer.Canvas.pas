@@ -74,6 +74,7 @@ type
     FUploads, FDither: TGuiPixelImage;
     FDitherLight, FDitherDark: TGuiColor;
     FFontName: String;
+    FPixelFontScale: Integer;
     FFrameStats: TGuiFrameStats;
     procedure DrawNineSlice(const ADrawable: TGuiDrawable; const ARect: TGuiRect);
     procedure PaintRounded(const ARect: TGuiRect; ARadius, AWidth: TGuiFloat; const AColor, AEndColor: TGuiColor;
@@ -92,9 +93,12 @@ type
     function UploadPixels(AWidth, AHeight: Integer; const APixels: TGuiPixels): TGuiPixelImage; virtual;
     property FrameStats: TGuiFrameStats read FFrameStats write FFrameStats;
     property FontName: String read FFontName write FFontName;
+    property PixelFontScale: Integer read FPixelFontScale write FPixelFontScale;
     procedure FillRect(const ARect: TGuiRect; const AColor: TGuiColor); virtual; abstract;
     procedure FillDither(const R: TGuiRect; const ALight, ADark: TGuiColor);
     procedure FillColorDisc(const ACenter: TGuiPoint; ARadius: TGuiFloat; const ACore: TGuiColor; const ARim: array of TGuiColor); virtual;
+    { Clockwise radians from twelve o'clock, centered at Angle. }
+    procedure FillRingSector(const Center: TGuiPoint; Inner, Outer, Angle, Sweep: TGuiFloat; const Color: TGuiColor);
     procedure FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor); virtual;
     procedure DrawBorder(const ARect: TGuiRect; ABorderWidth: TGuiFloat; const AColor: TGuiColor); virtual; abstract;
     procedure FillTrace(const ALeft, ARight: TGuiPoint; ATop, ABase: TGuiFloat; const AColor: TGuiColor); virtual;
@@ -425,6 +429,70 @@ begin
       C:=GuiMixColor(ARim[I], ARim[(I + 1) MOD Length(ARim)], Frac(T));
       FillRect(GuiRect(ACenter.X + X, ACenter.Y + Y, 1, 1), GuiMixColor(ACore, C, D));
     end;
+end;
+
+{ Clip each horizontal chord to both rays, then cut out the hub. This
+  keeps each edge on the pixel grid without cracks between triangles. }
+procedure TGuiCanvas.FillRingSector(const Center: TGuiPoint; Inner, Outer, Angle, Sweep: TGuiFloat; const Color: TGuiColor);
+var Row, N, X, Y: Integer;
+    Left, Right, Offset, Hole, A, B, CA, CB, SA, SB: Double;
+    Spans: array[0..127] of TGuiFillSpan;
+  procedure Span(L, U: Double);
+  var First, Last: Integer;
+  begin
+    First:=Round(L);
+    Last:=Round(U);
+    if Last <= First then Exit;
+    Spans[N].Bounds:=GuiRect(X + First, Y + Row, Last - First, 1);
+    Spans[N].Color:=Color;
+    Inc(N);
+    if N = Length(Spans) then
+    begin
+      FillSpans(Spans, N);
+      N:=0;
+    end;
+  end;
+begin
+  if (Inner < 0) OR (Outer <= Inner) OR (Sweep <= 0) OR (Color.A = 0) then Exit;
+  if (Sweep > Pi + 0.00001) AND (Sweep < 2 * Pi - 0.00001) then
+  begin
+    FillRingSector(Center, Inner, Outer, Angle - Sweep / 4, Sweep / 2, Color);
+    FillRingSector(Center, Inner, Outer, Angle + Sweep / 4, Sweep / 2, Color);
+    Exit;
+  end;
+  A:=Angle - Sweep / 2;
+  B:=Angle + Sweep / 2;
+  CA:=Cos(A);
+  CB:=Cos(B);
+  SA:=Sin(A);
+  SB:=Sin(B);
+  X:=Round(Center.X);
+  Y:=Round(Center.Y);
+  N:=0;
+  for Row:=-Round(Outer) to Round(Outer) - 1 do
+  begin
+    Offset:=Row + 0.5;
+    Right:=Sqrt(Max(0.0, Sqr(Outer) - Sqr(Offset)));
+    Left:=-Right;
+    if Sweep <= Pi + 0.00001 then
+    begin
+      if CA > 0.00001 then Left:=Max(Left, -SA * Offset / CA)
+      else if CA < -0.00001 then Right:=Min(Right, -SA * Offset / CA)
+      else if SA * Offset < 0 then Continue;
+      if CB > 0.00001 then Right:=Min(Right, -SB * Offset / CB)
+      else if CB < -0.00001 then Left:=Max(Left, -SB * Offset / CB)
+      else if SB * Offset > 0 then Continue;
+    end;
+    if Right <= Left then Continue;
+    if Abs(Offset) >= Inner then Span(Left, Right)
+    else
+    begin
+      Hole:=Sqrt(Sqr(Inner) - Sqr(Offset));
+      Span(Left, Min(-Hole, Right));
+      Span(Max(Hole, Left), Right);
+    end;
+  end;
+  if N > 0 then FillSpans(Spans, N);
 end;
 
 procedure TGuiCanvas.FillConvexPolygon(const APoints: array of TGuiPoint; const AColor: TGuiColor);

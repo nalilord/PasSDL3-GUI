@@ -2018,8 +2018,13 @@ begin
           ACanvas.FillRect(GuiRect(GlyphRect.Left + 2, GlyphRect.Top + 4, 5, 1), Style.TextColor);
           if NOT Node.Expanded then ACanvas.FillRect(GuiRect(GlyphRect.Left + 4, GlyphRect.Top + 2, 1, 5), Style.TextColor);
         end
+        else if Style.PixelEdges AND NOT Node.Expanded then
+        begin
+          ACanvas.FillRect(GuiRect(Round(GlyphRect.Left) + 4, Round(GlyphRect.Top) + 2, 2, 8), Ink);
+          ACanvas.FillRect(GuiRect(Round(GlyphRect.Left) + 6, Round(GlyphRect.Top) + 4, 2, 4), Ink);
+        end
         else if Node.Expanded then
-          ACanvas.DrawChevron(GuiRect(GlyphRect.Left + 2, GlyphRect.Top + 4, 8, 4), Ink)
+          DrawControlChevron(ACanvas, GuiRect(GlyphRect.Left + 2, GlyphRect.Top + 4, 8, 4), Ink)
         else
         begin
           ACanvas.DrawLine(GuiPoint(GlyphRect.Left + 4, GlyphRect.Top + 2),
@@ -5195,7 +5200,7 @@ var
       R:=GuiRect(Rect.Left + Rect.Width - ArrowWidth, Rect.Top + 2, ArrowWidth - 2, Rect.Height - 4);
       if (R.Width > 0) AND (R.Height > 0) then GuiClassicArrow(ACanvas, R, goVertical, True, Pressed AND DroppedDown, Enabled);
     end else
-      ACanvas.DrawChevron(GuiRect(Rect.Left + Rect.Width - 20, Rect.Top + Rect.Height / 2 - 2, 8, 4), GuiResolveTextColor(Style, States), DroppedDown);
+      DrawControlChevron(ACanvas, GuiRect(Rect.Left + Rect.Width - 20, Rect.Top + Rect.Height / 2 - 2, 8, 4), GuiResolveTextColor(Style, States), DroppedDown);
   end;
 begin
   Rect:=AbsoluteBounds;

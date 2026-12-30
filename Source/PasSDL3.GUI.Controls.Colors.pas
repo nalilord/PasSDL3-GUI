@@ -284,7 +284,7 @@ begin
     PaintChecker(ACanvas, Chip);
     ACanvas.FillRect(Chip, FColor);
     ACanvas.DrawBorder(Chip, 1, Style.BorderColor);
-    ACanvas.DrawChevron(GuiRect(R.Left + R.Width - 14, Floor(R.Top + (R.Height - 4) / 2), 8, 4), Style.DisabledTextColor, FDroppedDown);
+    DrawControlChevron(ACanvas, GuiRect(R.Left + R.Width - 14, Floor(R.Top + (R.Height - 4) / 2), 8, 4), Style.DisabledTextColor, FDroppedDown);
   finally
     ACanvas.PopClipRect;
   end;

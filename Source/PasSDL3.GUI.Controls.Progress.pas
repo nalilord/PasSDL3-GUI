@@ -409,7 +409,7 @@ begin
     continuous envelope instead of iterating an unbounded requested count. }
   SegmentCountValue:=FSegmentCount;
   GapValue:=FSegmentGap;
-  if Style.ClassicEdges AND (SegmentCountValue = 0) AND NOT FShowText then
+  if (Style.ClassicEdges OR Style.PixelEdges) AND (SegmentCountValue = 0) AND NOT FShowText then
   begin
     SegmentCountValue:=Max(1, Floor(TrackLength / 12));
     GapValue:=2;
@@ -565,11 +565,12 @@ begin
   begin
     TextValue:=FormatFloat('0', Ratio * 100) + '%';
     DrawControlText(ACanvas, TextValue, Rect, GuiResolveTextColor(Style, States), ghtaCenter, gvtaCenter);
-    if Style.ClassicEdges AND (SegmentCountValue <= 1) AND (Ratio > 0) then
+    if (Style.ClassicEdges OR Style.PixelEdges) AND (SegmentCountValue <= 1) AND (Ratio > 0) then
     begin
       ACanvas.PushClipRect(FillRect);
       try
-        DrawControlText(ACanvas, TextValue, Rect, GuiColor(255, 255, 255), ghtaCenter, gvtaCenter);
+        if Style.PixelEdges then DrawControlText(ACanvas, TextValue, Rect, Style.BackgroundColor, ghtaCenter, gvtaCenter)
+        else DrawControlText(ACanvas, TextValue, Rect, GuiColor(255, 255, 255), ghtaCenter, gvtaCenter);
       finally
         ACanvas.PopClipRect;
       end;

@@ -245,6 +245,7 @@ type
     procedure DoMouseDown(const AEvent: TGuiEvent); virtual;
     procedure DoMouseUp(const AEvent: TGuiEvent); virtual;
     procedure DoMouseMove(const AEvent: TGuiEvent); virtual;
+    procedure DrawControlChevron(ACanvas: TGuiCanvas; const R: TGuiRect; const Ink: TGuiColor; Up: Boolean = False);
     procedure DrawControlText(ACanvas: TGuiCanvas; const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
       AHorizontalAlign: TGuiHorizontalTextAlign = ghtaLeft; AVerticalAlign: TGuiVerticalTextAlign = gvtaCenter); virtual;
     procedure DrawBevel(ACanvas: TGuiCanvas; const ARect: TGuiRect);
@@ -350,6 +351,8 @@ type
     function KeepCurrentFocusOnPointerDown: Boolean; virtual;
     function DefinesFocusScope: Boolean; virtual;
     procedure BeforePointerRelease(var AEvent: TGuiEvent); virtual;
+    function WantsPointerBinding: Boolean; virtual;
+    function WantsGamepadAxis(AAxis: Integer): Boolean; virtual;
     procedure BeforeFocusedActivation(var AEvent: TGuiEvent); virtual;
     procedure PerformClick;
     function SuppressReleaseClick: Boolean; virtual;
@@ -395,7 +398,7 @@ procedure GuiPaintFocusIndicator(ACanvas: TGuiCanvas; const ARect: TGuiRect; con
 
 implementation
 
-uses PasSDL3.GUI.Classic;
+uses PasSDL3.GUI.Classic, PasSDL3.GUI.Pixel;
 
 constructor TGuiControlRef.Create(AControl: TGuiControl);
 begin
@@ -670,6 +673,11 @@ var
   Halo: TGuiColor;
 begin
   if AStyle.FocusWidth <= 0 then Exit;
+  if AStyle.PixelEdges then
+  begin
+    GuiPixelFocus(ACanvas, ARect, AStyle.FocusedBorderColor);
+    Exit;
+  end;
   Rect:=GuiInflateRect(ARect, GuiBox(2));
   if AStyle.ClassicEdges then
   begin
@@ -699,6 +707,13 @@ var
   Line: TGuiColor;
 begin
   Face:=GuiResolveBackgroundDrawable(Style, AStates);
+  if Style.PixelEdges AND (Face.Kind = gdkBrush) AND (Face.Brush.Kind = gbkColor) AND
+    (FBevel = gbvNone) AND (BorderWidth <> 0) AND (Style.BorderWidth > 0) then
+  begin
+    GuiPixelFace(ACanvas, ARect, Face.Brush.Color, GuiResolveBorderColor(Style, AStates),
+      (gcvsPressed IN AStates) OR (gcvsChecked IN AStates));
+    Exit;
+  end;
   if Style.ClassicEdges AND (gcvsChecked IN AStates) AND NOT (gcvsPressed IN AStates) then
     ACanvas.FillDither(ARect, Style.ScrollTrackColor, Style.ScrollThumbColor)
   else ACanvas.DrawSurface(Face, ARect, Style.CornerRadius);
@@ -721,12 +736,20 @@ procedure TGuiControl.PaintField(ACanvas: TGuiCanvas; const ARect: TGuiRect; con
 var
   Edge: TGuiColor;
   Inset, H: TGuiFloat;
+  Face: TGuiDrawable;
 begin
-  ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style, AStates), ARect, Style.CornerRadius);
+  Face:=GuiResolveBackgroundDrawable(Style, AStates);
   Edge:=GuiResolveBorderColor(Style, AStates);
   if (gcvsFocused IN AStates) AND NOT (gcvsDisabled IN AStates) AND NOT FocusVisible AND ShowFocus AND
     (Style.FocusWidth > 0) AND (Edge.A > 0) AND (NOT Assigned(Context) OR Context.FocusIndicatorsEnabled) then
     Edge:=GuiMixColor(Edge, Style.FocusedBorderColor, 0.72);
+  if Style.PixelEdges AND (Face.Kind = gdkBrush) AND (Face.Brush.Kind = gbkColor) AND
+    (FBevel = gbvNone) AND (BorderWidth <> 0) AND (Style.BorderWidth > 0) then
+  begin
+    GuiPixelFace(ACanvas, ARect, Face.Brush.Color, Edge, True);
+    Exit;
+  end;
+  ACanvas.DrawSurface(Face, ARect, Style.CornerRadius);
   DrawControlBorder(ACanvas, ARect, Edge);
   if (Style.InputUnderline.A = 0) OR (gcvsDisabled IN AStates) OR (Edge.A = 0) OR (Style.BorderWidth <= 0) then Exit;
   Edge:=Style.InputUnderline;
@@ -883,6 +906,11 @@ begin
   else ACanvas.DrawSurface(Style.Track, ATrack, Style.CornerRadius);
   if (Style.Thumb.Kind = gdkBrush) AND (Style.Thumb.Brush.Kind = gbkColor) then
   begin
+    if Style.PixelEdges then
+    begin
+      GuiPixelFace(ACanvas, Thumb, Color, Style.BorderColor, False);
+      Exit;
+    end;
     ACanvas.FillRoundedRect(Thumb, Radius, Color);
     if Style.ScrollThumbBorderColor.A > 0 then
       ACanvas.DrawRoundedBorder(Thumb, Radius, 1, Style.ScrollThumbBorderColor);
@@ -1319,6 +1347,11 @@ end;
 
 procedure TGuiControl.PaintSelf(ACanvas: TGuiCanvas);
 begin
+  if Style.PixelEdges AND (BorderColor.A > 0) AND (FBevel = gbvNone) AND (BorderWidth <> 0) AND (Style.BorderWidth > 0) then
+  begin
+    GuiPixelFace(ACanvas, AbsoluteBounds, BackgroundColor, BorderColor, Style.Sunken);
+    Exit;
+  end;
   ACanvas.DrawSurface(GuiColorDrawable(BackgroundColor), AbsoluteBounds, Style.CornerRadius);
 
   if (BorderColor.A > 0) OR (FBevel <> gbvNone) then
@@ -1367,6 +1400,7 @@ procedure TGuiControl.Paint(ACanvas: TGuiCanvas);
 var
   I: Integer;
   PreviousFont: String;
+  PreviousScale: Integer;
   Guard: TControlGuard;
   Child: TGuiControl;
   Clipped: Boolean;
@@ -1375,11 +1409,14 @@ begin
     Exit;
   BeginGuard(Guard);
   PreviousFont:=ACanvas.FontName;
+  PreviousScale:=ACanvas.PixelFontScale;
   try
     ACanvas.FontName:=FontName;
+    if Style.PixelFontScale > 0 then ACanvas.PixelFontScale:=Style.PixelFontScale;
     try
       PaintFace(ACanvas);
     finally
+      ACanvas.PixelFontScale:=PreviousScale;
       ACanvas.FontName:=PreviousFont;
     end;
     if NOT Guard.FAlive then Exit;
@@ -1448,6 +1485,22 @@ procedure TGuiControl.DoMouseMove(const AEvent: TGuiEvent);
 begin
   if Assigned(FOnMouseMove) then
     FOnMouseMove(Self, AEvent);
+end;
+
+procedure TGuiControl.DrawControlChevron(ACanvas: TGuiCanvas; const R: TGuiRect; const Ink: TGuiColor; Up: Boolean);
+var I, X, Y, H: Integer;
+begin
+  if NOT Style.PixelEdges then
+  begin
+    ACanvas.DrawChevron(R, Ink, Up);
+    Exit;
+  end;
+  H:=Round(Min(R.Height, R.Width / 2));
+  X:=Round(R.Left + R.Width / 2);
+  Y:=Round(R.Top + (R.Height - H) / 2);
+  for I:=1 to H do
+    if Up then ACanvas.FillRect(GuiRect(X - I, Y + I - 1, I * 2, 1), Ink)
+    else ACanvas.FillRect(GuiRect(X - I, Y + H - I, I * 2, 1), Ink);
 end;
 
 procedure TGuiControl.DrawControlText(ACanvas: TGuiCanvas; const AText: String; const ARect: TGuiRect; const AColor: TGuiColor;
@@ -1756,6 +1809,16 @@ end;
 
 procedure TGuiControl.BeforePointerRelease(var AEvent: TGuiEvent);
 begin
+end;
+
+function TGuiControl.WantsPointerBinding: Boolean;
+begin
+  Result:=False;
+end;
+
+function TGuiControl.WantsGamepadAxis(AAxis: Integer): Boolean;
+begin
+  Result:=False;
 end;
 
 procedure TGuiControl.BeforeFocusedActivation(var AEvent: TGuiEvent);

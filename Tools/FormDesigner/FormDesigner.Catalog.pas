@@ -110,7 +110,7 @@ const
   { group;kind;title;width;height;role;initial attributes;properties
     Roles: - control, c container, f flow container, p part. An empty group keeps
     the element out of the palette. }
-  KINDS: array[0..152] of String = (
+  KINDS: array[0..157] of String = (
     ';gui;Form;640;440;c;;caption unit:e(file,embed)=none',
     ';root;Form;640;440;c;;caption unit:e(file,embed)=none',
     'Standard;label;Label;120;24;-;caption=Label;caption',
@@ -174,7 +174,12 @@ const
     'Input;calendar;Calendar;280;260;-;;' + DATES,
     'Input;wheelpicker;Wheel picker;120;180;-;items=One|Two|Three;items:l itemIndex:i=0 visibleItemCount:i=5 ' +
       'wrap:e(auto,true,false)=auto flickEnabled:b=true deceleration:f=20 settleDuration:i=150',
-    'Input;hotkeyedit;Hotkey edit;160;32;-;;shortcut',
+    'Game;radialmenu;Radial menu;216;216;-;items=Fire|Ice|Bolt|Wind;items:l selectedIndex:i',
+    'Game;carousel;Carousel;224;36;-;items=Low|Medium|High;items:l selectedIndex:i',
+    'Game;dialoguechoices;Dialogue choices;320;132;-;items=Trade|Rest|Leave;items:l selectedIndex:i',
+    'Game;inventorygrid;Inventory grid;288;144;-;;columns:i=4 slotCount:i=8 selectedIndex:i=0',
+    'Game;virtualjoystick;Virtual joystick;180;180;-;;dpad:b=false deadZone:f=0.15',
+    'Input;hotkeyedit;Hotkey edit;160;32;-;;shortcut allowDeviceButtons:b=false',
     'Input;timecodeedit;Timecode edit;160;32;-;;timecode frame:i=0 numerator:i=25 denominator:i=1 dropFrame:b=false',
     'Input;angleedit;Angle edit;130;32;-;;wrap:b=true' + NUMBER,
     'Input;vectoredit;Vector edit;260;32;-;;dimensions:i=2 valueX:f=0 valueY:f=0 valueZ:f=0 valueW:f=0',

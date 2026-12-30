@@ -17,6 +17,7 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.StateStrings` | Per-row state kept separate from application objects |
 | `PasSDL3.GUI.Renderer.Canvas` / `.Renderer.SDL3` | Canvas drawing contract and SDL rendering backend |
 | `PasSDL3.GUI.Resources` | Named images, atlas regions and drawables |
+| `PasSDL3.GUI.Pixel` / `.Fonts.Pixel` | Stepped surfaces, focus marks, bitmap glyphs and metrics |
 | `PasSDL3.GUI.Fonts` / `.Fonts.SDLTTF` | Font discovery, rendering, caches and emoji fallback |
 | `PasSDL3.GUI.Assets.SDL3` | Bounded stream and bundled resource reads, UTF-8 decoding and caller-owned textures |
 | `PasSDL3.GUI.Clipboard` / `.Clipboard.SDL3` | Clipboard provider and operating system adapter |
@@ -46,6 +47,7 @@ loop, resource lifetime and parent ownership rules.
 | `PasSDL3.GUI.Controls.Curves` | Normalized curve points, interpolation, tangent dragging and value preview |
 | `PasSDL3.GUI.Controls.Nodes` | Owned graph nodes, typed sockets, links, grouping and interactive routing |
 | `PasSDL3.GUI.Controls.Transforms` | Edit vectors, linked scale and rotation |
+| `PasSDL3.GUI.Controls.Game` | Inventory stacks, carousel, radial menu, dialogue choices and virtual joystick |
 | `PasSDL3.GUI.Controls.Plots` | Plot samples, distributions and percentage meter banks |
 | `PasSDL3.GUI.Controls.Console` | Enter commands and browse logs |
 | `PasSDL3.GUI.Controls.Textures` | Inspect texture pixels and channels |

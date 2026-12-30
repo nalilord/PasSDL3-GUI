@@ -24,15 +24,16 @@ PasSDL3-GUI draws a retained control tree into your SDL renderer. Create control
 connect their events and let parents manage their children. Your application keeps its
 event loop and decides where the UI fits into each frame.
 
-[Explore **124 public visual classes**](Docs/CONTROLS.md) across [**32 interactive
+[Explore **129 public visual classes**](Docs/CONTROLS.md) across [**33 interactive
 Test Lab sections**](Examples/01_test_lab/README.md#section-map). Choose Dark, Reactor,
-Studio, [Wallboard](Examples/05_wallboard/README.md), Win11 Light, Win11 Dark or [Windows 95](Docs/images/folio-win95.png).
+Studio, [Pixel](Docs/DEVELOPER_GUIDE.md#pixel-theme-and-game-controls), [Wallboard](Examples/05_wallboard/README.md), Win11 Light, Win11 Dark or [Windows 95](Docs/images/folio-win95.png).
 You can also follow the system appearance.
 
 | Start with | What you can try |
 | --- | --- |
 | [Folio](Examples/04_folio/README.md) | Build a desktop notebook with a custom window, adaptive ribbon and keyboard shortcuts. |
 | [Wallboard](Examples/05_wallboard/README.md) | Monitor simulated traffic, stream health, host loads and availability on two rotating dashboards. |
+| [Ember Camp](Examples/07_ember_camp/README.md) | Try a pixel-art camp menu, then launch Test Lab with `-game` for inventory, movement and dialogue. |
 | [Field notes](Examples/06_portable/README.md) | Try a portable journal with bundled assets, touch scrolling, a compact layout and saved Unicode notes. |
 | [Basic Window](Examples/00_basic_window/BasicWindow.dpr) | [Add controls to an existing SDL renderer](#add-a-control-to-your-sdl-application) and keep your event loop. |
 | [Test Lab](Examples/01_test_lab/README.md) | Rearrange a docking workspace, inspect live controls and switch themes while editing. |

@@ -26,6 +26,7 @@ uses
   PasSDL3.GUI.Controls.Nodes,
   PasSDL3.GUI.Controls.DataGrid,
   PasSDL3.GUI.Controls.Hotkeys,
+  PasSDL3.GUI.Controls.Game,
   PasSDL3.GUI.Controls.Tags,
   PasSDL3.GUI.Controls.Breadcrumb,
   PasSDL3.GUI.Controls.Commands,
@@ -178,6 +179,16 @@ type
   TGuiGridReadEvent = PasSDL3.GUI.Controls.DataGrid.TGuiGridReadEvent;
   TGuiGridWriteEvent = PasSDL3.GUI.Controls.DataGrid.TGuiGridWriteEvent;
   TGuiGridColumn = PasSDL3.GUI.Controls.DataGrid.TGuiGridColumn;
+  TGuiRadialMenu = PasSDL3.GUI.Controls.Game.TGuiRadialMenu;
+  TGuiInventoryGrid = PasSDL3.GUI.Controls.Game.TGuiInventoryGrid;
+  TGuiCarousel = PasSDL3.GUI.Controls.Game.TGuiCarousel;
+  TGuiDialogueChoices = PasSDL3.GUI.Controls.Game.TGuiDialogueChoices;
+  TGuiVirtualJoystick = PasSDL3.GUI.Controls.Game.TGuiVirtualJoystick;
+  TGuiInventoryItem = PasSDL3.GUI.Controls.Game.TGuiInventoryItem;
+  TGuiDrawInventoryItem = PasSDL3.GUI.Controls.Game.TGuiDrawInventoryItem;
+  TGuiGameChoices = PasSDL3.GUI.Controls.Game.TGuiGameChoices;
+  TGuiGameControl = PasSDL3.GUI.Controls.Game.TGuiGameControl;
+  TGuiBindingDevice = PasSDL3.GUI.Controls.Hotkeys.TGuiBindingDevice;
   TGuiHotkeyEdit = PasSDL3.GUI.Controls.Hotkeys.TGuiHotkeyEdit;
   TGuiTagEdit = PasSDL3.GUI.Controls.Tags.TGuiTagEdit;
   TGuiBreadcrumb = PasSDL3.GUI.Controls.Breadcrumb.TGuiBreadcrumb;

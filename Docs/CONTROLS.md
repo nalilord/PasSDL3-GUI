@@ -1,12 +1,12 @@
 # Control index
 
-Browse the **124 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
+Browse the **129 public visual classes** in [PasSDL3.GUI](../Source/PasSDL3.GUI.pas), including the base controls and context layer. The [public API test](../Tests/AllPublicApiTests.dpr) constructs every class listed here.
 
 Choose a task to open the developer guide, a class to open its implementation or a Test Lab section to see the example code. Some examples combine several controls. For instance, the chat page adds a composer and emoji picker to the message history.
 
 [Overview](../README.md) · [Screenshots](GALLERY.md) · [Run Test Lab](../Examples/01_test_lab/README.md) · [Unit dependencies](ARCHITECTURE.md)
 
-[Layout and windows](#layout-and-windows) · [Actions and navigation](#actions-and-navigation) · [Text and input](#text-and-input) · [Lists and data](#lists-and-data) · [Ranges and displays](#ranges-and-displays) · [Creative tools](#creative-tools)
+[Layout and windows](#layout-and-windows) · [Actions and navigation](#actions-and-navigation) · [Text and input](#text-and-input) · [Lists and data](#lists-and-data) · [Ranges and displays](#ranges-and-displays) · [Creative tools](#creative-tools) · [Game](#game)
 
 ## Layout and windows
 
@@ -97,6 +97,17 @@ See [Renaming list items](DEVELOPER_GUIDE.md#renaming-list-items) to enable F2 e
 | [Inspect texture pixels and channels](DEVELOPER_GUIDE.md#texture-viewer) | [`TGuiTextureViewer`](../Source/PasSDL3.GUI.Controls.Textures.pas) | [Rendering & themes](../Examples/01_test_lab/TestLab.Textures.pas) |
 | [Display digits or glyphs](DEVELOPER_GUIDE.md#segment-displays) | [`TGuiSegmentDisplay`](../Source/PasSDL3.GUI.Controls.Displays.pas) | [Segment displays](../Examples/01_test_lab/TestLab.Displays.pas) |
 | [Scroll a dot matrix sign](DEVELOPER_GUIDE.md#led-matrix) | [`TGuiLEDMatrix`](../Source/PasSDL3.GUI.Controls.Displays.pas) | [LED matrix](../Examples/01_test_lab/TestLab.Displays.pas) |
+
+## Game
+
+| Task | Class and source | Test Lab |
+| --- | --- | --- |
+| [Aim a spell wheel](DEVELOPER_GUIDE.md#pixel-theme-and-game-controls) | [`TGuiRadialMenu`](../Source/PasSDL3.GUI.Controls.Game.pas) | [Game](../Examples/01_test_lab/TestLab.Game.pas) |
+| [Organize stacks of items](DEVELOPER_GUIDE.md#pixel-theme-and-game-controls) | [`TGuiInventoryGrid`](../Source/PasSDL3.GUI.Controls.Game.pas) | [Game](../Examples/01_test_lab/TestLab.Game.pas) |
+| [Cycle presets](DEVELOPER_GUIDE.md#pixel-theme-and-game-controls) | [`TGuiCarousel`](../Source/PasSDL3.GUI.Controls.Game.pas) | [Game](../Examples/01_test_lab/TestLab.Game.pas) |
+| [Choose a reply](DEVELOPER_GUIDE.md#pixel-theme-and-game-controls) | [`TGuiDialogueChoices`](../Source/PasSDL3.GUI.Controls.Game.pas) | [Game](../Examples/01_test_lab/TestLab.Game.pas) |
+| [Move with a virtual stick or D-pad](DEVELOPER_GUIDE.md#pixel-theme-and-game-controls) | [`TGuiVirtualJoystick`](../Source/PasSDL3.GUI.Controls.Game.pas) | [Game](../Examples/01_test_lab/TestLab.Game.pas) |
+| [Capture keyboard, mouse or gamepad input](DEVELOPER_GUIDE.md#pixel-theme-and-game-controls) | [`TGuiHotkeyEdit`](../Source/PasSDL3.GUI.Controls.Hotkeys.pas) | [Game](../Examples/01_test_lab/TestLab.Game.pas) |
 
 ## Creative tools
 

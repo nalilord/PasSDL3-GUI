@@ -1050,7 +1050,8 @@ begin
       Rank:=GuiSortIndex(FSortKeys, I);
       if (Rank >= 0) AND (R.Width > 22) then
       begin
-        ACanvas.DrawChevron(GuiRect(R.Left + R.Width - 16, R.Top + (R.Height - 4) / 2, 8, 4), Style.TextColor, FSortKeys[Rank].Direction = gsdAscending);
+        DrawControlChevron(ACanvas, GuiRect(R.Left + R.Width - 16, R.Top + (R.Height - 4) / 2, 8, 4),
+          Style.TextColor, FSortKeys[Rank].Direction = gsdAscending);
         R.Width:=Max(0, R.Width - 16);
         if Length(FSortKeys) > 1 then
         begin

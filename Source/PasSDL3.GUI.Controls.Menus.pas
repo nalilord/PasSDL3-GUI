@@ -410,7 +410,7 @@ begin
     GuiBoxLTRB(Padding.Left, Padding.Top, Max(Padding.Right, 30), Padding.Bottom)),
     GuiResolveTextColor(Style, States), TextHorizontalAlign, TextVerticalAlign);
   ACanvas.FillRect(GuiRect(Rect.Left + Rect.Width - 24, Rect.Top + 6, 1, Max(0, Rect.Height - 12)), Style.BorderColor);
-  ACanvas.DrawChevron(GuiRect(Rect.Left + Rect.Width - 16, Rect.Top + (Rect.Height / 2) - 2, 8, 4), GuiResolveTextColor(Style, States));
+  DrawControlChevron(ACanvas, GuiRect(Rect.Left + Rect.Width - 16, Rect.Top + (Rect.Height / 2) - 2, 8, 4), GuiResolveTextColor(Style, States));
 
   if Focused AND FocusVisible then
     GuiPaintFocusIndicator(ACanvas, Rect, Style);

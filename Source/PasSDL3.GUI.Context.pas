@@ -1490,6 +1490,13 @@ begin
     begin
       Inc(FPointerPressRevision);
       FMousePosition:=AEvent.Position;
+      if Assigned(FFocusedControl) AND FFocusedControl.WantsPointerBinding AND (AEvent.Button <> gmbNone) then
+      begin
+        FCapturedControl:=FFocusedControl;
+        FPressedControl:=nil;
+        DispatchTo(FFocusedControl, AEvent);
+        Exit;
+      end;
       Target:=HitTest(AEvent.Position);
       WindowControl:=Target;
       while Assigned(WindowControl) do
@@ -1663,6 +1670,13 @@ begin
   end else
   if AEvent.Kind = gekGamepadAxis then
   begin
+    if Assigned(Target) AND Target.WantsGamepadAxis(AEvent.KeyCode) then
+    begin
+      if AEvent.KeyCode = 0 then FGamepadAxisXState:=GamepadAxisState(AEvent.Delta.X);
+      if AEvent.KeyCode = 1 then FGamepadAxisYState:=GamepadAxisState(AEvent.Delta.Y);
+      DispatchTo(Target, AEvent);
+      Exit;
+    end;
     case AEvent.KeyCode of
       0:
       begin

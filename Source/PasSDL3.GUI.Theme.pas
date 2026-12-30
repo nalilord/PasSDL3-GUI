@@ -114,6 +114,8 @@ type
     FHeaderBackground: TGuiColor;
     FSelectionIndicatorWidth: TGuiFloat;
     FClassicEdges: Boolean;
+    FPixelEdges: Boolean;
+    FPixelFontScale: Integer;
     FInputUnderline: TGuiColor;
     FFocusHaloStrength: TGuiFloat;
     FSurfaceHighlight: TGuiColor;
@@ -152,6 +154,8 @@ type
     property SurfaceHighlight: TGuiColor read FSurfaceHighlight write FSurfaceHighlight;
     property PopupShadow: TGuiColor read FPopupShadow write FPopupShadow;
     property ClassicEdges: Boolean read FClassicEdges write FClassicEdges;
+    property PixelEdges: Boolean read FPixelEdges write FPixelEdges;
+    property PixelFontScale: Integer read FPixelFontScale write FPixelFontScale;
     property InputUnderline: TGuiColor read FInputUnderline write FInputUnderline;
     property FocusHaloStrength: TGuiFloat read FFocusHaloStrength write FFocusHaloStrength;
     property InputBorder: TGuiColor read FInputBorder write FInputBorder;
@@ -169,6 +173,7 @@ function GuiDarkTheme: TGuiTheme;
 function GuiReactorTheme: TGuiTheme;
 function GuiStudioTheme: TGuiTheme;
 function GuiWallboardTheme: TGuiTheme;
+function GuiPixelTheme: TGuiTheme;
 function GuiWin95Theme: TGuiTheme;
 function GuiWin11LightTheme(ADensity: TGuiThemeDensity = gtdComfortable): TGuiTheme;
 function GuiWin11DarkTheme(ADensity: TGuiThemeDensity = gtdComfortable): TGuiTheme;
@@ -190,6 +195,7 @@ uses
   PasSDL3.GUI.Controls.Nodes,
   PasSDL3.GUI.Controls.DataGrid,
   PasSDL3.GUI.Controls.Hotkeys,
+  PasSDL3.GUI.Controls.Game,
   PasSDL3.GUI.Controls.Tags,
   PasSDL3.GUI.Controls.Breadcrumb,
   PasSDL3.GUI.Controls.Commands,
@@ -248,6 +254,8 @@ begin
   Result.HeaderBackground:=GuiColor(0, 0, 0, 0);
   Result.SelectionIndicatorWidth:=2;
   Result.ClassicEdges:=False;
+  Result.PixelEdges:=False;
+  Result.PixelFontScale:=0;
   Result.InputUnderline:=GuiColor(0, 0, 0, 0);
   Result.FocusHaloStrength:=0.18;
   Result.SurfaceHighlight:=GuiColor(255, 255, 255, 14);
@@ -396,6 +404,50 @@ begin
   Result.SurfaceGradientStrength:=0;
   Result.FMetrics.PanelCornerRadius:=6;
   Result.FMetrics.FontSize:=15;
+end;
+
+function GuiPixelTheme: TGuiTheme;
+begin
+  Result:=GuiDarkTheme;
+  Result.PixelEdges:=True;
+  Result.PixelFontScale:=2;
+  Result.WindowBackground:=GuiColor(18, 15, 37);
+  Result.PanelBackground:=GuiColor(42, 37, 73);
+  Result.PanelBorder:=GuiColor(147, 132, 203);
+  Result.SurfaceBackground:=GuiColor(27, 24, 51);
+  Result.CardBackground:=GuiColor(53, 46, 88);
+  Result.CardBorder:=GuiColor(188, 162, 226);
+  Result.ControlBackground:=GuiColor(79, 69, 127);
+  Result.ControlBorder:=GuiColor(148, 135, 205);
+  Result.PrimaryAccent:=GuiColor(255, 195, 91);
+  Result.SecondaryAccent:=GuiColor(121, 219, 255);
+  Result.FocusAccent:=GuiColor(121, 255, 219);
+  Result.Text:=GuiColor(255, 244, 218);
+  Result.MutedText:=GuiColor(184, 176, 217);
+  Result.PriceText:=GuiColor(255, 215, 121);
+  Result.SuccessText:=GuiColor(113, 237, 182);
+  Result.SelectionBackground:=GuiColor(76, 63, 121);
+  Result.HeaderBackground:=GuiColor(60, 51, 99);
+  Result.SliderThumbColor:=Result.PrimaryAccent;
+  Result.SliderTrackColor:=Result.WindowBackground;
+  Result.ScrollThumbColor:=GuiColor(133, 116, 188);
+  Result.PopupShadow:=GuiColor(12, 9, 29, 190);
+  Result.SurfaceGradientStrength:=0;
+  Result.FocusHaloStrength:=0;
+  Result.SelectionIndicatorWidth:=3;
+  Result.FMetrics.ControlCornerRadius:=0;
+  Result.FMetrics.PanelCornerRadius:=0;
+  Result.FMetrics.FocusWidth:=1;
+  Result.FMetrics.SliderTrackSize:=6;
+  Result.FMetrics.SliderThumbSize:=14;
+  Result.FMetrics.ScrollThumbRadius:=0;
+  Result.FMetrics.ScrollThumbSize:=8;
+  Result.FMetrics.ControlHeight:=30;
+  Result.FMetrics.ItemHeight:=24;
+  Result.FMetrics.RowHeight:=24;
+  Result.FMetrics.LineHeight:=20;
+  Result.FMetrics.ButtonPadding:=GuiBoxLTRB(6, 3, 6, 4);
+  Result.FMetrics.CheckPadding:=GuiBoxLTRB(26, 2, 4, 2);
 end;
 
 function GuiWin95Theme: TGuiTheme;
@@ -767,6 +819,13 @@ begin
     Result.BackgroundColor:=ATheme.HeaderBackground;
     Result.HoverBackgroundColor:=GuiMixColor(ATheme.HeaderBackground, ATheme.Text, 0.08);
   end;
+  Result.PixelEdges:=ATheme.PixelEdges AND NOT ATheme.ClassicEdges;
+  Result.PixelFontScale:=ATheme.PixelFontScale;
+  if Result.PixelEdges then
+  begin
+    Result.Sunken:=ARole IN [gtrSurface, gtrEdit, gtrMemo, gtrListBox, gtrTreeView, gtrListView, gtrSpinEdit, gtrComboBox, gtrProgressBar];
+    if ARole = gtrPrimaryButton then Result.BorderColor:=ATheme.PriceText;
+  end;
   if ATheme.ClassicEdges then
   begin
     Result.ClassicEdges:=True;
@@ -813,6 +872,7 @@ begin
   else MixedColor:=GuiMixColor(Result.BorderColor, ATheme.Text, 0.25);
   MixedColor.A:=Result.BorderColor.A;
   Result.HoverBorderColor:=MixedColor;
+  if Result.PixelEdges AND (Result.BorderColor.A > 0) then Result.HoverBorderColor:=ATheme.FocusAccent;
 end;
 
 function GuiThemeTextOffset(const ATheme: TGuiTheme; ARole: TGuiThemeRole): TGuiPoint;
@@ -945,7 +1005,7 @@ begin
   if (Control IS TGuiButton) AND (Control.StyleClass = 'Quiet') then
     Result:=gtrQuietButton
   else
-  if Control IS TGuiButton then
+  if (Control IS TGuiButton) OR (Control IS TGuiGameControl) then
     Result:=gtrButton
   else
   if Control IS TGuiTimecodeEdit then

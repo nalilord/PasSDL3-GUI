@@ -18,6 +18,9 @@ type
     FRenderer: PSDL_Renderer;
     FFontRenderer: TGuiSDLTTFFontRenderer;
     FFonts: TGuiSDLTTFFontCollection;
+    function PixelScaleFor(const AText: String): Integer;
+    procedure DrawPixelText(const AText: String; const R: TGuiRect; const AColor: TGuiColor;
+      AH: TGuiHorizontalTextAlign; AV: TGuiVerticalTextAlign; AScale: Integer);
     function ActiveFont: TGuiSDLTTFFontRenderer;
   private
     FClipRects: array of TSDL_Rect;
@@ -58,7 +61,7 @@ type
 
 implementation
 
-uses SysUtils, Math;
+uses SysUtils, Math, PasSDL3.GUI.Text, PasSDL3.GUI.Fonts.Pixel;
 
 const
   {$IFDEF FPC}
@@ -168,6 +171,7 @@ var Font: TGuiSDLTTFFontRenderer;
 begin
   Font:=ActiveFont;
   Result:=FontName;
+  if (FontName = '') AND (PixelFontScale > 0) then Result:='psg-pixel-' + IntToStr(PixelFontScale) + 'x';
   if Assigned(Font) then
     Result:=Result + ':' + IntToHex(NativeUInt(Font), SizeOf(Pointer) * 2) + ':' + UIntToStr(Font.MetricsRevision);
 end;
@@ -723,11 +727,99 @@ begin
   end;
 end;
 
+function TGuiSDL3Canvas.PixelScaleFor(const AText: String): Integer;
+var I: Integer;
+begin
+  if FontName = '' then Result:=EnsureRange(PixelFontScale, 0, 4)
+  else if FontName = 'psg-pixel' then Result:=1
+  else if FontName = 'psg-pixel-2x' then Result:=2
+  else if FontName = 'psg-pixel-3x' then Result:=3
+  else if FontName = 'psg-pixel-4x' then Result:=4
+  else Exit(0);
+  if (Result = 0) OR (NOT Assigned(FFonts) AND NOT Assigned(FFontRenderer)) then Exit;
+  { Give shaping and non-ASCII runs to the configured Unicode renderer. }
+  for I:=1 to Length(AText) do
+    if (Ord(AText[I]) < 32) OR (Ord(AText[I]) > 126) then
+    begin
+      if ActiveFont <> nil then Result:=0;
+      Exit;
+    end;
+end;
+
+procedure TGuiSDL3Canvas.DrawPixelText(const AText: String; const R: TGuiRect; const AColor: TGuiColor;
+  AH: TGuiHorizontalTextAlign; AV: TGuiVerticalTextAlign; AScale: Integer);
+var
+  Batch: array[0..127] of TSDL_FRect;
+  I, X, Y, Count, Row, Col, First: Integer;
+  Glyph: TGuiPixelGlyph;
+  W: TGuiFloat;
+  Started: UInt64;
+  procedure Flush;
+  begin
+    if Count = 0 then Exit;
+    if Assigned(FrameStats) then Started:=FrameStats.Start;
+    SDL_RenderFillRects(FRenderer, @Batch[0], Count);
+    if Assigned(FrameStats) then FrameStats.Submit(Started, Count);
+    Count:=0;
+  end;
+begin
+  if (AText = '') OR (AColor.A = 0) OR (R.Width <= 0) OR (R.Height <= 0) OR NOT Assigned(FRenderer) then Exit;
+  W:=0;
+  if AH <> ghtaLeft then W:=Max(0, R.Width - GuiPixelTextSize(AText, AScale).Width);
+  if AH = ghtaCenter then W:=W / 2;
+  X:=Floor(R.Left + W + 0.5);
+  case AV of
+    gvtaTop: Y:=Round(R.Top);
+    gvtaBottom: Y:=Round(R.Top + R.Height) - 7 * AScale;
+    else Y:=Floor(R.Top + (R.Height - 6 * AScale) / 2 + 0.5);
+  end;
+  PushClipRect(R);
+  try
+    ApplyColor(AColor);
+    Count:=0;
+    I:=0;
+    while (I < Length(AText)) AND (X < R.Left + R.Width) do
+    begin
+      Glyph:=GUI_PIXEL_GLYPHS[GuiPixelGlyphIndex(GuiReadScalar(AText, I))];
+      for Row:=1 to 7 do
+      begin
+        Col:=0;
+        while Col < Glyph[0] do
+        begin
+          First:=Col;
+          while (Col < Glyph[0]) AND ((Glyph[Row] AND (1 SHL (Glyph[0] - Col - 1))) <> 0) do Inc(Col);
+          if Col > First then
+          begin
+            Batch[Count].x:=X + First * AScale;
+            Batch[Count].y:=Y + (Row - 1) * AScale;
+            Batch[Count].w:=(Col - First) * AScale;
+            Batch[Count].h:=AScale;
+            Inc(Count);
+            if Count = Length(Batch) then Flush;
+          end;
+          Inc(Col);
+        end;
+      end;
+      Inc(X, (Glyph[0] + 1) * AScale);
+    end;
+    Flush;
+  finally
+    PopClipRect;
+  end;
+end;
+
 procedure TGuiSDL3Canvas.DrawText(const AText: String; const ARect: TGuiRect; const AColor: TGuiColor; AHorizontalAlign: TGuiHorizontalTextAlign;
   AVerticalAlign: TGuiVerticalTextAlign);
 var
   Font: TGuiSDLTTFFontRenderer;
+  Scale: Integer;
 begin
+  Scale:=PixelScaleFor(AText);
+  if Scale > 0 then
+  begin
+    DrawPixelText(AText, ARect, AColor, AHorizontalAlign, AVerticalAlign, Scale);
+    Exit;
+  end;
   Font:=ActiveFont;
   if Assigned(Font) then
     Font.DrawTextProfiled(FRenderer, AText, ARect, AColor, AHorizontalAlign, AVerticalAlign, FrameStats);
@@ -736,7 +828,10 @@ end;
 function TGuiSDL3Canvas.MeasureText(const AText: String): TGuiSize;
 var
   Font: TGuiSDLTTFFontRenderer;
+  Scale: Integer;
 begin
+  Scale:=PixelScaleFor(AText);
+  if Scale > 0 then Exit(GuiPixelTextSize(AText, Scale));
   Result:=GuiSize(0, 0);
 
   Font:=ActiveFont;

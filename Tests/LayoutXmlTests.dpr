@@ -185,6 +185,26 @@ begin
   end;
 end;
 
+procedure TestGame(ALoader: TGuiXmlLoader);
+var Form: TGuiControl;
+begin
+  Form:=ALoader.LoadFromString('<gui><inventorygrid columns="3" slotCount="6" selectedIndex="2"/>' +
+    '<radialmenu items="Fire|Ice" selectedIndex="1"/><dialoguechoices items="Yes|No"/>' +
+    '<carousel items="Low|High"/><virtualjoystick dpad="true" deadZone="0.25"/>' +
+    '<hotkeyedit allowDeviceButtons="true"/></gui>');
+  try
+    Check((TGuiInventoryGrid(Form.Children[0]).SlotCount = 6) AND (TGuiInventoryGrid(Form.Children[0]).Columns = 3)
+      AND (TGuiInventoryGrid(Form.Children[0]).SelectedIndex = 2), 'XML inventory layout');
+    Check((TGuiRadialMenu(Form.Children[1]).SelectedText = 'Ice') AND
+      (TGuiDialogueChoices(Form.Children[2]).Items.Count = 2) AND
+      (TGuiCarousel(Form.Children[3]).SelectedText = 'Low'), 'XML game choices');
+    Check(TGuiVirtualJoystick(Form.Children[4]).DPad AND (TGuiVirtualJoystick(Form.Children[4]).DeadZone = 0.25)
+      AND TGuiHotkeyEdit(Form.Children[5]).AllowDeviceButtons, 'XML game input options');
+  finally
+    Form.Free;
+  end;
+end;
+
 procedure Run;
 var
   Loader: TGuiXmlLoader;
@@ -200,6 +220,7 @@ begin
     TestToolWindow(Loader);
     TestSplitTools(Loader);
     TestInputOptions(Loader);
+    TestGame(Loader);
   finally
     Root.Free;
     Loader.Free;

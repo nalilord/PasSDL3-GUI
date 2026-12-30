@@ -46,6 +46,7 @@ projects=(
   BarsImportTests
   DialogsImportTests
   TransformsImportTests
+  GameImportTests
   PlotsImportTests
   ConsoleImportTests
   TexturesImportTests

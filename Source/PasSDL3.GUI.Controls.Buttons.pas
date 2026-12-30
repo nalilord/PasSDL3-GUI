@@ -279,7 +279,7 @@ type
 
 implementation
 
-uses PasSDL3.GUI.Classic;
+uses PasSDL3.GUI.Classic, PasSDL3.GUI.Pixel;
 
 function TGuiButton.GetAction: TGuiAction;
 begin
@@ -657,9 +657,9 @@ begin
     ACanvas.PushClipRect(Cell);
     try
       { Clip the common silhouette so only the two outer ends have rounded corners. }
-      if Style.ClassicEdges then PaintButtonFace(ACanvas, Cell, States)
+      if Style.ClassicEdges OR Style.PixelEdges then PaintButtonFace(ACanvas, Cell, States)
       else PaintButtonFace(ACanvas, R, States);
-      if NOT Style.ClassicEdges AND (Cell.Left > R.Left) AND (LineWidth > 0) then
+      if NOT (Style.ClassicEdges OR Style.PixelEdges) AND (Cell.Left > R.Left) AND (LineWidth > 0) then
       begin
         Divider:=GuiResolveBorderColor(Style, States);
         if Selected[I - 1] then Divider:=GuiResolveBorderColor(Style, SegmentStates(I - 1));
@@ -985,7 +985,8 @@ begin
     GuiPaintFocusIndicator(ACanvas, Rect, Style);
 
   ContentRect:=GuiInflateRect(Rect, Padding);
-  if Style.ClassicEdges AND (gcvsPressed IN States) then
+  if Style.PixelEdges AND (gcvsPressed IN States) then ContentRect.Top:=ContentRect.Top + 1
+  else if Style.ClassicEdges AND (gcvsPressed IN States) then
   begin
     ContentRect.Left:=ContentRect.Left + 1;
     ContentRect.Top:=ContentRect.Top + 1;
@@ -1198,12 +1199,18 @@ begin
   if NOT Enabled then Include(States,gcvsDisabled);
   ACanvas.PushClipRect(AbsoluteBounds);
   try
-    ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),R,R.Height/2);
-    ACanvas.DrawRoundedBorder(R,R.Height/2,Max(0,Style.BorderWidth),GuiResolveBorderColor(Style,States));
+    if Style.PixelEdges then
+      GuiPixelFace(ACanvas, R, GuiResolveBackgroundColor(Style, States), GuiResolveBorderColor(Style, States), True)
+    else
+    begin
+      ACanvas.DrawSurface(GuiResolveBackgroundDrawable(Style,States),R,R.Height/2);
+      ACanvas.DrawRoundedBorder(R,R.Height/2,Max(0,Style.BorderWidth),GuiResolveBorderColor(Style,States));
+    end;
     Diameter:=Max(0,R.Height-6);
     Thumb:=GuiRect(R.Left+3+ThumbPosition*(R.Width-R.Height),R.Top+3,Diameter,Diameter);
     Color:=GuiResolveTextColor(Style,States);
-    ACanvas.FillRoundedRect(Thumb,Diameter/2,Color);
+    if Style.PixelEdges then ACanvas.FillRect(GuiPixelRect(Thumb), Color)
+    else ACanvas.FillRoundedRect(Thumb,Diameter/2,Color);
     if Caption<>'' then
     begin
       TextBounds:=GuiInflateRect(AbsoluteBounds,Padding);
@@ -1343,6 +1350,13 @@ begin
   if (Rect.Width<=0) OR (Rect.Height<=0) then Exit;
   ACanvas.PushClipRect(Rect);
   try
+  if Style.PixelEdges then
+  begin
+    GuiPixelChoice(ACanvas, Rect, Style, States, False, State = gcbGrayed);
+    DrawControlText(ACanvas, Caption, GuiInflateRect(Rect, Padding), GuiResolveTextColor(Style, States), TextHorizontalAlign, TextVerticalAlign);
+    if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, Rect, Style);
+    Exit;
+  end;
   if Style.ClassicEdges then
   begin
     PaintClassicChoice(ACanvas, Rect, False, Checked, State = gcbGrayed);
@@ -1687,6 +1701,13 @@ begin
   if (Rect.Width<=0) OR (Rect.Height<=0) then Exit;
   ACanvas.PushClipRect(Rect);
   try
+  if Style.PixelEdges then
+  begin
+    GuiPixelChoice(ACanvas, Rect, Style, States, True, False);
+    DrawControlText(ACanvas, Caption, GuiInflateRect(Rect, Padding), GuiResolveTextColor(Style, States), TextHorizontalAlign, TextVerticalAlign);
+    if Focused AND FocusVisible then GuiPaintFocusIndicator(ACanvas, Rect, Style);
+    Exit;
+  end;
   if Style.ClassicEdges then
   begin
     PaintClassicChoice(ACanvas, Rect, True, Checked, False);

@@ -27,7 +27,7 @@ const
   { Shapes on a grid of 16 by 16. Lower case draws in the text color, upper case
     in the accent color: r x,y,w,h frame, f filled rectangle, l x1,y1,x2,y2 line,
     c x,y,radius circle, d disc, o x,y,w,h,radius rounded frame. }
-  ICONS_SOURCE: array[0..153] of String = (
+  ICONS_SOURCE: array[0..158] of String = (
     'gui=r1,2,14,12 F1,2,14,3',
     'root=r1,2,14,12 F1,2,14,3',
     'label=l3,13,8,3 l8,3,13,13 L5,10,11,10',
@@ -79,6 +79,11 @@ const
     'timepicker=c8,8,6.5 L8,4,8,8 L8,8,11,9',
     'calendar=r1,2,14,13 F1,2,14,3 f3,7,2,2 f7,7,2,2 f11,7,2,2 f3,11,2,2 f7,11,2,2',
     'wheelpicker=r3,1,10,14 F3,6,10,4 l6,3,10,3 l6,13,10,13',
+    'radialmenu=c8,8,7 l3,3,13,13 l3,13,13,3 D8,8,3',
+    'carousel=L4,5,1,8 L1,8,4,11 L12,5,15,8 L15,8,12,11 r6,4,4,8',
+    'inventorygrid=R1,1,6,6 r9,1,6,6 r1,9,6,6 r9,9,6,6',
+    'virtualjoystick=c8,8,7 D10,6,4',
+    'dialoguechoices=L1,3,4,5 L4,5,1,7 R6,3,9,4 r6,9,9,4',
     'hotkeyedit=o1,3,6,6,1 o9,3,6,6,1 O4,10,8,5,1',
     'timecodeedit=r1,4,14,8 D5,7,0.8 D5,9.5,0.8 D10,7,0.8 D10,9.5,0.8',
     'angleedit=l2,13,14,13 l2,13,11,3 L8,13,6.5,9',

@@ -184,6 +184,8 @@ type
     FSelectionIndicatorWidth: TGuiFloat;
     FSunken: Boolean;
     FClassicEdges: Boolean;
+    FPixelEdges: Boolean;
+    FPixelFontScale: Integer;
     FInputUnderline: TGuiColor;
     FFocusHaloStrength: TGuiFloat;
     FSurfaceHighlight: TGuiColor;
@@ -229,6 +231,8 @@ type
     property PopupShadow: TGuiColor read FPopupShadow write FPopupShadow;
     property Sunken: Boolean read FSunken write FSunken;
     property ClassicEdges: Boolean read FClassicEdges write FClassicEdges;
+    property PixelEdges: Boolean read FPixelEdges write FPixelEdges;
+    property PixelFontScale: Integer read FPixelFontScale write FPixelFontScale;
     property InputUnderline: TGuiColor read FInputUnderline write FInputUnderline;
     property FocusHaloStrength: TGuiFloat read FFocusHaloStrength write FFocusHaloStrength;
     property SliderTrackSize: TGuiFloat read FSliderTrackSize write FSliderTrackSize;
@@ -545,6 +549,8 @@ begin
   Result.SelectionIndicatorWidth:=2;
   Result.Sunken:=False;
   Result.ClassicEdges:=False;
+  Result.PixelEdges:=False;
+  Result.PixelFontScale:=0;
   Result.InputUnderline:=GuiColor(0, 0, 0, 0);
   Result.FocusHaloStrength:=0.18;
   Result.SurfaceHighlight:=GuiColor(0, 0, 0, 0);

@@ -172,6 +172,7 @@ var
   end;
 begin
   FFollowSystemTheme:=False;
+  FCanvas.PixelFontScale:=ATheme.PixelFontScale;
   ApplyContext(FContext);
   for I:=0 to FDesktopWindows.Count - 1 do
   begin

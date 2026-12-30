@@ -22,7 +22,7 @@ FPC Linux64 use SDL3 and SDL3_ttf. The optional [XML loader](#xml-layouts) requi
 
 `uses PasSDL3.GUI;` exposes the visual classes, context, public control enums
 and geometry, colour and style factories. The [public API test](../Tests/AllPublicApiTests.dpr)
-constructs all 124 visual classes through the facade. Import individual units
+constructs all 129 visual classes through the facade. Import individual units
 for services such as themes and font rendering.
 
 ### Basic Window
@@ -150,7 +150,7 @@ bash Tests/run-linux-session.sh x11 Linux64 delphi
 
 For a comprehensive interactive gallery, build
 [`Examples/01_test_lab/TestLab.dpr`](../Examples/01_test_lab/TestLab.dpr).
-The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 32 sections, manual checklists, automated scenarios, screenshots, and reports.
+The [Test Lab guide](../Examples/01_test_lab/README.md) describes its 33 sections, manual checklists, automated scenarios, screenshots, and reports.
 
 ```sh
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Win64
@@ -4631,6 +4631,127 @@ does not add animation, shadows, automatic typography sizing, or text wrapping.
 The Test Lab's Buttons, Lists, Ranges, Tabs, and Rendering sections exercise the
 new appearance. Check all themes and keyboard focus as well as mouse states.
 
+### Pixel theme and game controls
+
+Use `PasSDL3.GUI.Theme` for `GuiPixelTheme` or load the
+[Pixel INI](../Themes/Pixel.gui-theme.ini). The
+[Ember Camp example](../Examples/07_ember_camp/README.md) shows a game overlay.
+[Game in Test Lab](../Examples/01_test_lab/TestLab.Game.pas) demonstrates the controls
+under every theme. Start Test Lab with `-game` to try them with Pixel selected.
+
+```pascal
+Theme:=GuiPixelTheme;
+Theme.PixelFontScale:=1;
+Host.ApplyTheme(Theme);
+Host.Context.Root.BackgroundColor:=Default(TGuiColor);
+Host.Context.Root.BorderColor:=Default(TGuiColor);
+```
+
+Build the control tree before applying the theme. Apply `GuiApplyTheme(Panel, Theme)`
+to skin a single subtree. `PixelEdges` enables stepped faces, inset fields, block
+arrows and corner focus marks. `PixelFontScale` independently selects the built-in
+bitmap alphabet at 1–4 logical pixels per dot. The preset uses 2. Use 0 for normal
+font rendering. Explicit `FontName` values take precedence. Choose `psg-pixel`,
+`psg-pixel-2x`, `psg-pixel-3x` or `psg-pixel-4x` on individual widgets.
+
+The SDL canvas draws printable ASCII directly. Runs containing other characters
+use the configured SDL_ttf renderer. Without one, missing glyphs display as
+question marks. Give multilingual editors a named Unicode font to keep caret
+measurements consistent as the contents change. Allow room for the widest
+caption at the selected scale. Use integer presentation and nearest sampling
+for game textures. Forward the original SDL events to the host for input mapping.
+
+#### Pixel coverage
+
+The preset sets colors, geometry and default typography across the tree.
+Shared faces and indicators use the pixel drawing paths. Controls with their
+own rich text, gradients, icons, plots, native windows or custom drawables
+retain those renderers. For example, a color wheel still shows a full spectrum.
+
+| Area | PSG controls and options | Test Lab |
+| --- | --- | --- |
+| Commands | `TGuiButton`, `TGuiDropDownButton`, `TGuiToggleButton`, `TGuiLinkLabel`, `TGuiRibbonGroup.AddSplitButton` | Buttons & states, Tabs & menus, Desktop ribbon |
+| Input | `TGuiEdit` with optional `PasswordChar`, `TGuiMemo`, `TGuiSpinEdit`, `TGuiSearchEdit`, `TGuiRichText` for display and `TGuiMarkdown` for formatted editing | Text & editing, Text & code, Markdown |
+| Choices | `TGuiCheckBox`, `TGuiRadioButton`, `TGuiToggleSwitch`, `TGuiComboBox.Editable`, `TGuiListBox.Selection`, `TGuiSegmentedButton` | Buttons & states, Lists & selection |
+| Values | `TGuiSlider`, `TGuiRangeSlider`, `TGuiKnob`, `TGuiColorPicker`, `TGuiColorWheel`, `TGuiDatePicker`, `TGuiTimePicker` | Ranges & HUD, Colour & position, Date, time & fonts |
+| Layout | `TGuiTabControl`, `TGuiPageControl`, `TGuiExpander`, `TGuiScrollBox`, `TGuiScrollBar`, `TGuiSplitter`, `TGuiGroupBox`, `TGuiPanel` with optional `Card` style | Layout & scrolling, Tabs & menus, Studio inspector |
+| Menus | `TGuiMenuBar`, `TGuiPopupMenu`, `TGuiToolBar`, `TGuiIconToolBar`, `TGuiRibbon`, `TGuiRadialMenu` | Tabs & menus, Desktop ribbon, Game |
+| Data | `TGuiTreeView`, `TGuiDataGrid`, `TGuiListView`, `TGuiLabel` | Lists & selection, Data grid |
+| Feedback | `TGuiProgressBar`, `Hint`, `TGuiRichToolTip`, `TGuiDialog`, `TGuiModalOverlay`, `TGuiNotificationCenter`, `TGuiStatusBar` | Ranges & HUD, Dialogs & layers |
+| Game | `TGuiHotkeyEdit`, `TGuiInventoryGrid`, `TGuiCarousel`, `TGuiVirtualJoystick`, `TGuiDialogueChoices` | Game |
+
+#### Game input and ownership
+
+Import [Controls.Game](../Source/PasSDL3.GUI.Controls.Game.pas) and
+[Controls.Hotkeys](../Source/PasSDL3.GUI.Controls.Hotkeys.pas) or use the facade.
+Add each instance to its parent, which owns it. Supply callbacks on objects that
+outlive the control. Gamepad support requires SDL gamepad initialization.
+Tab moves between focusable controls. The south button confirms. The east button
+moves focus out of a game control. The virtual stick accepts pointer input and
+stays out of the tab order.
+
+```pascal
+Pack:=TGuiInventoryGrid.Create;
+Panel.Add(Pack);
+Pack.Bounds:=GuiRect(16, 16, 288, 144);
+Pack.SetItem(0, 'Elixir', 4, 9);
+Pack.SetItem(3, 'Elixir', 6, 9);
+
+Replies:=TGuiDialogueChoices.Create;
+Panel.Add(Replies);
+Replies.Bounds:=GuiRect(16, 176, 288, 96);
+Replies.Items.Add('Trade');
+Replies.Items.Add('Rest');
+Replies.OnClick:=ChooseReply;
+```
+
+- **Inventory** defaults to eight slots in four columns. Set `SlotCount` to 1
+  for a single slot. The grid owns each item's string ID, count and stack limit
+  (99 by default). `OnDrawItem` draws a sprite in the supplied bounds. The
+  caller owns any textures. Drag within the grid or use arrows and two presses
+  of Enter, Space or gamepad confirm to pick up and drop. `MoveItem` swaps
+  different IDs, merges identical IDs up to the destination limit and leaves
+  the remainder in the source. It returns false for a full stack, empty source
+  or invalid destination. Explicitly clear occupied slots before shrinking.
+  `OnChange` reports content edits. Focus loss cancels a pending move.
+- **Carousel, dialogue and radial menu** own an initially empty `Items` string
+  list. Adding the first entry selects it. `SelectedIndex` is zero-based and
+  reads −1 for an empty list. `OnChange` reports selection changes and
+  `OnClick` confirms the choice, even if it was already selected. Use left/right
+  for presets and up/down for replies. The D-pad works like the arrow keys.
+  Fill `Items` with the next set of replies in the click handler to branch.
+  The application owns the story and preset behavior.
+- **Radial menu** lays out short labels clockwise from the top. Place it around
+  the pointer by subtracting half its size from the desired center. The caller
+  controls visibility. Click a sector or sweep from the center and release.
+  Releasing at the hub or outside cancels. A focused wheel takes the left stick
+  for aiming. Use confirm to commit. Arrows cycle through sectors.
+- **Virtual joystick** reports a unit-length maximum vector through `Axis`
+  and `OnChange`, with positive Y downward. The center dead zone defaults to
+  0.15 of travel. Set `DPad` for four directions. Release or cancel returns
+  to zero. Touch uses PSG's single captured pointer.
+- **Hotkey editor** defaults to keyboard shortcuts. Set `AllowDeviceButtons`
+  to true and click the field or press gamepad confirm to arm the next input.
+  It captures a key, left/middle/right mouse button or SDL gamepad button.
+  Escape cancels. The clear glyph removes the binding. Use `BindingDevice`
+  with `KeyCode` and `Modifiers` or `DeviceButton` to save a binding. Restore
+  with `SetShortcut` or `SetDeviceButton`. Use `MatchesInput` on unhandled
+  GUI events to trigger the assigned action without overriding UI navigation.
+
+Delphi XML and the Form Designer support the five game controls. Populate
+inventory stacks and connect the game logic in Pascal.
+
+```xml
+<gui width="640" height="420">
+  <inventorygrid x="16" y="16" width="288" height="144" columns="4" slotCount="8"/>
+  <carousel x="16" y="176" width="288" height="36" items="Low|High|Ultra" selectedIndex="1"/>
+  <dialoguechoices x="16" y="228" width="288" height="112" items="Trade|Rest|Leave"/>
+  <radialmenu x="328" y="16" width="192" height="192" items="Fire|Ice|Bolt|Heal"/>
+  <virtualjoystick x="328" y="224" width="168" height="168" dpad="true" deadZone="0.2"/>
+  <hotkeyedit x="16" y="356" width="288" height="32" allowDeviceButtons="true"/>
+</gui>
+```
+
 ### Windows 95
 
 [![Folio with a navy title bar, classic buttons and a recessed note list](images/folio-win95.png)](images/folio-win95.png)
@@ -4692,7 +4813,7 @@ conversion, virtual gamepad attachment, font failure recovery, cache reuse, and
 IME event routing. Use the [interactive checklist](../Examples/01_test_lab/README.md#interpreting-failures-and-limitations)
 for physical gamepads, native IME candidate windows, clipboard integration,
 system cursors and mixed-DPI displays. See [capture instructions](../Examples/01_test_lab/README.md#unattended-runs)
-to compare render output across all eight theme choices.
+to compare render output across all nine theme choices.
 
 Concrete controls are implemented in responsibility-based `Controls.*` units.
 `PasSDL3.GUI.Core` contains only base controls/contracts/helpers; `Context` owns

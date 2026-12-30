@@ -156,6 +156,10 @@ begin
     Result.SelectionIndicatorWidth:=ReadMetric(Ini, 'Theme', 'SelectionIndicatorWidth', Result.SelectionIndicatorWidth);
     Result.FocusHaloStrength:=ReadMetric(Ini, 'Theme', 'FocusHaloStrength', Result.FocusHaloStrength);
     Result.ClassicEdges:=Ini.ReadBool('Theme', 'ClassicEdges', Result.ClassicEdges);
+    { Older complete palettes predate the pixel edge setting. }
+    Result.PixelEdges:=Ini.ReadBool('Theme', 'PixelEdges', Result.PixelEdges AND NOT Ini.ValueExists('Theme', 'ClassicEdges'));
+    if Ini.ValueExists('Theme', 'ClassicEdges') then Result.PixelFontScale:=0;
+    Result.PixelFontScale:=Ini.ReadInteger('Theme', 'PixelFontScale', Result.PixelFontScale);
     Result.SliderShowFill:=Ini.ReadBool('Theme', 'SliderShowFill', Result.SliderShowFill);
 
     Metrics.Spacing:=ReadMetric(Ini, 'Metrics', 'Spacing', Metrics.Spacing);
@@ -236,6 +240,8 @@ begin
     WriteMetric(Ini, 'Theme', 'SelectionIndicatorWidth', ATheme.SelectionIndicatorWidth);
     WriteMetric(Ini, 'Theme', 'FocusHaloStrength', ATheme.FocusHaloStrength);
     Ini.WriteBool('Theme', 'ClassicEdges', ATheme.ClassicEdges);
+    Ini.WriteBool('Theme', 'PixelEdges', ATheme.PixelEdges);
+    Ini.WriteInteger('Theme', 'PixelFontScale', ATheme.PixelFontScale);
     Ini.WriteBool('Theme', 'SliderShowFill', ATheme.SliderShowFill);
 
     WriteMetric(Ini, 'Metrics', 'Spacing', ATheme.Metrics.Spacing);

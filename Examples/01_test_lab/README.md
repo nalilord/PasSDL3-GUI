@@ -2,8 +2,8 @@
 
 [Overview](../../README.md) · [Screenshots](../../Docs/GALLERY.md) · [Control index](../../Docs/CONTROLS.md) · [Source](TestLab.dpr)
 
-Test Lab runs the framework inside an SDL window. Its **32 sections** exercise
-**124 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark**, **System**, **Windows 95** and **Wallboard**.
+Test Lab runs the framework inside an SDL window. Its **33 sections** exercise
+**129 public visual classes** across **Dark**, **Reactor**, **Studio**, **Win11 Light**, **Win11 Dark**, **System**, **Windows 95**, **Wallboard** and **Pixel**.
 Use the sidebar to switch examples and the event log to see how controls respond.
 
 [Start it](#start-it) · [Section map](#section-map) · [Interaction checks](#interaction-checks) · [Editor checks](#interactive-editor-and-notification-checks) · [Capture and test](#unattended-runs) · [Limitations](#interpreting-failures-and-limitations)
@@ -27,6 +27,9 @@ Use these commands on Linux with FPC.
 bash build-wsl-generic.sh Examples/01_test_lab/TestLab.dpr Linux64
 ./Bin/Linux64/TestLab
 ```
+
+Launch with `-game` to open [Game](#game) in the Pixel theme. Use `-pixel`
+for the same theme with the regular startup section.
 
 Launch with `-win95` or select **Windows 95** in the top bar. Open **Dialogs & layers**
 to compare the active and inactive captions, or press Tab on **Buttons & states**
@@ -83,6 +86,7 @@ For a first pass, try the preview slider on **Desktop ribbon**, then switch to
 | Vector animation | [Nine animated polygons](TestLab.VectorAnimation.pas), palette and size controls, light sweep, frame presets, scrubbing and replay |
 | Markdown | [All elements and Field notes](TestLab.Editors.pas), heading navigation, live source and preview editing, [formatting shortcuts](../../Docs/DEVELOPER_GUIDE.md#markdown) |
 | Wallboard | [Traffic history and per-core meters](TestLab.App.pas), threshold colors, dropped frames and compact status lamps |
+| Game | [Ember Camp](TestLab.Game.pas) with inventory stacking, radial spells, movement, dialogue, presets and input binding |
 
 Select a section in the left sidebar. The manual checklist stays below
 the sidebar, beside the event log. The log shows activation, value changes
@@ -103,6 +107,25 @@ Dynamic control creation/removal is also deferred to avoid freeing the current
 event sender from its callback.
 
 ## Interaction checks
+
+### Game
+
+[![Game section with a backpack, spell wheel, movement pad, conversation and settings](../../Docs/images/test-lab-game-pixel.png)](../../Docs/images/test-lab-game-pixel.png)
+
+- Drag the four red elixirs onto the six. Nine should fit, leaving one behind.
+  Swap the key with a crystal, then try the arrow keys and Enter to move it back.
+- Drag from the hub to cast a spell or use the left stick and gamepad confirm.
+  Change the graphics preset with the carousel. This demonstrates selection only.
+- Move the joystick diagonally and release to center it. Switch to D-pad mode
+  and check that only one axis changes at a time.
+- Talk to Mira using up/down and Enter or gamepad confirm. Ask another question
+  to return to the original choices.
+- Click the binding and press a key, mouse button or controller button.
+  Return focus to the wheel and try the binding. Unhandled inputs cast the
+  selected spell. Escape cancels capture.
+
+See the [pixel coverage and API guide](../../Docs/DEVELOPER_GUIDE.md#pixel-theme-and-game-controls) and the
+[standalone camp overlay](../07_ember_camp/README.md).
 
 ### Wallboard
 
@@ -523,7 +546,7 @@ the inset focus outline, and hover/click the toggle to check selected-state
 feedback. The theme INI roundtrip also checks corner-radius metrics.
 
 Scroll down in Buttons & states for 28–31 px alignment samples and captions
-with/without descenders. Compare body/mono/large fonts and all eight theme choices. Buttons
+with/without descenders. Compare body/mono/large fonts and all nine theme choices. Buttons
 and selected rows now use subtle gradients; list/tree/table hover is separate
 from the selected-row accent marker. Tab/gamepad navigation shows the focus
 outline and halo by default; mouse clicks remove that keyboard treatment.
@@ -599,8 +622,8 @@ a subshell so the dummy driver stays local to the test.
 )
 ```
 
-A complete Win64 capture produces **706 BMP files**. Each of eight theme
-choices has 32 section images and 56 interaction states. Two additional
+A complete Win64 capture produces **803 BMP files**. Each of nine theme
+choices has 33 section images and 56 interaction states. Two additional
 images show the Windows 95 combo box. For example, `page-27-theme-2.bmp`
 shows the Studio LED matrix and `page-29-theme-2.bmp` shows vector animation. Look for `combo-columns`, `combo-action`, `edit-menu`, `list-insert`, `scene-picker`, `gallery-search`,
 `custom-meters`, `chat-incoming` and `chat-outgoing` to inspect specific states.
@@ -610,9 +633,9 @@ Keep a separate output directory for each run you want to compare.
 
 `-self-test` (also accepted as `-smoke-test`) runs:
 
-1. Gallery coverage checks against an explicit catalog of 124 visual classes.
+1. Gallery coverage checks against an explicit catalog of 129 visual classes.
 2. Isolated input/ownership/layout/editing/selection/range/data/modal scenarios.
-3. Host-routed mouse navigation through all 32 sections under all eight theme choices.
+3. Host-routed mouse navigation through all 33 sections under all nine theme choices.
 4. Frame submission for each section; optional BMP captures for inspection.
 5. Creation/rendering/removal of 1,000 controls and nested modal operations.
 6. XML tree loading on Delphi, or an explicit SKIP on FPC.
@@ -624,7 +647,7 @@ destination are replaced. These options can be combined. Reports include separat
 manual status, manual notes, compiler family, and observational stress timings.
 
 Capture runs also write `focus-theme-N.bmp` and `alignment-theme-N.bmp` for all
-themes (0 = Dark, 1 = Reactor, 2 = Studio, 3 = Win11 Light, 4 = Win11 Dark, 5 = System, 6 = Windows 95), exercising actual keyboard navigation
+themes (0 = Dark, 1 = Reactor, 2 = Studio, 3 = Win11 Light, 4 = Win11 Dark, 5 = System, 6 = Windows 95, 7 = Wallboard, 8 = Pixel), exercising actual keyboard navigation
 and the scrolled alignment samples.
 `scroll-area-theme-N.bmp` additionally captures the lower nested-scroll-area samples.
 `scrollbar-comparison-theme-N.bmp` captures the equal-height comparison row.

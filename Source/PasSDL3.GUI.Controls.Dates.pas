@@ -599,7 +599,7 @@ var R: TGuiRect;
 begin
   inherited;
   R:=AbsoluteBounds;
-  ACanvas.DrawChevron(GuiRect(R.Left + R.Width - 20, R.Top + R.Height / 2 - 2, 8, 4), Style.TextColor, FOpen);
+  DrawControlChevron(ACanvas, GuiRect(R.Left + R.Width - 20, R.Top + R.Height / 2 - 2, 8, 4), Style.TextColor, FOpen);
 end;
 
 procedure TGuiDatePicker.PaintOverlay(ACanvas: TGuiCanvas);

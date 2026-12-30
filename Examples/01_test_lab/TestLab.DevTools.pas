@@ -159,6 +159,7 @@ begin
   FPresets.Items.Add('Win Dark');
   FPresets.Items.Add('Win 95');
   FPresets.Items.Add('Board');
+  FPresets.Items.Add('Pixel');
   FPresets.OnChange:=ChangeTheme;
   Title('Text', 330, 380, 125);
   Title('Accent', 544, 380, 125);
@@ -233,6 +234,7 @@ begin
     else if Background = GuiColorToHex(GuiWin11LightTheme.WindowBackground) then FPresets.SelectedIndex:=3
     else if Background = GuiColorToHex(GuiWin11DarkTheme.WindowBackground) then FPresets.SelectedIndex:=4
     else if Background = GuiColorToHex(GuiWallboardTheme.WindowBackground) then FPresets.SelectedIndex:=6
+    else if FDesigner.Current.PixelEdges then FPresets.SelectedIndex:=7
     else if FDesigner.Current.ClassicEdges then FPresets.SelectedIndex:=5
     else FPresets.SelectedIndex:=0;
     FText.SelectedColor:=FDesigner.Current.Text;
@@ -271,6 +273,7 @@ begin
       4: Theme:=GuiWin11DarkTheme;
       5: Theme:=GuiWin95Theme;
       6: Theme:=GuiWallboardTheme;
+      7: Theme:=GuiPixelTheme;
     end;
   FDesigner.Edit(Theme);
   SyncDesigner;
